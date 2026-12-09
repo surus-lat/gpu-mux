@@ -1823,6 +1823,22 @@ http_try_handle:
 .headers_done:
     test ebp,HTTP_SEEN_HOST
     jz .bad_req
+    ; Phase-1 cooperative multiplexing: while a generation is running,
+    ; non-GET methods (chat/admin writes) wait in their TCP buffers —
+    ; full net_poll from generation callbacks re-offers them between
+    ; chunks. GETs dispatch immediately so other endpoints stay
+    ; manageable mid-generation. NOTE: this must stay ABOVE the OPTIONS
+    ; check (its jz .chk_get would jump over a block placed below it).
+    cmp byte [g_http_gen_active],0
+    je .route_all
+    mov rdi,[rsp+0]
+    mov esi,[rsp+8]
+    lea rdx,[k_m_get]
+    call http_slice_eq
+    test eax,eax
+    jnz .route_all
+    jmp .wait
+.route_all:
     ; OPTIONS has no cross-origin permissions.
     mov rdi,[rsp+0]
     mov esi,[rsp+8]
@@ -1835,21 +1851,6 @@ http_try_handle:
     mov edx,K_HTTP_204_OPTS_LEN
     call tcp_send
     jmp .finish_conn
-
-    ; Phase-1 cooperative multiplexing: while a generation is running,
-    ; non-GET methods (chat/admin writes) wait in their TCP buffers —
-    ; full net_poll from generation callbacks re-offers them between
-    ; chunks. GETs dispatch immediately so other endpoints stay
-    ; manageable mid-generation.
-    cmp byte [g_http_gen_active],0
-    je .chk_get
-    mov rdi,[rsp+0]
-    mov esi,[rsp+8]
-    lea rdx,[k_m_get]
-    call http_slice_eq
-    test eax,eax
-    jnz .chk_get
-    jmp .wait
 
 .chk_get:
     mov rdi,[rsp+0]

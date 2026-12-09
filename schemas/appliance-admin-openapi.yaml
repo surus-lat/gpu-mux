@@ -1,0 +1,259 @@
+openapi: 3.1.0
+info:
+  title: gpu-mux Multi-Endpoint Appliance API
+  version: 0.1.0
+  description: >
+    Control-plane (/admin/*) and OpenAI-compatible multi-slot data-plane (/v1/*)
+    contract implemented by gpu-mux appliances (bare-metal llm.asm UEFI/Multiboot
+    and Linux/OCI mux runtimes) and driven by nubecita.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: Appliance HTTP listener inside a GpuHostLease
+
+security:
+  - LeaseAdminBearer: []
+
+components:
+  securitySchemes:
+    LeaseAdminBearer:
+      type: http
+      scheme: bearer
+      description: Constant-time verified 256-bit per-lease admin token.
+
+  schemas:
+    SlotState:
+      type: string
+      enum: [FREE, ALLOCATED, LOADING, READY, ERROR, RELEASING]
+
+    SlotQuotaBytes:
+      type: object
+      required: [weights_bytes, kv_cache_bytes, scratch_bytes, gmmu_guard_bytes, total_bytes]
+      properties:
+        weights_bytes:
+          type: integer
+          minimum: 0
+        kv_cache_bytes:
+          type: integer
+          minimum: 0
+        scratch_bytes:
+          type: integer
+          minimum: 0
+        gmmu_guard_bytes:
+          type: integer
+          minimum: 4194304
+        total_bytes:
+          type: integer
+          description: Must be an exact multiple of 2 MiB (2097152 bytes).
+
+    SlotStatus:
+      type: object
+      required: [slot_id, state, endpoint_id, model, vram_quota_bytes, vram_used_bytes, ctx_max, active_requests]
+      properties:
+        slot_id:
+          type: integer
+          minimum: 0
+          maximum: 7
+        state:
+          $ref: "#/components/schemas/SlotState"
+        endpoint_id:
+          type: string
+        model:
+          type: string
+        family:
+          type: string
+        vram_quota_bytes:
+          type: integer
+        vram_used_bytes:
+          type: integer
+        ctx_pos:
+          type: integer
+        ctx_max:
+          type: integer
+        active_requests:
+          type: integer
+
+    ApplianceStatus:
+      type: object
+      required:
+        - lease_id
+        - engine_id
+        - gpu_model
+        - page_size_bytes
+        - total_pages_2mb
+        - system_pages_2mb
+        - free_pages_2mb
+        - max_slots
+        - slots
+      properties:
+        lease_id:
+          type: string
+        engine_id:
+          type: string
+        gpu_model:
+          type: string
+        temp_c:
+          type: integer
+        pstate:
+          type: string
+        page_size_bytes:
+          type: integer
+          const: 2097152
+        total_pages_2mb:
+          type: integer
+        system_pages_2mb:
+          type: integer
+        free_pages_2mb:
+          type: integer
+        max_slots:
+          type: integer
+          default: 8
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/SlotStatus"
+
+    CreateEndpointRequest:
+      type: object
+      required: [endpoint_id, model, family, vram_quota_bytes, ctx_max]
+      properties:
+        slot_id:
+          type: integer
+          minimum: 0
+          maximum: 7
+          description: Optional preferred slot index; appliance picks lowest FREE slot when omitted.
+        endpoint_id:
+          type: string
+        model:
+          type: string
+        family:
+          type: string
+          examples: [qwen3, qwen3_5_moe, llama]
+        artifact_format:
+          type: string
+          enum: [asmbin, gguf, safetensors]
+          default: asmbin
+        vram_quota_bytes:
+          type: integer
+          description: Hard GDDR6X quota in bytes (multiple of 2 MiB).
+        ctx_max:
+          type: integer
+          default: 8192
+        source_type:
+          type: string
+          enum: [http-put, virtio-blk]
+          default: http-put
+        expected_sha256:
+          type: string
+
+paths:
+  /admin/status:
+    get:
+      summary: Query GPU telemetry, 2 MiB GDDR6X page accounting, and all endpoint slots
+      responses:
+        "200":
+          description: Current appliance state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplianceStatus"
+
+  /admin/endpoints:
+    post:
+      summary: Reserve a slot and bind its VRAM quota inside the active GpuHostLease
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEndpointRequest"
+      responses:
+        "201":
+          description: Slot reserved in ALLOCATED state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotStatus"
+        "409":
+          description: Insufficient free 2 MiB pages or no free slot_id
+
+  /admin/slots/{slot_id}/weights:
+    put:
+      summary: Stream ASMLGGUF/GGUF weights into slot GDDR6X via q35_syspool_pa + DMA 0xC7B5
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 7
+        - in: header
+          name: X-Expected-Sha256
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Weights verified, KV arena initialized, slot transitioned to READY
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotStatus"
+        "422":
+          description: Checksum mismatch, invalid header, or weight footprint exceeds slot quota (slot freed)
+
+  /admin/endpoints/{slot_id}:
+    delete:
+      summary: Drain slot, unmap GMMU aperture, and return all owned 2 MiB pages to free pool
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 7
+        - in: query
+          name: force
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Slot released and GDDR6X pages reclaimed
+
+  /v1/models:
+    get:
+      security: []
+      summary: List all READY endpoint slots as OpenAI model objects
+      responses:
+        "200":
+          description: OpenAI model list
+
+  /v1/chat/completions:
+    post:
+      security: []
+      summary: Dispatch OpenAI chat completion (streaming SSE or JSON) to target READY slot
+      parameters:
+        - in: header
+          name: X-Endpoint-Id
+          required: false
+          description: Explicit endpoint_id routing override; falls back to request body `model`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Completion response or text/event-stream SSE chunks
+        "404":
+          description: No READY slot matches X-Endpoint-Id or model
+        "503":
+          description: Target slot is currently in LOADING state

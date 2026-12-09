@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpu-mux"
+version = "0.1.0"
+description = "Fractional GPU lease scheduler (Best-Fit VRAM bin-packing) and multi-endpoint bare-metal GPU serving contracts over llm.asm for nubecita."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "SURUS & Universidad Nacional de Río Negro (UNRN)" }
+]
+keywords = ["gpu", "scheduler", "bin-packing", "vfio", "bare-metal", "llm.asm", "nubecita"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: System :: Clustering",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/surus-lat/gpu-mux"
+UpstreamConsumer = "https://github.com/surus-lat/nubecita"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

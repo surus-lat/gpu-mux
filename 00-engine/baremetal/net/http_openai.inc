@@ -1289,6 +1289,9 @@ http_handle_chat:
 
 .json_ok:
     mov byte [net_in_infer],1
+    ; Claim this TCB: nested dispatch from generation callbacks (net_poll
+    ; between tokens) must never re-enter http_try_handle on it.
+    or byte [rbx+TCB_FLAGS],TCB_F_HTTP_DONE
     mov dword [http_utf8_len],0
     mov dword [http_gen_len],0
 

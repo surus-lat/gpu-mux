@@ -639,8 +639,11 @@ net_poll:
     push r15
     call net_poll_rx_only
     call net_tcp_tick
-    cmp byte [net_in_infer],0
-    jne .done
+    ; Dispatch even while net_in_infer!=0: generation callbacks call
+    ; net_poll between tokens, and nested dispatch must service GETs on
+    ; other endpoints mid-generation. Safety: the in-flight chat TCB is
+    ; marked TCB_F_HTTP_DONE before inference (dispatcher skips it), and
+    ; http_try_handle defers every non-GET while g_http_gen_active.
     call net_tcp_dispatch_http
 .done:
     pop r15

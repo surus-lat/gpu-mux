@@ -137,6 +137,20 @@ req_put_badslot:
     db `GGUF`
 req_put_badslot_len equ $ - req_put_badslot
 
+req_create_c:
+    db `POST /admin/endpoints HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: application/json\r\nContent-Length: 97\r\n\r\n`
+    db '{"endpoint_id":"ep-c","model":"m3c","family":"qwen3","vram_quota_bytes":209715200,"ctx_max":8192}'
+req_create_c_len equ $ - req_create_c
+req_put1:
+    db `PUT /admin/slots/1/weights HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nX-Expected-Sha256: 6bc286b1244900caf29cc27a0fc29ecfb20f09463bee621a0a23d59bb24e92c4\r\nContent-Length: 256\r\n\r\n`
+    db `GGUF`
+    times 252 db 0xAB
+req_put1_len equ $ - req_put1
+req_chat_xep_c:
+    db `POST /v1/chat/completions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: application/json\r\nContent-Length: 45\r\nX-Endpoint-Id: ep-c\r\n\r\n`
+    db '{"messages":[{"role":"user","content":"hi"}]}'
+req_chat_xep_c_len equ $ - req_chat_xep_c
+
 req_models:
     db `GET /v1/models HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\n\r\n`
 req_models_len equ $ - req_models
@@ -179,6 +193,9 @@ req_table:
     dq req_create_big, req_create_big_len
     dq req_put, req_put_len
     dq req_put_badslot, req_put_badslot_len
+    dq req_create_c, req_create_c_len
+    dq req_put1, req_put1_len
+    dq req_chat_xep_c, req_chat_xep_c_len
     dq req_models, req_models_len
     dq req_chat, req_chat_len
     dq req_chat_404, req_chat_404_len

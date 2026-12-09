@@ -1,0 +1,175 @@
+# Three inference endpoints, real concurrency, two distinct models
+
+Goal (2026‑12‑09): **3 inference endpoints on one GPU with real
+continuous batching in the SASS kernels, two distinct models serving
+simultaneously**, adding two new architectures:
+
+- **Cohere Transcribe 2.0** (`CohereLabs/cohere-transcribe-2.0`) — ASR
+- **Granite‑Docling v2 2B** (`ibm-granite/granite-docling-v2-2b`) — document parsing
+
+Baseline already verified on the RTX 3090 (see `M4_GPU2_WINDOW.md`):
+2 endpoints on one engine, Phase‑1 cooperative multiplexing (other
+endpoints' HTTP served between prefill/decode chunks; non‑GETs defer).
+This document is the contract for closing the gap to the goal above.
+Honesty rule: serialized/interleaved execution is never reported as
+concurrent decode.
+
+## Verified model facts (HF configs, 2026‑12‑09)
+
+### Granite‑Docling v2 2B (`granite_docling`, Apache‑2.0, 2,683,522,544 BF16 params ≈ 5.4 GB)
+
+- Text decoder (Granite 4.0 1B base): hidden 2048, 24 layers,
+  16 heads / 4 KV heads, intermediate 8192, tied embeddings,
+  vocab 133,800, RoPE θ=1e7, RMSNorm ε=1e‑5, silu MLP, plus 3 MTP
+  layers (ignore for v1). Standard dense-MLP decoder geometry —
+  closest existing relative in‑tree is the multi‑arch dense engine
+  (`kernels/sm86/multi-arch/`, generic GGUF arch dispatch).
+- Vision tower: ViT hidden 1152, 27 layers, 16 heads, patch 16 @
+  image 512, GELU‑tanh, deepstack merges at layers 8/16/24 (the
+  deepstack feature‑merge pattern), output projected to 2048.
+- Output: DocLang markup (layout/table/formula aware), not plain text.
+- Endpoint shape: `POST /v1/docling` (image or PDF page → DocLang),
+  reusing the existing image‑upload seam.
+
+### Cohere Transcribe 2.0 (`cohere_asr_v2`, Apache‑2.0, 2,147,302,279 BF16 params ≈ 4.3 GB)
+
+- Encoder: conformer‑style, 48 layers, hidden 1280, 8 heads,
+  intermediate 3840, silu, RoPE θ=1e4, qk_norm, depthwise conv
+  kernel 9, conv subsampling ×8 (kernel 3, stride 2, 256 ch) over
+  128‑bin log‑mel. Feed‑forward residual scale 0.5.
+- Decoder: 8 layers, hidden 1024, 8 heads / 4 KV, intermediate 3072,
+  cross‑attention to encoder output (encoder_hidden 1280), vocab
+  16,384, tied embeddings. Encoder–decoder model (`is_encoder_decoder`)
+  — autoregressive text out, so OpenAI `/v1/audio/transcriptions`
+  fits with `verbose_json` segments approximated from decoder steps.
+- Endpoint shape: `POST /v1/audio/transcriptions` (wav/raw PCM →
+  log‑mel on host → encoder graph → decoder+cross‑attn decode).
+
+### Memory budget on the RTX 3090 (24 GB)
+
+| Model | BF16 | Q8_0 (est) | KV for ctx |
+|---|---|---|---|
+| Qwen3.5‑0.8B (current) | ~1.6 GB | ~0.9 GB | paged arena above |
+| Granite‑Docling v2 2B | 5.4 GB | ~2.9 GB | decoder 24×4×2048×2×2B ≈ 0.79 MB/tok |
+| Cohere Transcribe 2.0 | 4.3 GB | ~2.3 GB | encoder KV‑free; decoder 8×4×128×2×2B ≈ 16 KB/tok + cross‑KV once per utterance |
+
+Q8 weights for all three ≈ 6.1 GB + KV arenas + activations: fits the
+24 GB card with room for the slot VA windows. BF16 would also fit
+(~11.3 GB) but Q8 matches the existing engine quant paths; decide per
+accuracy gate on first light.
+
+## Kernel audit update: what "continuous batching in SASS" really needs
+
+Contrary to the initial assumption, key decode kernels are **already
+batch‑parameterized**; the missing work is host‑side graph
+parameterization plus per‑sequence recurrent state:
+
+- `k_gemv_q8_4w` (`kernels_decode.asm:444`): `grid=(M, batch, 1)`,
+  `CTAID_Y`=batch; x offset `batch*K`, y offset `batch*M`. Batched.
+- `k_rmsnorm_256` (`RMS256`): `CTAID_X`=batch. Batched.
+- Elementwise/quant kernels: per‑row parallel, need stride audit.
+- Attention (`k_flash256_half` family): walks one sequence's KV —
+  needs per‑seq KV base (Phase‑1 flat) then block‑table (Phase‑2).
+- DeltaNet/conv/gates: recurrent state is the hard boundary — state
+  tensors must become per‑sequence (pointer array indexed by batch).
+- Argmax: per‑row reduce over vocab chunks.
+
+So Phase‑2 = (a) graph builder emits launches parameterized by
+(batch count, per‑seq x/y/KV/state pointer table), (b) engine state
+globals (`position`, DeltaNet state, q35 state blocks) become
+per‑sequence structs, (c) `sb_plan` loop drives rounds: one batched
+decode step for all active rows per round, prefill chunks interleaved
+≤128 tok/seq/round. The scheduler port (`sched/bm_scheduler.inc`) and
+its 39‑check native test are already in tree.
+
+## Phased plan
+
+### P0 — Three endpoints, one model (this increment, then hardware)
+
+- Native test already extended: CREATE ep‑c (slot 1) → PUT weights →
+  READY → chat by `X-Endpoint-Id: ep-c` (18‑request sequence green).
+- Hardware window: 3 endpoints READY simultaneously (ep‑a/ep‑b/ep‑c),
+  mid‑gen GETs on all, queued chats deferred in order, survivor after
+  DELETEs. Control plane only — generation still serialized. **Not**
+  the goal; it's the floor.
+
+### P1 — Real batched decode, one model (the core work)
+
+1. Per‑sequence context carve‑out: replace engine state globals with
+   a `seq_ctx` struct array (KV base in slot VA window, DeltaNet
+   state block, position, conv/window state). Flat KV per seq first.
+2. Graph parameterization: launches take `grid.y=batch` + pointer
+   table in cbuf0; GEMV/RMSNorm/elementwise already batch‑ready —
+   audit each kernel's stride math, batch the rest (embed, argmax).
+3. Scheduler loop: `agent_run_steps` splits into
+   `prefill_chunk(seq)` / `decode_batch(seqs)` driven by `sb_plan`;
+   HTTP layer admits requests into slots instead of calling the
+   engine directly. Token callbacks still poll `net_poll` between
+   rounds (Phase‑1 behavior preserved).
+4. Acceptance: two HTTP chats issued together both progress
+   token‑by‑token in the same wall window (SSE interleaving shows
+   both streams advancing — impossible under serialization), correct
+   distinct contents, prefix‑cache hit makes the second identical
+  system prompt's prefill measurably shorter.
+
+### P2 — Two distinct models simultaneously
+
+- Same geometry, different weights (two Qwen3.5‑0.8B fine‑tunes):
+  two weight sets in two slot windows; per‑launch cbuf weight base
+  switches graphs between rounds. Needs only P1 parameterization.
+- Different architectures (P3/P4 models): two graphs time‑sliced at
+  QMD submit granularity on channel `0xC7C0`; scheduler rows carry
+  `model_id`; the loop drains one model's queue per turn quantum
+  (e.g. ≤8 decode steps or one encoder pass) then switches. VRAM
+  residency is simultaneous (weights for all models stay mapped);
+  compute time‑slices — stated honestly, not as fused batching.
+
+### P3 — Granite‑Docling v2 (document endpoint)
+
+1. Conversion: safetensors → GGUF (text decoder `granite` arch;
+   vision tower tensors under docling names). Sandbox disk is ~6 GB
+   free — stream conversion (read tensor‑at‑a‑time) or clean first;
+   never materialize BF16 + GGUF copies at once.
+2. Text decoder on the multi‑arch dense graph path (geometry is
+   llama‑family: RMSNorm/GQA/RoPE/silu) — parameterize, don't fork.
+3. Vision tower kernels: patch embed (conv16 stride16), ViT layers
+   (attention + GELU‑tanh MLP — new activation variant), deepstack
+   merges at 8/16/24, projector 1152→2048. Image resize/patchify on
+   host (512×512 mono input per page).
+4. Endpoint: `POST /v1/docling` → DocLang text. First light: one
+   synthetic page image → non‑empty DocLang with the page's heading.
+
+### P4 — Cohere Transcribe 2.0 (audio endpoint)
+
+1. Frontend: wav decode (host) → 128‑bin log‑mel → subsampling convs
+   (2× conv3 stride2 silu + linear projection) — generic conv/linear
+   kernels cover most; depthwise conv9 in encoder needs a kernel.
+2. Encoder graph: 48 conformer layers (attention w/ qk_norm + RoPE,
+   FFN×2 w/ 0.5 residual scale, depthwise conv module). One pass,
+   no KV. Cross‑attention KV built once per utterance.
+3. Decoder: 8 layers with cross‑attn; autoregressive loop reuses the
+   P1 per‑seq decode machinery with cross‑KV pointer added.
+4. Endpoint: `POST /v1/audio/transcriptions` (OpenAI shape, plain
+   text first; timestamps from decoder step timing later).
+
+## Acceptance criteria for the goal (all on hardware, RTX 3090)
+
+1. Three endpoints created and READY simultaneously (any mix incl.
+   ≥2 distinct models), each answering its own modality.
+2. Two chats on text endpoints progress concurrently (interleaved
+   SSE, both advancing) — continuous batching evidence.
+3. Docling endpoint converts a page image to DocLang while a text
+   chat is in flight on another endpoint (time‑sliced graphs).
+4. Transcription endpoint transcribes a bundled sample wav while a
+   text chat streams (time‑sliced), correct language/text sanity.
+5. Every window rolled back clean (VM100 config identical, GPU2 back).
+
+## Risks / unknowns
+
+- Granite‑Docling deepstack merging details (exact merge math) need
+  the modelling code read, not just the config — budget a research
+  pass over `transformers` granite_docling modelling before kernels.
+- Cohere encoder subsampling + conv module exact topology likewise.
+- DeltaNet per‑seq state is the P1 long pole (recurrent, not KV).
+- Sandbox disk (6.3 GB free): model downloads must stream through
+  conversion; Q8 GGUF outputs (~3 GB each) need housekeeping.

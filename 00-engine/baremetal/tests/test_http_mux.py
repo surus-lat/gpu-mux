@@ -7,6 +7,8 @@ fixed 15-request sequence:
   PUT bad slot(404) -> models(200 m1) -> chat by model(200) ->
   chat unknown model(404) -> embeddings(200) -> ASR(503 modality) ->
   chat by X-Endpoint-Id(200) -> DELETE(200) -> status(200 FREE).
+  Plus (3-endpoint phase): create ep-c(201) -> PUT slot1(200 READY) ->
+  chat by X-Endpoint-Id ep-c(200), inserted after put_bad_slot.
 """
 import subprocess
 import sys
@@ -15,10 +17,11 @@ from pathlib import Path
 
 BIN = Path(sys.argv.pop(1) if len(sys.argv) > 1 else "build/native_http_mux").resolve()
 
-EXPECTED = [401, 200, 201, 409, 507, 200, 404, 200, 200, 404, 200, 503, 200, 200, 200]
+EXPECTED = [401, 200, 201, 409, 507, 200, 404, 201, 200, 200, 200, 200, 404, 200, 503, 200, 200, 200]
 NAMES = [
     "status_noauth", "status", "create", "create_dup", "create_huge",
-    "put_weights", "put_bad_slot", "models", "chat_by_model",
+    "put_weights", "put_bad_slot", "create_c", "put_c", "chat_c_x_ep",
+    "models", "chat_by_model",
     "chat_unknown", "embeddings", "asr_modality", "chat_by_x_ep",
     "delete", "status_after_delete",
 ]
@@ -46,6 +49,12 @@ class HttpMux(unittest.TestCase):
         self.assertIn(b'"model":"m1"', self.parts["create"])
         self.assertIn(b'"state":"READY"', self.parts["put_weights"])
         self.assertIn(b'"slot_id":0', self.parts["put_weights"])
+
+    def test_third_endpoint_ready(self):
+        self.assertIn(b'"endpoint_id":"ep-c"', self.parts["create_c"])
+        self.assertIn(b'"state":"READY"', self.parts["put_c"])
+        self.assertIn(b'"slot_id":1', self.parts["put_c"])
+        self.assertIn(b'"object":"chat.completion"', self.parts["chat_c_x_ep"])
 
     def test_models_lists_ready_slot(self):
         self.assertIn(b'"id":"m1"', self.parts["models"])

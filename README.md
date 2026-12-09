@@ -29,6 +29,8 @@ In conventional single-tenant VFIO passthrough orchestration, deploying a small 
 
 ---
 
+> **Ring-0 implementation status (M1 control plane + M3 self-evolution):** see [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md) — vendored `00-engine/baremetal` NASM tree, tagged 2 MiB slot allocator, authenticated `/admin/*` + multi-slot `/v1/*` router in Ring 0, uasm hot-reload apps with #PF/#UD trap recovery, and the diskless `BOOTX64_GPUMUX.EFI` (OVMF-verified). `make -C 00-engine/baremetal gpumux-verify gpumux-efi`.
+
 ## Architecture Overview
 
 ```

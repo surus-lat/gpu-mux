@@ -1,0 +1,155 @@
+# M4 window — GPU2 (cluster) bare-metal RTX 3090 boot
+
+**Window:** 2026-12-09 20:00–23:00 ART (calendar: `gpu-mux M4 :: ventana GPU2 cluster`)
+**Goal:** boot `BOOTX64_GPUMUX.EFI` under OVMF with the **real** RTX 3090 that
+is currently GPU2 of VM100/cluster, and verify the Ring-0 bring-up path
+against physical GA102 hardware (GSP/FWSEC, GMMU v2, slot mux, HTTP).
+**Impact:** VM100 (cluster) is **down** for most of the window — moving a
+VFIO passthrough device requires the guest powered off. Loads on the other
+three GPUs (strata / llama-server) stop with it. Rollback completes by
+22:30; cluster must be fully back by 23:00.
+
+## Identity of the target GPU
+
+| View | Value |
+|---|---|
+| Cluster guest (VM100) | index 2, `0000:06:1B.0`, driver `nvidia`, UUID `GPU-139a3adc-1e5c-9f00-a7ec-72ba0c879d41`, 1 MiB used / 0 % util at scheduling time (2026-12-09 ~19:20 ART, no compute processes) |
+| Proxmox host | `hostpci2: 0000:43:00.0` on VM100 (mapping guest↔host assumed by config order `hostpci0..3` ↔ guest `06:10/06:11/06:1B/06:1C`; confirmed at step 3 by UUID) |
+| Card | NVIDIA GeForce RTX 3090 (GA102, SM86) — same SKU the tree targets |
+
+## Timeline (ART)
+
+| Time | Step |
+|---|---|
+| 20:00 | Prechecks + backup + notify load owners |
+| 20:30 | Graceful VM100 shutdown, detach GPU2, create test VM |
+| 21:00 | Boot test VM (OVMF + real GPU), capture serial boot log |
+| 21:30 | In-guest verification: shell, `gpu` command, HTTP `/admin/status`, PUT-weights smoke (≤24 KiB blob), DELETE reclaim |
+| 22:00 | Stretch (only if smoke is clean): full-engine build `BOOTX64_QWEN35.EFI` boot |
+| 22:30 | Rollback: GPU2 back to VM100, cluster up and verified |
+| 23:00 | Window ends; cluster fully operational |
+
+## Runbook
+
+### 0. Prechecks (20:00, nothing stopped yet)
+
+```bash
+# guest side (cluster.surus.lat): GPU2 still idle, note the other loads
+nvidia-smi --query-gpu=index,uuid,memory.used,utilization.gpu --format=csv
+nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory --format=csv
+
+# host side (proxmox.surus.lat)
+qm config 100 > ~/qm100-backup-$(date +%F-%H%M).conf   # golden rollback artifact
+qm status 100
+```
+
+Notify owners of the GPU0/GPU1/GPU3 workloads that the cluster goes down
+at ~20:30 and returns by ~22:30. Re-confirm GPU2 shows **1 MiB / 0 % /
+no compute apps**; if it gained a load, abort the window (do not detach a
+busy GPU).
+
+### 1. Detach (20:30)
+
+```bash
+# host: graceful guest shutdown (never destroy)
+qm shutdown 100 --timeout 300
+qm status 100   # must be stopped before touching passthrough
+
+# confirm the assumption: hostpci2 is the GPU2 candidate
+qm config 100 | grep hostpci
+```
+
+Create the M4 test VM (OVMF, q35, std VGA for GOP, e1000 user-net):
+
+```bash
+qm create 101 --name gpumux-m4 --machine q35 --bios ovmf --cpu host \
+  --memory 8192 --cores 4 --vga std --net0 e1000,bridge=vmbr0 \
+  --hostpci0 0000:43:00.0,rombar=1
+```
+
+ESP image with the GPUMUX EFI (build on the dev sandbox beforehand:
+`make -C 00-engine/baremetal gpumux-efi`, then pack
+`EFI/BOOT/BOOTX64.EFI` onto a FAT image and attach as a disk):
+
+```bash
+qm set 101 --efidisk0 <storage>:0,efitype=4m,format=raw   # OVMF vars
+qm set 101 --virtio0 <storage>:<esp-image>                # ESP with BOOTX64_GPUMUX.EFI
+qm start 101
+```
+
+### 2. Boot + identity check (21:00)
+
+Watch serial/console. Expected, in order:
+
+1. `M0 EFI x64`, GOP/PCI discovery.
+2. `GPUMUX: Ring-0 slot mux + self-evolving OS ready (diskless, no MODEL.DAT)`.
+3. GPU probe finds GA102 → M1/M2 bring-up strings (`M1 ...`, `M2 ...`
+   pass lines from `drivers/nvidia_ga10x/ga10x_m1.inc` / `ga10x_m2.inc`)
+   and — critically — **no `M0 ERROR` halt**.
+4. `NET: http://<ip>:8080/` + `NET: Bearer <token>`, shell prompt `m0>`.
+
+Identity: in the guest shell run `gpu` and from the host compare
+`qm monitor 101` / guest `lspci` UUID after `nvidia-smi` is **not**
+available (no Linux driver in guest — expected; identity is proven by
+the GA102 PCI id `10de:2204` + BAR sizes in the boot log). If the boot
+log shows a different device or no GA102, the guest↔host mapping
+assumption was wrong: stop, note which hostpci slot was moved, and swap
+to the neighbouring slot (`0000:81:00.0`) only after re-checking that
+VM100 is still down and the window budget allows one more cycle.
+
+Publish the real FB base for the mux mapper once M2 reports the arena
+live (Subsystem B seam): `mux_fb_base` is 0 in accounting mode; set it
+from the BAR1 reported by the probe before the PUT smoke test, or accept
+accounting-only results for this first window and record it as a finding.
+
+### 3. In-guest verification (21:30)
+
+From the host, through the user-net hostfwd (or the VM's LAN IP):
+
+```bash
+curl -s http://<guest-ip>:8080/health                      # {"status":"ok"}
+curl -s -H "Authorization: Bearer <token-from-serial>" \
+  http://<guest-ip>:8080/admin/status                      # total_pages_2mb == real VRAM/2MiB (12288 for 24 GiB), temp_c/pstate once telemetry is wired
+curl -s -X POST -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"endpoint_id":"ep-m4","model":"smoke","family":"qwen3","vram_quota_bytes":20971520,"ctx_max":8192}' \
+  http://<guest-ip>:8080/admin/endpoints                   # 201
+curl -s -X PUT -H "Authorization: Bearer <token>" \
+  --data-binary @smoke-16k.gguf http://<guest-ip>:8080/admin/slots/0/weights   # 200 READY (GGUF magic; <=24 KiB in M1)
+curl -s -X DELETE -H "Authorization: Bearer <token>" \
+  http://<guest-ip>:8080/admin/endpoints/0                 # 200, freed_pages back to pool
+```
+
+Pass criteria: no halt anywhere, `M2 PASS` (or furthest M1/M2 milestone
+reached, recorded verbatim), status totals match the physical card,
+slot lifecycle 201→READY→FREE completes, VRAM accounting returns to
+full-free after DELETE.
+
+### 4. Rollback (22:30, unconditional)
+
+Even on success, the window ends with the cluster restored:
+
+```bash
+qm shutdown 101 --timeout 120
+qm set 101 --delete hostpci0
+qm set 100 -hostpci2 0000:43:00.0,rombar=0   # restore exact original line
+diff <(qm config 100) ~/qm100-backup-*.conf  # must be empty
+qm start 100
+ssh cluster.surus.lat 'nvidia-smi --query-gpu=index,memory.used --format=csv'
+# expect: 4 GPUs visible, GPU2 = 1 MiB class, others accepting work again
+```
+
+### 5. Abort criteria (any point → jump to rollback)
+
+- Guest-side load appears on GPU2 during prechecks.
+- VM100 shutdown hangs > 5 min past timeout (`qm shutdown` escalates).
+- Test VM boot halts repeatedly at the same vector after 2 attempts.
+- 22:30 reached regardless of step — rollback is not optional.
+
+## Findings to record after the window
+
+- Furthest M1/M2 milestone reached on real GA102 + exact strings.
+- Whether `mux_fb_base` had to be published manually (M4 code follow-up).
+- GSP firmware version on the card vs the tree's 610.43.02 expectation.
+- Guest↔host GPU slot mapping confirmation (UUID-level).
+- HTTP numbers on bare metal vs the OVMF-TCG run (latency at 1 token-step
+  round-robin is Phase-1 M2 scope; just record `/admin/status` latency).

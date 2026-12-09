@@ -122,4 +122,4 @@ python3 -m unittest discover -s tests -v
 
 ## License
 
-MIT License — Copyright (c) 2026 Universidad Nacional de Río Negro (UNRN) & SURUS.
+MIT License — Copyright (c) 2026 SURUS.

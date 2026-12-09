@@ -4,17 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gpu-mux"
-version = "0.1.0"
-description = "Fractional GPU lease scheduler (Best-Fit VRAM bin-packing) and multi-endpoint bare-metal GPU serving contracts over llm.asm for nubecita."
+version = "0.2.0"
+description = "Bare-metal multi-endpoint GPU multiplexer, Best-Fit VRAM lease scheduler, and OpenAI multimodal router across all dl-catalog model types."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [
   { name = "SURUS & Universidad Nacional de Río Negro (UNRN)" }
 ]
-keywords = ["gpu", "scheduler", "bin-packing", "vfio", "bare-metal", "llm.asm", "nubecita"]
+keywords = ["gpu", "multiplexing", "scheduler", "bin-packing", "bare-metal", "vllm", "llamacpp", "multimodal", "nubecita"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
@@ -25,6 +25,16 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = []
+
+[project.optional-dependencies]
+torch = ["torch>=2.2", "transformers>=4.46", "accelerate>=0.34", "pillow>=10.0"]
+diffusers = ["diffusers>=0.30"]
+onnx = ["onnxruntime-gpu>=1.18"]
+vllm = ["vllm>=0.6"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+gpu-mux = "gpu_mux.cli:main"
 
 [project.urls]
 Repository = "https://github.com/surus-lat/gpu-mux"

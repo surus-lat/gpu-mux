@@ -14,9 +14,53 @@ PAGE_SIZE_MB: int = 2
 PAGE_SIZE_BYTES: int = PAGE_SIZE_MB * 1024 * 1024
 
 LeaseState = Literal["BOOTING", "READY", "DRAINING", "RELEASED"]
-SlotState = Literal["ALLOCATED", "LOADING", "READY", "ERROR", "RELEASING"]
+SlotState = Literal["FREE", "ALLOCATED", "LOADING", "READY", "ERROR", "RELEASING"]
 PlacementAction = Literal["boot_cpu_standalone", "reuse_lease", "boot_lease"]
 CapabilityTier = Literal["T0", "T1"]
+ArtifactFormat = Literal["asmbin", "gguf", "safetensors", "onnx", "diffusers"]
+WeightSourceType = Literal["local", "hf", "oci", "http-put", "virtio-blk"]
+PipelineTag = Literal[
+    "text-generation",
+    "code-generation",
+    "image-text-to-text",
+    "image-to-text",
+    "feature-extraction",
+    "automatic-speech-recognition",
+    "text-to-image",
+    "text-to-speech",
+]
+
+DOMAIN_TO_PIPELINE_TAG: dict[str, str] = {
+    "llm-chat": "text-generation",
+    "code": "text-generation",
+    "vlm": "image-text-to-text",
+    "ocr": "image-to-text",
+    "embeddings": "feature-extraction",
+    "asr": "automatic-speech-recognition",
+    "image-gen": "text-to-image",
+    "tts": "text-to-speech",
+}
+
+PIPELINE_TO_OPENAI_ROUTE: dict[str, str] = {
+    "text-generation": "/v1/chat/completions",
+    "code-generation": "/v1/chat/completions",
+    "image-text-to-text": "/v1/chat/completions",
+    "image-to-text": "/v1/chat/completions",
+    "feature-extraction": "/v1/embeddings",
+    "automatic-speech-recognition": "/v1/audio/transcriptions",
+    "text-to-image": "/v1/images/generations",
+    "text-to-speech": "/v1/audio/speech",
+}
+
+
+def normalize_pipeline_tag(tag_or_domain: str) -> str:
+    """Normalize a dl-catalog domain or HF pipeline tag into a canonical pipeline_tag."""
+    key = (tag_or_domain or "text-generation").strip().lower()
+    if key in DOMAIN_TO_PIPELINE_TAG:
+        return DOMAIN_TO_PIPELINE_TAG[key]
+    if key == "code-generation":
+        return "text-generation"
+    return key
 
 
 def align_2mb(value_mb: float | int) -> int:
@@ -158,6 +202,14 @@ class SlotQuota:
     def pages_2mb(self) -> int:
         return self.total_mb // PAGE_SIZE_MB
 
+    def per_gpu_mb(self, num_gpus: int = 1) -> int:
+        """Return per-GPU 2 MiB-aligned shard quota under tensor parallelism."""
+        if num_gpus <= 1:
+            return self.total_mb
+        sharded_weights = align_2mb(self.weights_mb / num_gpus)
+        sharded_kv = align_2mb(self.kv_cache_mb / num_gpus)
+        return sharded_weights + sharded_kv + self.scratch_mb + self.gmmu_guard_mb
+
 
 def compute_slot_quota(
     model: ModelLike,
@@ -182,7 +234,11 @@ def compute_slot_quota(
     kv_cache_mb = align_2mb(base_kv_mb)
 
     provisional_total = weights_mb + kv_cache_mb + scratch_mb + guard_mb
-    floor_total = align_2mb(model.estimated_vram_mb) if target_context_length is None else 0
+    explicit_mb = align_2mb(getattr(model, "explicit_vram_quota_mb", 0))
+    floor_total = max(
+        explicit_mb,
+        align_2mb(model.estimated_vram_mb) if target_context_length is None else 0,
+    )
     if floor_total > provisional_total:
         kv_cache_mb = align_2mb(kv_cache_mb + (floor_total - provisional_total))
 
@@ -205,6 +261,12 @@ class EndpointSlot:
     quota: SlotQuota
     context_length: int
     state: SlotState = "ALLOCATED"
+    pipeline_tag: str = "text-generation"
+    artifact_format: str = "gguf"
+    source_type: str = "local"
+    source_uri: str = ""
+    mmproj_uri: str = ""
+    backend_port: int = 0
 
 
 @dataclass(frozen=True)
@@ -257,6 +319,11 @@ class GpuHostLease:
 
     def without_slot(self, slot_id: int, now_epoch: float = 0.0) -> "GpuHostLease":
         remaining = tuple(s for s in self.slots if s.slot_id != slot_id)
+        idle_ts = now_epoch if not remaining else None
+        return replace(self, slots=remaining, idle_since_epoch=idle_ts)
+
+    def without_endpoint(self, endpoint_id: str, now_epoch: float = 0.0) -> "GpuHostLease":
+        remaining = tuple(s for s in self.slots if s.endpoint_id != endpoint_id)
         idle_ts = now_epoch if not remaining else None
         return replace(self, slots=remaining, idle_since_epoch=idle_ts)
 

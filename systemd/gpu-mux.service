@@ -1,0 +1,18 @@
+[Unit]
+Description=gpu-mux bare-metal multi-endpoint GPU multiplexer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="PYTHONUNBUFFERED=1"
+EnvironmentFile=-/etc/default/gpu-mux
+ExecStart=/usr/local/bin/gpu-mux serve --host 0.0.0.0 --port 18080 --gpus all --max-slots 8
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

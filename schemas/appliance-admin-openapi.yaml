@@ -63,6 +63,25 @@ components:
           type: string
         family:
           type: string
+        pipeline_tag:
+          type: string
+          enum:
+            - text-generation
+            - image-text-to-text
+            - image-to-text
+            - feature-extraction
+            - automatic-speech-recognition
+            - text-to-image
+            - text-to-speech
+        artifact_format:
+          type: string
+          enum: [asmbin, gguf, safetensors, onnx, diffusers]
+        gpu_indices:
+          type: array
+          items:
+            type: integer
+        backend_port:
+          type: integer
         vram_quota_bytes:
           type: integer
         vram_used_bytes:
@@ -129,21 +148,46 @@ components:
           type: string
         family:
           type: string
-          examples: [qwen3, qwen3_5_moe, llama]
+          examples: [qwen3, qwen3_5_moe, llama, whisper, flux]
+        pipeline_tag:
+          type: string
+          enum:
+            - text-generation
+            - code-generation
+            - image-text-to-text
+            - image-to-text
+            - feature-extraction
+            - automatic-speech-recognition
+            - text-to-image
+            - text-to-speech
+          default: text-generation
         artifact_format:
           type: string
-          enum: [asmbin, gguf, safetensors]
-          default: asmbin
+          enum: [asmbin, gguf, safetensors, onnx, diffusers]
+          default: safetensors
         vram_quota_bytes:
           type: integer
-          description: Hard GDDR6X quota in bytes (multiple of 2 MiB).
+          description: Hard GDDR6X quota in bytes (multiple of 2 MiB); auto-derived when 0 or omitted.
         ctx_max:
           type: integer
           default: 8192
         source_type:
           type: string
-          enum: [http-put, virtio-blk]
-          default: http-put
+          enum: [local, hf, oci, http-put, virtio-blk]
+          default: local
+        source_uri:
+          type: string
+          description: Local filesystem path, HF repo ID, or OCI image/volume reference.
+        mmproj_uri:
+          type: string
+          description: Optional multimodal projector path/URI for GGUF VLM/multimodal embeddings.
+        engine_id:
+          type: string
+          default: auto
+          description: Explicit backend override (auto, llamacpp, transformers, diffusers, onnx, vllm, llm-asm-cpu-os).
+        gpu_index:
+          type: integer
+          description: Optional preferred physical GPU index; Best-Fit selected when omitted.
         expected_sha256:
           type: string
 
@@ -257,3 +301,67 @@ paths:
           description: No READY slot matches X-Endpoint-Id or model
         "503":
           description: Target slot is currently in LOADING state
+
+  /v1/embeddings:
+    post:
+      security: []
+      summary: Dispatch OpenAI embeddings (feature-extraction) request to target READY slot
+      parameters:
+        - in: header
+          name: X-Endpoint-Id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OpenAI embedding vector list
+        "404":
+          description: No READY slot matches X-Endpoint-Id or model
+
+  /v1/audio/transcriptions:
+    post:
+      security: []
+      summary: Dispatch OpenAI ASR transcription (multipart/form-data or JSON base64 audio) to target READY slot
+      parameters:
+        - in: header
+          name: X-Endpoint-Id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Transcription object
+        "404":
+          description: No READY slot matches X-Endpoint-Id or model
+
+  /v1/audio/speech:
+    post:
+      security: []
+      summary: Dispatch OpenAI TTS synthesis (audio/wav or audio/pcm) to target READY slot
+      parameters:
+        - in: header
+          name: X-Endpoint-Id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Synthesized WAV/PCM audio stream
+        "404":
+          description: No READY slot matches X-Endpoint-Id or model
+
+  /v1/images/generations:
+    post:
+      security: []
+      summary: Dispatch OpenAI text-to-image generation to target READY slot
+      parameters:
+        - in: header
+          name: X-Endpoint-Id
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Generated image list (b64_json or URL)
+        "404":
+          description: No READY slot matches X-Endpoint-Id or model

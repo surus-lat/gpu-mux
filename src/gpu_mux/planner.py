@@ -18,6 +18,7 @@ from .contracts import (
     NodeLike,
     SlotQuota,
     compute_slot_quota,
+    normalize_pipeline_tag,
 )
 
 
@@ -162,8 +163,6 @@ class BestFitLeasePlanner:
         for lease in leases:
             if lease.state != "READY" or lease.exclusive:
                 continue
-            if requested_engine != "auto" and lease.engine_id != requested_engine:
-                continue
             slot_id = lease.next_free_slot_id()
             if slot_id is None or lease.free_allocatable_vram_mb < quota.total_mb:
                 continue
@@ -173,7 +172,19 @@ class BestFitLeasePlanner:
             eng = self.registry.get(lease.engine_id)
             if eng is None:
                 continue
-            ok, _ = eng.supports_model(model)
+            check_eng = eng
+            if requested_engine != "auto" and lease.engine_id != requested_engine:
+                if lease.engine_id != "baremetal-mux":
+                    continue
+                req_eng = self.registry.get(requested_engine)
+                if req_eng is None or getattr(req_eng, "boot_mode", "") != "baremetal-process":
+                    continue
+                check_eng = req_eng
+            supported_pipes = getattr(check_eng, "supported_pipelines", None)
+            norm_pipe = normalize_pipeline_tag(getattr(model, "pipeline_tag", "text-generation"))
+            if supported_pipes and norm_pipe not in supported_pipes:
+                continue
+            ok, _ = check_eng.supports_model(model)
             if not ok:
                 continue
             match = eng.compatible_accelerator(lease.accelerators, 0, required_tier=required_tier, min_gpus=1)
@@ -196,6 +207,10 @@ class BestFitLeasePlanner:
             family=model.family,
             quota=quota,
             context_length=ctx_len,
+            pipeline_tag=normalize_pipeline_tag(getattr(model, "pipeline_tag", "text-generation")),
+            artifact_format=getattr(model, "artifact_format", "gguf"),
+            source_type=getattr(model, "source", "local"),
+            source_uri=getattr(model, "artifact_url", ""),
         )
         updated_lease = best_lease.with_added_slot(slot)
         return LeaseAllocationPlan(
@@ -301,7 +316,9 @@ class BestFitLeasePlanner:
                         and eng.compatible_accelerator((a,), 0, required_tier=required_tier, min_gpus=1) is not None
                     ]
                     same_vendor.sort(key=lambda a: a.vram_mb)
-                    picked = tuple(same_vendor[: model.min_gpus])
+                    per_gpu_req = quota.per_gpu_mb(model.min_gpus)
+                    eligible_tp = [a for a in same_vendor if (a.vram_mb - reserve_mb) >= per_gpu_req]
+                    picked = tuple(eligible_tp[: model.min_gpus])
                     allocatable = sum(a.vram_mb for a in picked) - reserve_mb * len(picked)
                     if len(picked) < model.min_gpus or allocatable < quota.total_mb:
                         continue
@@ -324,6 +341,10 @@ class BestFitLeasePlanner:
                 family=model.family,
                 quota=quota,
                 context_length=ctx_len,
+                pipeline_tag=normalize_pipeline_tag(getattr(model, "pipeline_tag", "text-generation")),
+                artifact_format=getattr(model, "artifact_format", "gguf"),
+                source_type=getattr(model, "source", "local"),
+                source_uri=getattr(model, "artifact_url", ""),
             )
             lease = GpuHostLease(
                 lease_id=f"lease-{uuid.uuid4().hex[:8]}",

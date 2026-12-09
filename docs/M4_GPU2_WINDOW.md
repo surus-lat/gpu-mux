@@ -328,3 +328,15 @@ interleave at chunk granularity on the control plane, decode itself is
 not yet concurrent). True batched decode / two-model serving remains
 Phase-2 (CONTINUOUS_BATCHING.md). All windows rolled back clean: VM100
 config byte-identical to backup, GPU2 back in cluster at 1 MiB idle.
+
+### P0: three endpoints simultaneously (window 13, commit 5f1d6c3)
+
+The P0 floor of the 3-endpoint goal (docs/MULTI_MODEL_BATCHING.md):
+CREATE ep-a/ep-b/ep-c all 201, PUT weights slots 0/1/2 all 200 READY,
+simultaneously live on the RTX 3090. Mid-generation /admin/status
+probes: 200 in 0.00-0.01 s. ep-a long chat 4096 tok @ 482 tok/s intact;
+queued ep-b chat -> 42; ep-c chat (6*7 by X-Endpoint-Id) -> 42; DELETE
+ep-a -> ep-b survivor OK. Serial: 4096/2/2/64 tok posts. Generation is
+still serialized on the single engine (control-plane multiplexing
+only) — real batched decode is P1 in MULTI_MODEL_BATCHING.md.
+Rollback clean (config identical to backup13, GPU2 back at 1 MiB).

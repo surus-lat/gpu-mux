@@ -150,6 +150,10 @@ build/test_uasm_trap: tests/native_uasm_trap.asm os/app_fs.inc os/uasm.inc os/ua
 	nasm -Werror -f elf64 $< -o build/native_uasm_trap.o
 	ld -z noexecstack -o $@ build/native_uasm_trap.o
 
+build/test_bm_scheduler: tests/native_bm_scheduler.asm sched/bm_scheduler.inc ../runtime/scheduler/scheduler_abi.inc ../runtime/scheduler/radix.inc ../runtime/scheduler/batch.inc build/nasm.flags | build
+	nasm -Werror -f elf64 $< -o build/native_bm_scheduler.o
+	ld -z noexecstack -o $@ build/native_bm_scheduler.o
+
 GPUMUX_DEFINES := -DQWEN35_ENGINE -DGPU_TARGET_GA10X -DGPUMUX_OS
 
 build/BOOTX64_GPUMUX.EFI: loader.asm $(wildcard *.inc ui/*.inc $(DRV_DIR)/* tests/*.inc) $(NET_DEPS) $(OS_DEPS) build/ga102_blobs.inc build/nasm.flags
@@ -158,9 +162,10 @@ build/BOOTX64_GPUMUX.EFI: loader.asm $(wildcard *.inc ui/*.inc $(DRV_DIR)/* test
 .PHONY: gpumux-efi gpumux-verify
 gpumux-efi: build/BOOTX64_GPUMUX.EFI
 
-gpumux-verify: build/test_gmmu_mux build/native_http_mux build/test_uasm_trap build/native_http_sec build/test_tiny_c
+gpumux-verify: build/test_gmmu_mux build/native_http_mux build/test_uasm_trap build/test_bm_scheduler build/native_http_sec build/test_tiny_c
 	./build/test_gmmu_mux
 	./build/test_uasm_trap
+	./build/test_bm_scheduler
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_tiny_c.py build/test_tiny_c
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_http_security.py build/native_http_sec
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_http_mux.py build/native_http_mux

@@ -557,3 +557,8 @@ reserve_align 8
 u_labels: resb 8192
 u_fixups: resb 16384
 u_linemap: resb 8192
+; --- gpu-mux continuous batching scheduler (sched/bm_scheduler.inc) ---
+bm_arena_ptr: resq 1
+bm_kv_base:   resq 1
+reserve_align 4096
+bm_arena_mem: resb 640*1024

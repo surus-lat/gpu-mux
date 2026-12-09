@@ -23,6 +23,7 @@ gpumux_os_init:
     mov qword [mux_fb_base],0
     ; RAM-FS app registry (tiny-C starter app + lang=asm uasm slots) so
     ; agent tool uasm_mount hot-reloads work from the first boot minute.
+    call gpumux_arena_init
     call app_fs_init
     say k_gpumux_banner
     pop rbx
@@ -128,4 +129,36 @@ gpumux_publish_fb:
 k_gsp_name: dw __utf16__(`GSP.DAT`),0
 k_gpumux_gspok: db `GPUMUX: GSP.DAT loaded`,0
 k_gpumux_fb: db `GPUMUX: mux_fb_base=`,0
-k_gpumux_banner: db `GPUMUX: Ring-0 slot mux + self-evolving OS ready (diskless, no MODEL.DAT)\r\n`,0
+k_gpumux_banner: db `GPUMUX: Ring-0 slot mux + self-evolving OS ready\r\n`,0
+
+; ----------------------------------------------------------------------------
+; gpumux_arena_init() - continuous-batching KV arena in GDDR6X (SYSTEM owner)
+; + host-side scheduler metadata in bm_arena_mem. Stride 49152 B/token is
+; the Qwen3.5-0.8B FP16 KV size (24 layers x 2 KV heads x 256 dim x 2 x 2B);
+; recompute when the served geometry changes. Failure leaves the arena
+; NULL and the HTTP layer falls back to the legacy single-sequence path.
+; ----------------------------------------------------------------------------
+gpumux_arena_init:
+    push rbx
+    mov edi,805306368
+    xor esi,esi
+    mov edx,OWNER_SYSTEM
+    call gmmu_mux_alloc_tagged
+    test rax,rax
+    jz .done
+    mov [bm_kv_base],rax
+    mov rbx,rax
+    mov edi,1024
+    mov esi,8
+    mov edx,8192
+    mov ecx,49152
+    mov r8d,8192
+    lea r9,[bm_arena_mem]
+    mov r10,rbx
+    call sb_create
+    test rax,rax
+    jz .done
+    mov [bm_arena_ptr],rax
+.done:
+    pop rbx
+    ret

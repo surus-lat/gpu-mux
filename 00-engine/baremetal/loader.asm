@@ -232,9 +232,7 @@ entry:
 %ifndef QWEN35_ENGINE
     call net_stack_init
 %endif
-%ifdef GPUMUX_OS
     call gpumux_os_init
-%endif
     call gpu_probe
 %ifdef GPUMUX_OS
     call gpumux_publish_fb
@@ -505,6 +503,7 @@ check_model:
 %include "os/app_fs.inc"
 %include "os/wm_split.inc"
 %include "os/agent_harness.inc"
+%include "sched/bm_scheduler.inc"
 %include "drivers/nvidia_ga10x/ga10x_qwen35.inc"
 %include "os/uasm.inc"
 %include "os/uasm_sandbox.inc"

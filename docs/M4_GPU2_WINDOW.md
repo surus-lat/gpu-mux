@@ -221,3 +221,25 @@ Next steps to close M4-full:
   590 tree) and retest; risk of more skew downstream in M2.
 - Either way the loader/ESP plumbing (`gpumux_load_gsp`, `mux_fb_base`
   publish, version-check site) is already in place and proven.
+
+
+### M4-full with the matched 610.43.02 pair (third execution, same night)
+
+- GSP binary: official `610.43.02` runfile extracted on the dev sandbox;
+  sha256 `00da3fd9…` **byte-identical to the upstream fixtures pin**.
+  Blobs: `open-gpu-kernel-modules` tag `610.43.02` (sparse `generated/`).
+  `fw_sections` version check reverted to `610.43.02`.
+- Boot milestones on the real RTX 3090: `GSP.DAT loaded` → Radix3 ready →
+  `BooterLoad DONE!` → SYSINFO/REGISTRY answered → **`GSP_INIT_DONE
+  RECEIVED FROM REAL RTX 3090`** → M2 channels + subchannels →
+  **`M2 PASS: 256/256 SM86 SASS THREADS + GDDR6X DMA VERIFIED`**
+  (`out[0]=0x1000 out[255]=0x12FD`, exact pattern).
+- First PUT returned 507: `gmmu_mux_alloc_tagged` passed the absolute
+  BAR1 aperture PA to `gmmu_map`, whose FB field is 37-bit. Fixed to
+  FB-relative frame offsets (sysmem aperture uses `q35_syspool_pa`).
+  Second boot: **PUT weights 200 READY with live GMMU mapping into real
+  GDDR6X**, DELETE reclaimed the page, status clean.
+- Rollback verified again (config byte-identical, cluster up, GPU2 UUID
+  back at index 2). Remaining M4 work: engine launch in GPUMUX_OS mode
+  (model loading + SASS inference on a READY slot), `0xC7B5` streaming
+  for >24 KiB weights (M2), telemetry (temp/pstate) in `/admin/status`.

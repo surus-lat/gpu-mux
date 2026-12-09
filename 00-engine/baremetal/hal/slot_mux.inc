@@ -448,7 +448,15 @@ gmmu_mux_alloc_tagged:
     lea rax,[rel mux_assign_scratch]
     movzx eax,word [rax+r13*2]
     shl rax,MUX_PAGE_SHIFT
-    add rax,[rel mux_fb_base]
+    ; FB aperture (flags&2==0): gmmu_map wants the FB-relative frame offset,
+    ; NOT the absolute BAR1 aperture PA (which exceeds the 37-bit FB field).
+    ; Coherent sysmem aperture (flags&2): syspool PA base + frame offset.
+    mov r10,[rsp+8]
+    and r10d,2
+    test r10d,r10d
+    jz .map_pa_done
+    add rax,[rel q35_syspool_pa]
+.map_pa_done:
     mov rdx,rax
     mov ecx,21
     mov r8,[rsp+8]

@@ -243,3 +243,30 @@ Next steps to close M4-full:
   back at index 2). Remaining M4 work: engine launch in GPUMUX_OS mode
   (model loading + SASS inference on a READY slot), `0xC7B5` streaming
   for >24 KiB weights (M2), telemetry (temp/pstate) in `/admin/status`.
+
+
+### >1 inference endpoints on the real GPU (goal achieved, same night)
+
+The llama.cpp GGUF export fuses `attn_qkv_gate` and `ssm_beta_alpha`; the
+bare-metal engine expects split tensors. `tests/unfuse_gguf.py` rewrites
+the file by slicing tensor rows (`[attn_qkv|attn_gate]`,
+`[ssm_beta|ssm_alpha]`, order confirmed in llama.cpp `constants.py` /
+`qwen4exp.cpp` `create_merged`). With the unfused Q8_0 file the engine
+boots fully on the RTX 3090 (`BARE-METAL LLM ENGINE READY`), and the
+slot mux then served **two simultaneous inference endpoints**:
+
+- `ep-a` (slot 0, model = engine's `Qwen3.5-0.8B`): CREATE 201 → PUT 200
+  READY → `CHAT ep-a-by-model 200`
+- `ep-b` (slot 1, model `ep-b-alias`): CREATE 201 → PUT 200 READY →
+  `CHAT ep-b-by-xep 200` (X-Endpoint-Id routing)
+- DELETE ep-a → 200, then `CHAT ep-b-survivor 200`: the surviving
+  endpoint keeps serving after its neighbour is torn down.
+
+Honest caveats: both endpoints share the single engine instance (KV is
+reset per HTTP request by `agent_http_generate`), so inference is
+serialized, not concurrent decode; content includes the model's think
+preamble at `max_tokens=24`. True multi-model concurrent decode remains
+the Phase-2 scheduler work (Subsystem D of the spec). Also recorded:
+with `serial0=socket`, stop draining the serial socket and the guest
+stalls in `serial_out` (THR polling) — capture scripts must keep a
+reader thread alive during HTTP smoke tests.

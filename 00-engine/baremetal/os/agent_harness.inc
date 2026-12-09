@@ -2003,6 +2003,14 @@ ag_flush_tag:
     mov esi,[ag_tag_len]
     test esi,esi
     jz .ok
+    cmp byte [ag_step_http],1
+    jne .flush_go
+    cmp byte [ag_in_think],1
+    jne .flush_go
+    mov dword [ag_tag_len],0
+    mov eax,1
+    ret
+.flush_go:
     mov dword [ag_tag_len],0
     lea rdi,[ag_tag_buf]
     mov rdx,[ag_out_ctx]
@@ -2024,6 +2032,14 @@ ag_stream_feed:
     mov r12,rdi                         ; src ptr
     mov r13d,esi                        ; src len
 
+    ; HTTP mode: reasoning (think) text never reaches the API client.
+    cmp byte [ag_step_http],1
+    jne .feed_go
+    cmp byte [ag_in_think],1
+    jne .feed_go
+    mov eax,1
+    jmp .out
+.feed_go:
     ; If tools disabled -> pass straight through to output callback!
     cmp byte [ag_step_tools],0
     jne .filter_lp
@@ -2234,9 +2250,8 @@ agent_run_steps:
     call llm_hal_greedy_head
     mov r13d,eax
 
-    ; In TUI with thinking enabled, show live violet [THINK] header if model didn't immediately close </think>
-    cmp dword [rsp+40],0
-    jne .dec_lp
+    ; Track think state in both modes (HTTP suppresses think forwarding);
+    ; the violet [THINK] header paint below is TUI-only.
     cmp byte [agent_no_think],0
     jne .dec_lp
     mov eax,[llm_info_cur+LLM_INFO_TOK_THINK_E]
@@ -2247,6 +2262,8 @@ agent_run_steps:
     cmp r13d,[llm_info_cur+LLM_INFO_TOK_IM_END]
     je .dec_lp
     mov byte [ag_in_think],1
+    cmp dword [rsp+40],0
+    jne .dec_lp
     mov edi,CTAG_VIOLET
     call wm_chat_set_tag
     lea rdi,[k_os_think_hdr]
@@ -2276,6 +2293,18 @@ agent_run_steps:
     jmp .cb_ok
 
 .dec_emit:
+    cmp dword [rsp+40],0
+    je .dec_emit_go
+    cmp byte [ag_in_think],0
+    je .dec_emit_go
+    mov eax,[llm_info_cur+LLM_INFO_TOK_THINK_E]
+    cmp r13d,eax
+    jne .dec_emit_go
+    mov byte [ag_in_think],0
+    inc qword [rsp+32]
+    inc qword [ag_tot_comp_toks]
+    jmp .cb_ok
+.dec_emit_go:
     ; Decode token bytes via HAL
     mov edi,r13d
     call llm_hal_decode_piece           ; rax=bytes_ptr, rdx=len
@@ -2793,6 +2822,11 @@ agent_http_generate:
     call llm_hal_reset
     mov byte [agent_kv_started],0
     mov byte [agent_need_im_end],0
+    ; API requests never think out loud: force the no-think template for
+    ; this request only (saved here, restored at .ret). TUI effort intact.
+    movzx eax,byte [agent_no_think]
+    mov [rsp+24],rax
+    mov byte [agent_no_think],1
 
     mov rax,[rsp+0]
     mov r12,[rax+HREQ_MSGS_PTR]
@@ -2885,6 +2919,8 @@ agent_http_generate:
     mov rax,[ag_finish_reason]
     mov [rbx+HSTAT_FINISH],rax
 .ret:
+    mov rax,[rsp+24]
+    mov [agent_no_think],al
     mov eax,1
     add rsp,32
     pop r15

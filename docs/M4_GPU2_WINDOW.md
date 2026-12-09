@@ -270,3 +270,24 @@ the Phase-2 scheduler work (Subsystem D of the spec). Also recorded:
 with `serial0=socket`, stop draining the serial socket and the guest
 stalls in `serial_out` (THR polling) — capture scripts must keep a
 reader thread alive during HTTP smoke tests.
+
+
+### Concurrent clients + streaming (fifth/sixth executions, goal strengthened)
+
+- Think suppression for HTTP (commit `patch_think`): `ag_in_think` is also
+  tracked in HTTP mode, think-body bytes are swallowed in
+  `ag_stream_feed`/`ag_flush_tag`, and `agent_http_generate` forces the
+  no-think template per request (saved/restored `agent_no_think`), so API
+  content is the direct answer without the reasoning preamble.
+- With two READY endpoints (`ep-a` by model, `ep-b` by alias), parallel
+  client threads got **prompt-correct distinct answers** (~0 s wall on
+  this engine): `17+25` → `42`, `name three colors` →
+  `blues, pinks, greens`. SSE streaming returned 58 real chunks ending in
+  `[DONE]`. After DELETE of ep-a, ep-b kept serving.
+- Caveat unchanged: one shared engine instance serializes generation
+  server-side (KV reset per request); client-side parallelism works
+  because the second connection waits in the TCP backlog. True
+  concurrent decode remains Phase-2 scheduler work.
+- Capture-script lesson: with `serial0=socket`, keep a reader thread
+  draining serial during HTTP smoke tests or the guest stalls in
+  `serial_out` THR polling mid-banner.

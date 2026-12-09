@@ -181,3 +181,43 @@ ssh cluster.surus.lat 'nvidia-smi --query-gpu=index,memory.used --format=csv'
   (`diff` empty), cluster booted back with GPU0/GPU1 workloads
   auto-restarted (18696 MiB / 7129 MiB at verify time).
 - Evidence: `00-engine/baremetal/evidence/m4-gpu2-boot.txt` (local only).
+
+
+## Findings — M4-full (second execution, same night)
+
+Firmware pair used: GSP `590.48.01` (`/lib/firmware/nvidia/590.48.01/gsp_ga10x.bin`
+from the cluster host, sha256 `f2a98f2f…`) + BooterLoad/GspRmBoot blobs
+extracted from `open-gpu-kernel-modules` tag `590.48.01` (sparse clone of
+`src/nvidia/generated`). The tree's R610 structs target 610, and
+`fw_sections` hard-checks `.fwversion == "610.43.02"` — patched to accept
+`590.48.01` for this window (single check site).
+
+Boot log milestones on the real RTX 3090:
+
+1. `GPUMUX: GSP.DAT loaded bytes=...` — loader now reads `GSP.DAT` from the
+   ESP root pre-ExitBootServices into `payloads[1]` + `fw_sections`.
+2. `VBIOS FWSEC PARSED OK` → `FWSEC-FRTS EXECUTED!`
+3. `M1 Radix3 ready PA=...` — 20563-frame Radix3 built from the 590 fwimage.
+4. `M1 WPRMeta PA=... wprStart/wprEnd` ✔
+5. `BooterLoad DONE!` — SEC2 loaded the 590 BooterLoad blob.
+6. `M1 Init RPCs queued (SYSINFO + REGISTRY), waiting for GSP status queue...`
+   → **`M1 ERR: GSP status queue timeout`** + CRASHCAT dump. The GSP
+   RISC-V core is running (`GSP_RV_CPU=0x80`) but does not answer the
+   SYSINFO/REGISTRY RPCs within the timeout: most likely 590↔610 RPC
+   struct/version skew in `r610_structs.inc` (host side is R610).
+7. Probe then completes gracefully: `GPUMUX: mux_fb_base= bytes=0000383800000000`
+   (BAR1 published), shell, DHCP, HTTP slot lifecycle OK — still
+   accounting-only because the GMMU arena never went live (M2 aborts
+   after the init-RPC timeout).
+
+Next steps to close M4-full:
+
+- Option A (cleanest): obtain the matched 610.43.02 pair — GSP binary
+  (not in linux-firmware; try the NVIDIA 610.43.02 driver runfile) +
+  blobs from the `610.43.02` open-gpu-kernel-modules tag — and revert the
+  fwversion check to `610.43.02`.
+- Option B: adapt the SYSINFO/REGISTRY RPC structs in `r610_structs.inc`
+  to the 590.48.01 GSP interface (compare `rpc-*.h` equivalents in the
+  590 tree) and retest; risk of more skew downstream in M2.
+- Either way the loader/ESP plumbing (`gpumux_load_gsp`, `mux_fb_base`
+  publish, version-check site) is already in place and proven.

@@ -28,5 +28,104 @@ gpumux_os_init:
     pop rbx
     ret
 
-k_gpumux_nofw: db `GPUMUX: GA102 present, firmware bring-up skipped in diskless mode (no GSP.DAT)\r\n`,0
+k_gpumux_nofw: db `GPUMUX: GA102 present, GSP bring-up done, engine launch skipped in GPUMUX_OS (no model)\r\n`,0
+; ----------------------------------------------------------------------------
+; gpumux_load_gsp() - pre-ExitBootServices: load GSP.DAT from the boot
+; volume ESP root into payloads[1] and parse its ELF sections via
+; fw_sections (same contract as load_file's ELF path in loader.asm).
+; Fails hard (jmp fail) if the file is missing: firmware bring-up needs it.
+; ----------------------------------------------------------------------------
+gpumux_load_gsp:
+    mov rdi,[volume]
+    lea rsi,[file_handle]
+    lea rdx,[k_gsp_name]
+    mov ecx,1
+    xor r8d,r8d
+    mov rax,[rdi+8]
+    call efi_call
+    test rax,rax
+    js .fail
+    mov qword [io_len],512
+    mov rdi,[file_handle]
+    lea rsi,[file_info_guid]
+    lea rdx,[io_len]
+    lea rcx,[file_info]
+    mov rax,[rdi+64]
+    call efi_call
+    test rax,rax
+    js .fail
+    mov r14,[file_info+8]
+    test r14,r14
+    jz .fail
+    mov rdx,r14
+    add rdx,4095
+    jc .fail
+    shr rdx,12
+    xor edi,edi
+    mov esi,2
+    lea rcx,[payloads+16]
+    boot_call 40
+    checked
+    mov [payloads+24],r14
+    mov r15,[payloads+16]
+    add r14,r15
+    jc .fail
+.read:
+    mov rcx,r14
+    sub rcx,r15
+    jz .read_done
+    mov eax,1048576
+    cmp rcx,rax
+    cmova rcx,rax
+    mov [io_len],rcx
+    mov [requested],rcx
+    mov rdi,[file_handle]
+    lea rsi,[io_len]
+    mov rdx,r15
+    mov rax,[rdi+32]
+    call efi_call
+    checked
+    mov rax,[io_len]
+    test rax,rax
+    jz .fail
+    cmp rax,[requested]
+    ja .fail
+    add r15,rax
+    jmp .read
+.read_done:
+    mov rdi,[file_handle]
+    mov rax,[rdi+16]
+    call efi_call
+    checked
+    mov rdi,[payloads+16]
+    mov rsi,[payloads+24]
+    lea rdx,[fw_ranges]
+    call fw_sections
+    test eax,eax
+    jz .fail
+    say k_gpumux_gspok
+    field k_bytes,[payloads+24]
+    call nl
+    ret
+.fail:
+    jmp fail
+
+; ----------------------------------------------------------------------------
+; gpumux_publish_fb() - post-gpu_probe: publish the real FB aperture base
+; (BAR1) so the slot mux mapper translates into actual GDDR6X.
+; ----------------------------------------------------------------------------
+gpumux_publish_fb:
+    mov rax,[gpu_bar1]
+    test rax,rax
+    jz .done
+    mov [mux_fb_base],rax
+    say k_gpumux_fb
+    field k_bytes,[mux_fb_base]
+    call nl
+.done:
+    ret
+
+k_gsp_name: dw __utf16__(`GSP.DAT`),0
+k_gpumux_gspok: db `GPUMUX: GSP.DAT loaded`,0
+k_gpumux_fb: db `GPUMUX: mux_fb_base=`,0
 k_gpumux_banner: db `GPUMUX: Ring-0 slot mux + self-evolving OS ready (diskless, no MODEL.DAT)\r\n`,0

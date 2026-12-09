@@ -175,19 +175,16 @@ gpu_probe:
     call ga102_run_fwsec_frts
     test eax,eax
     jz .done
-%ifndef GPUMUX_OS
     call ga102_run_m2
     test eax,eax
     jz .done
+%ifndef GPUMUX_OS
 %ifdef QWEN35_ENGINE
     call ga102_run_qwen35
 %else
     call ga102_run_m3
 %endif
 %else
-    ; Diskless GPUMUX_OS: no GSP.DAT payload was loaded, so the firmware
-    ; bring-up (Radix3 copy from payloads[], GSP boot, engine launch)
-    ; must not run. GA102 presence/BARs/FWSEC above already verified HW.
     say k_gpumux_nofw
 %endif
     jmp .done

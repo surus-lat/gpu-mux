@@ -97,10 +97,10 @@ api fw_sections
     jne .save
     cmp rcx,10
     jne .bad
-    mov rax,'610.43.0'
+    mov rax,'590.48.0'
     cmp [r12+rbx],rax
     jne .bad
-    cmp word [r12+rbx+8],'2'
+    cmp word [r12+rbx+8],'1'
     jne .bad
 .save:
     shl r8d,4

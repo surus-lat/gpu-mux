@@ -70,7 +70,9 @@ entry:
     call efi_call
     checked
 %ifdef QWEN35_ENGINE
-%ifndef GPUMUX_OS
+%ifdef GPUMUX_OS
+    call gpumux_load_gsp
+%else
     call load_qwen35_payloads
 %endif
 %else
@@ -234,6 +236,9 @@ entry:
     call gpumux_os_init
 %endif
     call gpu_probe
+%ifdef GPUMUX_OS
+    call gpumux_publish_fb
+%endif
     cmp byte [net_up],0
     jne .enter_shell
     call net_stack_init
@@ -523,11 +528,7 @@ manifest:
 %include "build/manifest.inc"
 %endif
 %include "data.inc"
-%ifdef GPUMUX_OS
-%include "tests/ga102_blobs_gpumux.inc"
-%else
 %include "build/ga102_blobs.inc"
-%endif
 align 512, db 0
 data_end:
 absolute data_end

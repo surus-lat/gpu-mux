@@ -152,7 +152,7 @@ build/test_uasm_trap: tests/native_uasm_trap.asm os/app_fs.inc os/uasm.inc os/ua
 
 GPUMUX_DEFINES := -DQWEN35_ENGINE -DGPU_TARGET_GA10X -DGPUMUX_OS
 
-build/BOOTX64_GPUMUX.EFI: loader.asm $(wildcard *.inc ui/*.inc $(DRV_DIR)/* tests/*.inc) $(NET_DEPS) $(OS_DEPS) build/nasm.flags
+build/BOOTX64_GPUMUX.EFI: loader.asm $(wildcard *.inc ui/*.inc $(DRV_DIR)/* tests/*.inc) $(NET_DEPS) $(OS_DEPS) build/ga102_blobs.inc build/nasm.flags
 	nasm -Wall -Werror $(GPUMUX_DEFINES) $(NASMFLAGS) -f bin $< -o $@
 
 .PHONY: gpumux-efi gpumux-verify

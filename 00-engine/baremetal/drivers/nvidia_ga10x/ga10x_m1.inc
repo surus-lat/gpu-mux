@@ -564,6 +564,13 @@ ga102_run_fwsec_frts:
     show32 k_wpr2_hi,[r14+NV_PFB_PRI_MMU_WPR2_ADDR_HI]
     call nl
 
+%ifdef GPUMUX_OS
+    ; Diskless mode: FWSEC-FRTS already executed from VBIOS microcode, but
+    ; the Radix3 copy below reads the GSP fwimage from payloads[] which was
+    ; never loaded (no GSP.DAT). Return success; caller prints the notice.
+    mov eax,1
+    jmp .done_ret
+%endif
     ; === M1b: Build 20,563-frame Radix3 + Queues + LibosArgs + WprMeta + BooterLoad ===
     ; 1. Build 20,563-frame Radix3 of GSP.DAT .fwimage (reuse frame_alloc & fw_tables!)
     mov r12,[payloads+16]

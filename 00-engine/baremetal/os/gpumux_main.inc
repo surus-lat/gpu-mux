@@ -28,4 +28,5 @@ gpumux_os_init:
     pop rbx
     ret
 
+k_gpumux_nofw: db `GPUMUX: GA102 present, firmware bring-up skipped in diskless mode (no GSP.DAT)\r\n`,0
 k_gpumux_banner: db `GPUMUX: Ring-0 slot mux + self-evolving OS ready (diskless, no MODEL.DAT)\r\n`,0

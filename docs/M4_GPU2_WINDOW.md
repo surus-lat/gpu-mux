@@ -153,3 +153,31 @@ ssh cluster.surus.lat 'nvidia-smi --query-gpu=index,memory.used --format=csv'
 - Guest↔host GPU slot mapping confirmation (UUID-level).
 - HTTP numbers on bare metal vs the OVMF-TCG run (latency at 1 token-step
   round-robin is Phase-1 M2 scope; just record `/admin/status` latency).
+
+
+## Findings (executed 2026-12-09, started early ~19:5x ART at operator request)
+
+- **Furthest milestone on real GA102**: `VBIOS FWSEC PARSED OK` →
+  `FWSEC-FRTS EXECUTED!` (SEC2 microcode from VBIOS ran on the physical
+  card). The next step (Radix3 copy of the GSP fwimage from `payloads[]`)
+  faulted `#PF` in diskless mode because no `GSP.DAT` is loaded without a
+  payload volume — expected seam, now guarded: under `GPUMUX_OS`,
+  `ga102_run_fwsec_frts` returns success right after FRTS and the probe
+  skips `ga102_run_m2`/engine launch (`GPUMUX: GA102 present, firmware
+  bring-up skipped in diskless mode (no GSP.DAT)`).
+- **Slot lifecycle on hardware**: shell reached, DHCP on LAN, Bearer token
+  on serial, then CREATE 201 → PUT weights 200 READY (SHA-256 verified,
+  1 page accounted) → DELETE 200 (page reclaimed) → status clean.
+  `mux_fb_base` remains 0 (accounting mode): no GMMU mapping was issued
+  because the arena never went live without GSP boot. Publishing the real
+  FB base + loading `GSP.DAT` from the ESP is the M4-full follow-up.
+- **Mapping confirmed**: guest GPU2 `06:1B.0` / UUID
+  `GPU-139a3adc-1e5c-9f00-a7ec-72ba0c879d41` == host `hostpci2
+  0000:43:00.0`. After rollback the cluster guest shows the same UUID
+  back at index 2, 1 MiB.
+- **Guest↔host boot quirk**: with `serial0=socket`, bytes written before a
+  client connects are dropped — connect the capture before `qm start`.
+- **Rollback verified**: VM100 config byte-identical to backup
+  (`diff` empty), cluster booted back with GPU0/GPU1 workloads
+  auto-restarted (18696 MiB / 7129 MiB at verify time).
+- Evidence: `00-engine/baremetal/evidence/m4-gpu2-boot.txt` (local only).

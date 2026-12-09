@@ -291,3 +291,40 @@ reader thread alive during HTTP smoke tests.
 - Capture-script lesson: with `serial0=socket`, keep a reader thread
   draining serial during HTTP smoke tests or the guest stalls in
   `serial_out` THR polling mid-banner.
+
+### Phase-1 cooperative multiplexing (executions 9-12, commits 82acddf..f84a8a4)
+
+Goal: serve other endpoints *during* a generation. Three defects found
+and fixed across windows 9-12:
+
+1. `net_poll` skipped HTTP dispatch entirely while `net_in_infer!=0`
+   (window 9: mid-gen `GET /admin/status` took 11.36 s, returning only
+   when decode ended). Fix (phase-1c): dispatch unconditionally; the
+   chat handler marks its TCB `TCB_F_HTTP_DONE` before inference so
+   nested dispatch never re-enters it.
+2. The non-GET defer block sat **below** the OPTIONS check, whose
+   `jz .chk_get` always jumps over it — dead code since phase-1
+   (window 10: mid-gen GETs answered in 0.00 s, but a queued ep-b POST
+   ran nested inside ep-a generation and both chats returned `42`).
+   Fix (phase-1d): defer check moved above OPTIONS; while
+   `g_http_gen_active`, non-GET methods wait in their TCP buffers and
+   are re-offered by full `net_poll` from generation callbacks
+   (prefill also runs in <=128-token chunks with polls between).
+3. Window 11 anomaly was infra, not code: DHCP assigned the test VM
+   `192.168.1.11`, the Proxmox host own IP — health checks hit the host
+   (`connection refused`, guest `http_reqs=0`). Window 12 (fresh MAC,
+   lease `192.168.1.12`) passed clean. Also: invalid `hwaddr` on
+   `qm create` aborted VM creation once — create net0 plain.
+
+Window-12 verified results (RTX 3090, Qwen3.5-0.8B unfused):
+
+- `ep-a` long chat: 4096 tokens @ 492 tok/s, content intact (32768 chars)
+- 8x `GET /admin/status` during that generation: all 200, dt=0.00 s
+- `ep-b` queued chat: deferred until ep-a finished, then `42` correct
+- DELETE ep-a → ep-b survivor chat OK; serial shows 4096/2/64 tok posts
+
+Still serialized at the engine level (one KV/engine instance; requests
+interleave at chunk granularity on the control plane, decode itself is
+not yet concurrent). True batched decode / two-model serving remains
+Phase-2 (CONTINUOUS_BATCHING.md). All windows rolled back clean: VM100
+config byte-identical to backup, GPU2 back in cluster at 1 MiB idle.

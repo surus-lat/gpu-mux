@@ -2193,6 +2193,7 @@ agent_run_steps:
     mov [ag_step_tools],r8b
     mov [rsp+40],r9d
     mov [ag_step_http],r9b
+    mov byte [g_http_gen_active],1
 
     mov [ag_tot_prompt_toks],rdi
     mov qword [ag_tot_comp_toks],0
@@ -2237,9 +2238,33 @@ agent_run_steps:
     xor edi,edi
     call tui_hud_refresh
 
-    lea rdi,[agent_tok_ids]
-    mov rsi,r12
+    ; Chunked prefill (<=128 tok): full net_poll between chunks services
+    ; admin/other-endpoint HTTP while this generation is in flight.
+    lea rax,[agent_tok_ids]
+    mov [rsp+56],rax
+    mov [rsp+48],r12
+.pf_chunk:
+    mov rax,[rsp+48]
+    test rax,rax
+    jz .pf_done
+    mov esi,128
+    cmp rax,rsi
+    jae .pf_call
+    mov esi,eax
+.pf_call:
+    mov r13d,esi
+    mov rdi,[rsp+56]
     call llm_hal_prefill
+    mov eax,r13d
+    shl rax,2
+    add [rsp+56],rax
+    mov eax,r13d
+    sub [rsp+48],rax
+    cmp qword [rsp+48],0
+    je .pf_done
+    call net_poll
+    jmp .pf_chunk
+.pf_done:
 
     mov dword [q35_hud_metrics+HM_INFERRING],2
     xor edi,edi
@@ -2349,7 +2374,7 @@ agent_run_steps:
     call wm_bg_pump
     cmp dword [rsp+40],0
     jne .no_tui_poll
-    call net_poll_rx_only
+    call net_poll
 .no_tui_poll:
     ; If a complete </tool_call> was just captured -> execute tool & continue KV!
     cmp byte [ag_tc_found],0
@@ -2568,6 +2593,7 @@ agent_run_steps:
     mov byte [agent_need_im_end],1
 
 .fin_all:
+    mov byte [g_http_gen_active],0
     cmp byte [ag_coding_shown],0
     je .fa_no_cod
     mov byte [ag_coding_shown],0

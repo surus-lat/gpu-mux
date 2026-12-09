@@ -506,6 +506,8 @@ reserve_align 8
 endpoint_slots:     resb 2560
 mux_route_published_slot: resd 1
 http_active_slot:   resd 1
+g_http_gen_active: resb 1
+resb 3
 adm_path_slot:      resd 1
 adm_slot_id:        resd 1
 http_x_endpoint_ptr: resq 1

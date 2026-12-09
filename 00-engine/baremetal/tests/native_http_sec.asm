@@ -138,6 +138,7 @@ app_fs_find_web:
     mov edx,2
     ret
 
+net_poll:
 net_poll_rx_only:
 tcp_flush_and_close:
 nl:

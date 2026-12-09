@@ -1111,7 +1111,7 @@ http_sse_token_cb:
     rep movsb
 
 .poll_only:
-    call net_poll_rx_only
+    call net_poll
     cmp byte [rbx+TCB_STATE],TCP_CLOSED
     je .abort
     mov eax,1
@@ -1147,7 +1147,7 @@ http_buf_token_cb:
     add [http_gen_len],ecx
     rep movsb
 .poll:
-    call net_poll_rx_only
+    call net_poll
     cmp byte [rbx+TCB_STATE],TCP_CLOSED
     je .abort
     mov eax,1
@@ -1832,6 +1832,21 @@ http_try_handle:
     mov edx,K_HTTP_204_OPTS_LEN
     call tcp_send
     jmp .finish_conn
+
+    ; Phase-1 cooperative multiplexing: while a generation is running,
+    ; non-GET methods (chat/admin writes) wait in their TCP buffers —
+    ; full net_poll from generation callbacks re-offers them between
+    ; chunks. GETs dispatch immediately so other endpoints stay
+    ; manageable mid-generation.
+    cmp byte [g_http_gen_active],0
+    je .chk_get
+    mov rdi,[rsp+0]
+    mov esi,[rsp+8]
+    lea rdx,[k_m_get]
+    call http_slice_eq
+    test eax,eax
+    jnz .chk_get
+    jmp .wait
 
 .chk_get:
     mov rdi,[rsp+0]

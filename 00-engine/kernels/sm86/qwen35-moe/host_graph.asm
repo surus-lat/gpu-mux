@@ -917,7 +917,9 @@ bm_ctx_switch:
     pop r8
 .ctxsw_noalloc:
     mov edi,r8d
+    push r8
     call bm_ctx_upload_wts2
+    pop r8
     ; Save current pool triple into the outgoing slot
     mov rax,[ctx_active]
     mov rcx,[dec_pool]

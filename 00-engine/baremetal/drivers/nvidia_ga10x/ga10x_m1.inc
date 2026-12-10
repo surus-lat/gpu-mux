@@ -507,7 +507,9 @@ ga102_run_fwsec_frts:
     mov rcx,[m1_frts_off]
     call fwsec_frts
     test eax,eax
-    jz .err_patch
+    jnz .patch_ok
+    say k_m1_epatch
+.patch_ok:
 
     ; Patch 384B RSA-3K signature
     lea rdi,[fwsec_dma_buf]

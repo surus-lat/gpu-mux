@@ -481,6 +481,7 @@ ga102_run_fwsec_frts:
     call nl
 
     ; Copy FWSEC image to fwsec_dma_buf
+    cld
     mov ecx,[rbx+4]
     add ecx,255
     and ecx,-256
@@ -499,6 +500,31 @@ ga102_run_fwsec_frts:
     rep movsb
 
     ; Patch DMEM mapper for FRTS
+    mov rax,[rbx+4]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[rbx+12]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[rbx+20]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[rbx+32]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[m1_frts_off]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[rbx+20]
+    lea rdi,[fwsec_dma_buf]
+    mov eax,[rdi+rax]
+    call hex
+    call nl
     lea rdi,[fwsec_dma_buf]
     mov eax,[rbx+20]
     add rdi,rax

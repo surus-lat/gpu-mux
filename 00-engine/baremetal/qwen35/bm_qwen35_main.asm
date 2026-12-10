@@ -547,6 +547,8 @@ bm_llm_decode_piece:
 ; void bm_llm_prefill(rdi=ids_ptr, rsi=count)
 bm_llm_prefill:
     push rbx
+    mov rax,[wts_base]
+    mov [weights],rax
     push rbp
     push r12
     push r13
@@ -573,6 +575,8 @@ bm_llm_prefill:
 ; eax=tok_id bm_llm_greedy_head(void)
 bm_llm_greedy_head:
     push rbx
+    mov rax,[wts_base]
+    mov [weights],rax
     push rbp
     push r12
     push r13
@@ -590,6 +594,8 @@ bm_llm_greedy_head:
 ; eax=tok_id bm_llm_decode_step(edi=tok_id)
 bm_llm_decode_step:
     push rbx
+    mov rax,[wts_base]
+    mov [weights],rax
     push rbp
     push r12
     push r13
@@ -675,6 +681,18 @@ bm_llm_get_info:
     ret
 
 bm_prefill_ids:
+    cmp qword [ctx_active],1
+    jne .bpi_skip
+    pushf
+    pop rax
+    push rax
+    call eng_hex32
+    lea rdi,[k_gh_hd]
+    call sys_write_str
+    mov eax,[weights]
+    call eng_hex32
+    pop rax
+.bpi_skip:
     mov [bm_chunk_in],rsi
     mov [bm_chunk_rem],rdx
 .lp:

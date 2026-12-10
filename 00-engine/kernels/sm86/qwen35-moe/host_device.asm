@@ -64,6 +64,7 @@ device_init:
     xor esi,esi
     call alloc_checked
     mov [weights],rax
+    mov [wts_base],rax
     mov r12,rax
     mov r13,[data_base]
     mov r14,[data_bytes]

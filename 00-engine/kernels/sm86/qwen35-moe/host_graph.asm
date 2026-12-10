@@ -67,6 +67,7 @@ ctx_active:  resq 1
 ; window 16). Slot pools are built once, lazily, on first switch.
 ctx_pools:     resq 2
 ctx_wts:       resq 2
+wts_base:      resq 1
 ctx_wts_loaded: resq 1
 ctx_declong:   resb 2
 ctx_declinked: resb 2

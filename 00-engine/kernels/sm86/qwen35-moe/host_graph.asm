@@ -699,7 +699,9 @@ graph_alloc:
     cmp rax,[rope_dim]
     jb .freq
     call clear_state
-    call bm_ctx_alloc_second
+    ; NOTE: context-1 state is allocated LAZILY on first bm_ctx_switch(1).
+    ; Eager allocation here shifted the bump-heap layout and regressed
+    ; decode ~10x on hardware (window 14) — never move it back to init.
     ; Build the persistent graph for the initial context length.
     jmp build_decode_graph
 
@@ -829,6 +831,14 @@ bm_ctx_switch:
     ja .ctxsw_done
     cmp [ctx_active],r8
     je .ctxsw_done
+    cmp r8d,1
+    jne .ctxsw_noalloc
+    cmp qword [ctx_ptrs2],0
+    jne .ctxsw_noalloc
+    push r8
+    call bm_ctx_alloc_second
+    pop r8
+.ctxsw_noalloc:
     mov rax,[position]
     mov rcx,[ctx_pos2]
     mov [position],rcx

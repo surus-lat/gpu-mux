@@ -557,7 +557,9 @@ ga102_run_fwsec_frts:
     mov dword [rdi+60],0
     call flcn_exec_hs
     test eax,eax
-    jz .err_exec
+    jnz .exec_ok
+    say k_m1_eexec
+.exec_ok:
 
     say k_m1_frts_done
     show32 k_m1_mb0,[m1_hs_params+56]

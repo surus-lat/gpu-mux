@@ -474,6 +474,10 @@ ga102_run_qwen35:
     mov [rbx+240],rax                   ; ENV_WTS2_BASE (gpu-mux ctx1 weights)
     mov rax,[q35_wts2_size]
     mov [rbx+248],rax                   ; ENV_WTS2_SIZE
+    cmp qword [q35_wts2_size],0
+    je .wts2_absent
+    mov byte [g_wts2_present],1
+.wts2_absent:
 
     ; Jump into Qwen3.5 bare-metal engine at VA 0x400000!
     mov rdi,rbx

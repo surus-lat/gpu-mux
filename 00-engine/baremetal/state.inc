@@ -513,6 +513,7 @@ g_http_gen_active: resb 1
 resb 3
 ; --- P1 nested ctx1 admission save area (http_nested_begin/end) ---
 g_http_nested:      resb 1
+g_wts2_present:     resb 1
 g_http_defer_close: resb 1
 resb 7
 nested_scalars:     resq 32

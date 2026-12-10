@@ -67,6 +67,7 @@ ctx_active:  resq 1
 ; window 16). Slot pools are built once, lazily, on first switch.
 ctx_pools:     resq 2
 ctx_wts:       resq 2
+ctx_wts_loaded: resq 1
 ctx_declong:   resb 2
 ctx_declinked: resb 2
 resb 6
@@ -843,33 +844,25 @@ bm_ctx_alloc_second:
 ; primary-weights-specific, so IMMA is disabled for future emits.
 ; ============================================================================
 bm_ctx_upload_wts2:
+    ; edi = slot. DMA that slot's weights file (RAM src ctx_wts[slot])
+    ; into the [weights] VRAM region if not already loaded.
+    ; Returns rax=1 loaded/already, 0 = no source (region untouched).
     push r12
     push r13
     push r14
     push r15
-    cmp qword [ctx_wts+8],0
-    je .up_alloc
-    mov rax,[ctx_wts+8]
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    ret
-.up_alloc:
-    cmp byte [is_qwen4],0
-    jne .up_none
-    mov rax,[bm_env_ptr]
-    mov r13,[rax+240]
+    push rbp
+    mov ebp,edi
+    cmp [ctx_wts_loaded],rbp
+    je .up_present
+    mov r13,[ctx_wts+rbp*8]
     test r13,r13
     jz .up_none
-    mov byte [use_imma],0
-    mov rdi,[data_bytes]
-    xor esi,esi
-    call alloc_checked
-    mov r12,rax
-    mov [ctx_wts+8],rax
+    cmp byte [is_qwen4],0
+    jne .up_none
+    mov r12,[weights]
     mov r14,[data_bytes]
-.up2_loop:
+.up_loop:
     mov r15d,16<<20
     cmp r14,r15
     cmovb r15,r14
@@ -881,49 +874,14 @@ bm_ctx_upload_wts2:
     mov rsi,[stage]
     mov rdx,r15
     call gpu_dma_copy
-    ; TEMP readback verify EVERY chunk: DMA dst back into stage, compare
-    push r12
-    push r13
-    push r14
-    push r15
-    mov rdi,[stage]
-    mov rsi,r12
-    mov rdx,r15
-    call gpu_dma_copy
-    mov rsi,r13
-    mov rdi,[stage]
-    mov rcx,r15
-    xor edx,edx
-.up2_cmp:
-    cmp rcx,rdx
-    je .up2_nocheck
-    mov al,[rdi+rdx]
-    cmp al,[rsi+rdx]
-    jne .up2_bad
-    inc rdx
-    jmp .up2_cmp
-.up2_bad:
-    lea rdi,[k_up_bad]
-    call sys_write_str
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    xor eax,eax
-    jmp .up2_done
-.up2_nocheck:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
     add r12,r15
     add r13,r15
     sub r14,r15
-    jnz .up2_loop
-    lea rdi,[k_up_ok]
-    call sys_write_str
-    mov rax,[ctx_wts+8]
-.up2_done:
+    jnz .up_loop
+    mov [ctx_wts_loaded],rbp
+.up_present:
+    mov eax,1
+    pop rbp
     pop r15
     pop r14
     pop r13
@@ -931,6 +889,7 @@ bm_ctx_upload_wts2:
     ret
 .up_none:
     xor eax,eax
+    pop rbp
     pop r15
     pop r14
     pop r13
@@ -957,25 +916,8 @@ bm_ctx_switch:
     call bm_ctx_alloc_second
     pop r8
 .ctxsw_noalloc:
-    ; Save outgoing weights base, load target's (upload wts2 lazily)
-    mov rax,[ctx_active]
-    mov rcx,[weights]
-    mov [ctx_wts+rax*8],rcx
-    cmp r8d,1
-    jne .ctxsw_wload
-    cmp qword [ctx_wts+8],0
-    jne .ctxsw_wload
-    push r8
+    mov edi,r8d
     call bm_ctx_upload_wts2
-    pop r8
-    test rax,rax
-    jnz .ctxsw_wstore1
-    mov rax,[ctx_wts+0]
-.ctxsw_wstore1:
-    mov [ctx_wts+8],rax
-.ctxsw_wload:
-    mov rax,[ctx_wts+r8*8]
-    mov [weights],rax
     ; Save current pool triple into the outgoing slot
     mov rax,[ctx_active]
     mov rcx,[dec_pool]
@@ -1857,6 +1799,7 @@ emit_forward_layers:
     rep stosq
     pop rdi
     call emit_embed
+    call .ef_dump_sx
     cmp byte [is_qwen4],0
     je .emb_q35
     ARG64_AT 0x00,[sx]
@@ -1878,6 +1821,10 @@ emit_forward_layers:
     lea r14,[state_ptrs]
 .layer:
     call emit_one_layer
+    cmp r12d,2
+    ja .ef_lp_skip
+    call .ef_dump_sx
+.ef_lp_skip:
     inc r12
     add r13,320
     add r14,16
@@ -1889,6 +1836,53 @@ emit_forward_layers:
     pop r13
     pop r12
     pop rbx
+    ret
+
+.ef_dump_sx:
+    cmp qword [ctx_active],1
+    jne .ef_ret
+    cmp qword [batch],2
+    jb .ef_ret
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[sx]
+    mov rdx,64
+    call gpu_dma_copy
+    sfence
+    lea rdi,[k_gh_hd]
+    call sys_write_str
+    mov rsi,[stage]
+    mov eax,[rsi]
+    call eng_hex32
+    mov eax,[rsi+4]
+    call eng_hex32
+    mov eax,[rsi+8]
+    call eng_hex32
+    mov eax,[rsi+12]
+    call eng_hex32
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.ef_ret:
     ret
 
 ; Emit one transformer/GDN layer (R12=layer_idx, R13=&layers[l], R14=&state_ptrs[l*2]).
@@ -1919,6 +1913,52 @@ emit_one_layer:
     mov rdx,[sx_norm]
     mov rcx,[batch]
     call emit_rmsnorm
+    cmp r12d,0
+    jne .an_no_dump
+    cmp qword [ctx_active],1
+    jne .an_no_dump
+    cmp qword [batch],2
+    jb .an_no_dump
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[sx_norm]
+    mov rdx,64
+    call gpu_dma_copy
+    sfence
+    lea rdi,[k_gh_hd]
+    call sys_write_str
+    mov rsi,[stage]
+    mov eax,[rsi]
+    call eng_hex32
+    mov eax,[rsi+4]
+    call eng_hex32
+    mov eax,[rsi+8]
+    call eng_hex32
+    mov eax,[rsi+12]
+    call eng_hex32
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.an_no_dump:
 .attn_norm_done:
 
     cmp qword [r13+QKV],0

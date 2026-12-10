@@ -83,38 +83,16 @@ device_init:
     add r13,r15
     sub r14,r15
     jnz .upload
-    ; gpu-mux P2a: upload ctx1 weights (env+240) NOW, at init, under the
-    ; same conditions as the primary weights (runtime allocation+mapping
-    ; of a second 795MB region at ctx-switch time broke compute reads -
-    ; windows 31-55). Switch then only swaps [weights].
+    ; gpu-mux P2a: remember per-slot weights RAM sources for in-place
+    ; DMA swap at ctx switch (second VRAM region broke compute reads).
+    mov rax,[data_base]
+    mov [ctx_wts+0],rax
+    mov qword [ctx_wts_loaded],0
     cmp byte [is_qwen4],0
     jne .wts2_done
     mov rax,[bm_env_ptr]
-    mov r13,[rax+240]
-    test r13,r13
-    jz .wts2_done
-    mov rdi,[data_bytes]
-    xor esi,esi
-    call alloc_checked
+    mov rax,[rax+240]
     mov [ctx_wts+8],rax
-    mov r12,rax
-    mov r14,[data_bytes]
-.wts2_up:
-    mov r15d,16<<20
-    cmp r14,r15
-    cmovb r15,r14
-    mov rdi,[stage]
-    mov rsi,r13
-    mov rdx,r15
-    call stream_to_gpu
-    mov rdi,r12
-    mov rsi,[stage]
-    mov rdx,r15
-    call gpu_dma_copy
-    add r12,r15
-    add r13,r15
-    sub r14,r15
-    jnz .wts2_up
 .wts2_done:
     mov dword [grid_y],1
     mov dword [grid_z],1

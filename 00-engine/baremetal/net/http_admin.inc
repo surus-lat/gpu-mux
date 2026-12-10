@@ -34,6 +34,11 @@
     add rsi,[rsp+40]
     mov edx,[rsp+32]
     call %1
+    cmp byte [g_http_defer_close],0
+    je %%fin
+    mov byte [g_http_defer_close],0
+    jmp .wait
+%%fin:
     jmp .finish_conn
 %endmacro
 

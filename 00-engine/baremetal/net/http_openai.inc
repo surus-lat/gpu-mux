@@ -1299,6 +1299,21 @@ http_handle_chat:
     je .nest_skip
     cmp byte [g_http_nested],0
     jne .nest_skip
+    cmp byte [http_req_stream],0
+    jne .nest_complete
+    cmp byte [seqb_valid],0
+    je .seqb_ok
+    mov byte [g_http_defer_close],1
+    xor eax,eax
+    jmp .done
+.seqb_ok:
+    ; Non-streaming B: register as pending ctx1 sequence, run its first
+    ; quantum now, and drive the rest from the outer run's token loop.
+    call http_seqb_register
+    mov byte [g_http_defer_close],1
+    xor eax,eax
+    jmp .done
+.nest_complete:
     call http_nested_begin
 .nest_skip:
     mov dword [http_utf8_len],0
@@ -1685,8 +1700,252 @@ http_nested_end:
     mov ecx,32
     rep movsb
     mov byte [g_http_nested],0
+    mov byte [g_http_gen_active],1
     xor edi,edi
     call llm_hal_ctx_switch
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+
+; ============================================================================
+; P1 segmented ctx1 sequence (seqb): registration + quantum segments.
+; http_seqb_register: copy B request, nested-begin (save outer, ctx1),
+; run segment #1, nested-end. http_seqb_segment_once: same per quantum,
+; driven from the outer agent loop every 16 tokens.
+; ============================================================================
+http_seqb_register:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,rbx
+    lea rsi,[http_msgs]
+    lea rdi,[seqb_msgs]
+    mov ecx,64 * 24
+    rep movsb
+    mov rax,[http_req_msg_count]
+    mov [seqb_msg_count],rax
+    mov rax,[http_req_max_tokens]
+    mov [seqb_max_tokens],rax
+    mov [seqb_tcb],r12
+    mov byte [seqb_valid],1
+    mov byte [seqb_started],0
+    mov byte [seqb_done],0
+    mov qword [seqb_generated],0
+    mov qword [seqb_prompt_total],0
+    mov dword [seqb_gen_len],0
+    mov dword [seqb_utf8_len],0
+    call http_nested_begin
+    call http_seqb_body
+    call http_nested_end
+    cmp byte [seqb_done],0
+    je .reg_ret
+    mov byte [seqb_valid],0
+.reg_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+http_seqb_segment_once:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    cmp byte [seqb_valid],0
+    je .once_ret
+    cmp byte [seqb_done],0
+    jne .once_ret
+    call http_nested_begin
+    call http_seqb_body
+    call http_nested_end
+    cmp byte [seqb_done],0
+    je .once_ret
+    mov byte [seqb_valid],0
+.once_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+; One quantum for seqb. CTX1 ACTIVE + outer globals saved on entry.
+http_seqb_body:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov byte [ag_seg_done],1
+    cmp byte [seqb_started],0
+    jne .body_resume
+    ; First segment: install msgs, build req (budget = min(16, max)),
+    ; run the normal HTTP wrapper (tokenize + reset ctx1 + prefill).
+    lea rsi,[seqb_msgs]
+    lea rdi,[http_msgs]
+    mov ecx,64 * 24
+    rep movsb
+    mov dword [http_gen_len],0
+    mov dword [http_utf8_len],0
+    lea rdi,[seqb_req]
+    lea rax,[http_msgs]
+    mov [rdi+HREQ_MSGS_PTR],rax
+    mov rax,[seqb_msg_count]
+    mov [rdi+HREQ_MSG_COUNT],rax
+    mov rax,[seqb_max_tokens]
+    cmp rax,16
+    jb .body_bud1
+    mov eax,16
+.body_bud1:
+    mov [rdi+HREQ_MAX_TOKENS],rax
+    lea rax,[http_buf_token_cb]
+    mov [rdi+HREQ_STREAM_CB],rax
+    mov rax,[seqb_tcb]
+    mov [rdi+HREQ_CB_CTX],rax
+    mov byte [ag_seg_mode],1
+    mov byte [ag_seg_resume],0
+    lea rdi,[seqb_req]
+    lea rsi,[http_gen_stats]
+    call agent_http_generate
+    mov byte [seqb_started],1
+    jmp .body_collect
+.body_resume:
+    mov eax,[seqb_gen_len]
+    mov [http_gen_len],eax
+    mov eax,[seqb_utf8_len]
+    mov [http_utf8_len],eax
+    mov rax,[seqb_generated]
+    mov [ag_tot_comp_toks],rax
+    mov rax,[seqb_prompt_total]
+    mov [ag_tot_prompt_toks],rax
+    mov eax,[seqb_last_token]
+    mov [ag_seg_token],eax
+    mov byte [ag_seg_mode],1
+    mov byte [ag_seg_resume],1
+    mov rax,[seqb_max_tokens]
+    sub rax,[seqb_generated]
+    cmp rax,16
+    jb .body_bud2
+    mov eax,16
+.body_bud2:
+    mov rsi,rax
+    xor edi,edi
+    lea rdx,[http_buf_token_cb]
+    mov rcx,[seqb_tcb]
+    xor r8d,r8d
+    mov r9d,1
+    call agent_run_steps
+.body_collect:
+    mov byte [ag_seg_mode],0
+    mov byte [ag_seg_resume],0
+    mov eax,[http_gen_len]
+    mov [seqb_gen_len],eax
+    mov eax,[http_utf8_len]
+    mov [seqb_utf8_len],eax
+    mov rax,[ag_tot_comp_toks]
+    mov [seqb_generated],rax
+    mov rax,[ag_tot_prompt_toks]
+    mov [seqb_prompt_total],rax
+    mov eax,[ag_seg_token]
+    mov [seqb_last_token],eax
+    cmp byte [ag_seg_done],0
+    je .body_ret
+    mov rax,[seqb_generated]
+    cmp rax,[seqb_max_tokens]
+    jb .body_ret
+    ; Budget exhausted exactly: treat finish as length (set below).
+    mov qword [ag_finish_reason],1
+.body_finish:
+    call http_seqb_finish
+.body_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; Build + send the non-streaming completion for seqb on its TCB. CTX1
+; active, seqb buffers installed. Mirrors the .do_nonstream tail.
+http_seqb_finish:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rax,[seqb_prompt_total]
+    mov [http_gen_stats+HSTAT_PROMPT_TOKS],rax
+    mov rax,[seqb_generated]
+    mov [http_gen_stats+HSTAT_COMP_TOKS],rax
+    mov rax,[ag_finish_reason]
+    mov [http_gen_stats+HSTAT_FINISH],rax
+    lea rdi,[http_resp_buf]
+    lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
+    lea rsi,[k_cmpl_0a]
+    call http_buf_puts
+%ifdef QWEN35_ENGINE
+    mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
+    test rsi,rsi
+    jnz .sf_mn
+%endif
+    lea rsi,[k_models_def]
+.sf_mn:
+    call http_buf_puts
+    lea rsi,[k_cmpl_0b]
+    call http_buf_puts
+    lea rsi,[http_gen_buf]
+    mov edx,[http_gen_len]
+    call json_escape_append
+    lea rsi,[k_cmpl_1]
+    call http_buf_puts
+    lea rsi,[k_fin_stop]
+    cmp qword [ag_finish_reason],1
+    jne .sf_fr_ok
+    lea rsi,[k_fin_length]
+.sf_fr_ok:
+    call http_buf_puts
+    lea rsi,[k_cmpl_2]
+    call http_buf_puts
+    mov rax,[seqb_prompt_total]
+    call http_buf_u64
+    lea rsi,[k_cmpl_3]
+    call http_buf_puts
+    mov rax,[seqb_generated]
+    call http_buf_u64
+    lea rsi,[k_cmpl_4]
+    call http_buf_puts
+    mov rax,[seqb_prompt_total]
+    add rax,[seqb_generated]
+    call http_buf_u64
+    lea rsi,[k_cmpl_5]
+    call http_buf_puts
+    lea rcx,[http_resp_buf]
+    mov r8,rdi
+    sub r8,rcx
+    mov rdi,[seqb_tcb]
+    lea rsi,[k_http_200]
+    lea rdx,[k_ct_json]
+    call http_send_simple
+    mov rax,[seqb_tcb]
+    mov edi,[rax+TCB_RIP]
+    mov rsi,[http_gen_stats+HSTAT_COMP_TOKS]
+    mov rdx,[http_gen_stats+HSTAT_TPS10]
+    call http_log_chat_done
+    mov rdi,[seqb_tcb]
+    call tcp_flush_and_close
+    inc qword [http_req_count]
+    mov byte [seqb_done],1
     pop r15
     pop r14
     pop r13
@@ -2007,6 +2266,8 @@ http_try_handle:
     ; everything else still defer. A-streaming generations stay exclusive
     ; (SSE token path shares more globals than the non-stream path).
     cmp byte [g_http_nested],0
+    jne .wait
+    cmp byte [seqb_valid],0
     jne .wait
     mov rdi,[rsp+0]
     mov esi,[rsp+8]

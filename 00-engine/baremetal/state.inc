@@ -510,6 +510,7 @@ g_http_gen_active: resb 1
 resb 3
 ; --- P1 nested ctx1 admission save area (http_nested_begin/end) ---
 g_http_nested:      resb 1
+g_http_defer_close: resb 1
 resb 7
 nested_scalars:     resq 32
 nested_save_tokids: resd 16384
@@ -517,6 +518,27 @@ reserve_align 8
 nested_save_tcbuf:  resb 32768
 nested_save_genbuf: resb 32768
 nested_save_msgs:   resb 64 * 24
+; --- P1 segmented nested seq (ctx1) resumable state ---
+ag_seg_mode:   resb 1
+ag_seg_resume: resb 1
+ag_seg_done:   resb 1
+resb 1
+ag_seg_token:  resd 1
+seqb_valid:    resb 1
+seqb_started:  resb 1
+seqb_done:     resb 1
+resb 5
+seqb_tcb:          resq 1
+seqb_max_tokens:   resq 1
+seqb_generated:    resq 1
+seqb_prompt_total: resq 1
+seqb_msg_count:    resq 1
+seqb_gen_len:      resd 1
+seqb_utf8_len:     resd 1
+seqb_last_token:   resd 1
+resd 1
+seqb_msgs:         resb 64 * 24
+seqb_req:          resb 40
 adm_path_slot:      resd 1
 adm_slot_id:        resd 1
 http_x_endpoint_ptr: resq 1

@@ -2195,8 +2195,11 @@ agent_run_steps:
     mov [ag_step_http],r9b
     mov byte [g_http_gen_active],1
 
+    cmp byte [ag_seg_resume],0
+    jne .seg_keep_tot
     mov [ag_tot_prompt_toks],rdi
     mov qword [ag_tot_comp_toks],0
+.seg_keep_tot:
     mov qword [ag_final_tps10],0
     mov qword [ag_finish_reason],0
     mov qword [rsp+16],0
@@ -2220,6 +2223,8 @@ agent_run_steps:
     call ag_zlen
     mov [ag_tc_close_len],eax
 
+    cmp byte [ag_seg_resume],0
+    jne .seg_resume
 .step_lp:
     mov byte [ag_tc_state],0
     mov byte [ag_tc_found],0
@@ -2376,6 +2381,17 @@ agent_run_steps:
     jne .no_tui_poll
     call net_poll
 .no_tui_poll:
+    ; P1 interleave: every 16 tokens of this run, advance the pending
+    ; ctx1 sequence by one quantum (nested segment, state swapped).
+    cmp byte [seqb_valid],0
+    je .segchk_done
+    cmp byte [seqb_done],0
+    jne .segchk_done
+    mov rax,[rsp+32]
+    and eax,15
+    jnz .segchk_done
+    call http_seqb_segment_once
+.segchk_done:
     ; If a complete </tool_call> was just captured -> execute tool & continue KV!
     cmp byte [ag_tc_found],0
     jne .handle_tool
@@ -2406,7 +2422,11 @@ agent_run_steps:
     ; Check step token limit & context limit
     mov rax,[rsp+32]
     cmp rax,[rsp+8]
-    jae .step_len_lim
+    jb .seg_no_lim
+    cmp byte [ag_seg_mode],0
+    jne .seg_exit
+    jmp .step_len_lim
+.seg_no_lim:
     mov rax,[q35_hud_metrics+HM_CTX_POS]
     inc rax
     cmp rax,[q35_hud_metrics+HM_CTX_MAX]
@@ -2419,6 +2439,7 @@ agent_run_steps:
     in eax,dx
     mov [rsp+24],eax
 .no_t0:
+.seg_decnext:
     mov edi,r13d
     call llm_hal_decode_step
     mov r13d,eax
@@ -2636,6 +2657,26 @@ agent_run_steps:
     mov edi,3
     call tui_hud_refresh
 
+    add rsp,64
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; P1 segmented-run exits (ag_seg_mode): .seg_exit leaves mid-generation
+; with the current token saved (already emitted; resume commits it via
+; decode_step at .seg_decnext). .seg_resume re-enters there directly.
+.seg_resume:
+    mov qword [rsp+32],0
+    mov dword [q35_hud_metrics+HM_INFERRING],1
+    mov r13d,[ag_seg_token]
+    jmp .seg_decnext
+.seg_exit:
+    mov [ag_seg_token],r13d
+    mov byte [ag_seg_done],0
     add rsp,64
     pop r15
     pop r14

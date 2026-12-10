@@ -340,3 +340,20 @@ ep-a -> ep-b survivor OK. Serial: 4096/2/2/64 tok posts. Generation is
 still serialized on the single engine (control-plane multiplexing
 only) — real batched decode is P1 in MULTI_MODEL_BATCHING.md.
 Rollback clean (config identical to backup13, GPU2 back at 1 MiB).
+
+### P1 ctx primitives: eager-alloc regression, lazy fix (windows 14-15)
+
+Commits 2a80bb0 (ctx2 alloc/switch/reset + HAL +64/+72) then c871662.
+Window 14: eager ctx2 allocation at engine init shifted the bump-heap
+layout — decode fell 482 -> 44 tok/s and the 4096-token chat diverged
+and reset at 1321 tokens (queued ep-b still answered 42 after). No
+fallback/fatal lines in serial; heap-layout sensitivity is the working
+hypothesis (pool/weights placement). Fix: allocate ctx2 LAZILY on the
+first bm_ctx_switch(1) (guarded by ctx_ptrs2[0]==0), leaving the
+single-context layout byte-identical. Window 15: full 3-endpoint
+smoke green again (ep-a 4096 tok intact @ 313 tok/s this run — clock
+variance vs 482 in window 13, not the 44 tok/s pathology), mid-gen
+status 0.00-0.01 s, ep-b/ep-c correct, survivor OK. Rollback clean.
+NEXT (P1 slice 2): agent-level interleave — admit a second HTTP chat
+as ctx1 and alternate decode steps via llm_hal_ctx_switch, streaming
+each sequence to its own client; acceptance = interleaved SSE.

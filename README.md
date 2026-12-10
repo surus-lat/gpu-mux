@@ -1,39 +1,179 @@
 # gpu-mux
 
-Fractional GPU lease scheduler (**Best-Fit VRAM bin-packing**) and multi-endpoint bare-metal GPU appliance specification over `llm.asm`, built as a zero-dependency library and runtime contract for [`surus-lat/nubecita`](https://github.com/surus-lat/nubecita).
+**Pack multiple model endpoints onto shared GPUs, with placement chosen automatically.**
 
----
+`gpu-mux` is a zero-dependency Python library (Python `>=3.10`, stdlib only). It uses **Best-Fit VRAM bin-packing** to reuse existing GPU leases or choose the best idle GPU, and it can place several model endpoints on one physical GPU. Its runtime contracts integrate with [`surus-lat/nubecita`](https://github.com/surus-lat/nubecita); an advanced bare-metal appliance contract targets `llm.asm`.
 
-## Motivation
+> **In one sentence:** give `gpu-mux` a model, available nodes, and current leases; it returns a Best-Fit placement that has enough suitable VRAM.
 
-In conventional single-tenant VFIO passthrough orchestration, deploying a small 1.5 GB model onto a node with an 8 GB GPU and a 24 GB GPU under a *Worst-Fit* heuristic (`vram_mb - estimated_vram_mb`) claims the 24 GB GPU and locks the entire PCIe function to a single VM. Meanwhile, bare-metal inference engines (`llm.asm/00-engine/baremetal`) assume a single static model loaded before `ExitBootServices()`, a bump-only GDDR6X allocator with no `free()`, and greedy KV-cache allocation consuming 100% of remaining VRAM.
+## Contents
 
-`gpu-mux` solves both layers cleanly by decoupling **physical PCIe ownership** from **logical model serving**:
+- [Start here](#start-here)
+- [Concepts](#concepts)
+- [How placement works](#how-placement-works)
+- [Integrate with `nubecita`](#integrate-with-nubecita)
+- [Bare-metal appliance](#bare-metal-appliance)
+- [Repository layout](#repository-layout)
+- [Running tests](#running-tests)
+- [License](#license)
 
-1. **Control-Plane Scheduler (`src/gpu_mux/`)**:
-   - Separates a **`GpuHostLease`** (1 VM or container runtime owning 1 physical GPU via VFIO/passthrough) from an **`EndpointSlot`** ($N$ logical model endpoints multiplexed inside an active lease).
-   - Replaces Worst-Fit selection with **3-tier Best-Fit placement**:
-     1. **CPU-first threshold**: Small models (`<= 2048 MB`, configurable) route first to zero-disk bare-metal CPU runtimes (`llm-asm-cpu-os`) when vCPU/RAM headroom permits, preserving scarce GPU VRAM for larger workloads.
-     2. **Active Lease Reuse (Best-Fit Bin-Packing)**: Reuses an already-booted `GpuHostLease` with the *smallest sufficient free allocatable VRAM* (`free_allocatable_vram_mb >= slot_quota_mb`), spawning a new endpoint in milliseconds via the appliance HTTP control plane without rebooting OVMF/GSP-RM.
-     3. **New Lease Provisioning (Best-Fit Physical GPU)**: When no active lease fits, boots a new `GpuHostLease` on the compatible idle GPU that leaves the *minimum residual VRAM*, keeping larger GPUs free for large models.
-   - Deterministic **VRAM quota accounting** (`weights + kv_cache + scratch + gmmu_guard`) and **idle lease reclamation** once all slots drain.
+## Start here
 
-2. **Bare-Metal Multi-Endpoint Appliance Contract (`docs/BAREMETAL_APPLIANCE_SPEC.md` & `schemas/appliance-admin-openapi.yaml`)**:
-   - **A. Tagged 2 MiB GDDR6X Page Allocator**: Replaces bump-only `bm_gpu_alloc` in `gmmu_v2.asm` / `hal/gpu_ops.inc` with a bitmap + `uint8_t owner[MAX_2MB_PAGES]` table (`alloc_tagged`, `free_slot`) and explicit per-slot `vram_quota_bytes` instead of greedy `ENV_VRAM_FREE` auto-sizing.
-   - **B. Post-`ExitBootServices` Weight Streaming**: Streams `ASMLGGUF` / GGUF chunks over `PUT /admin/slots/{slot_id}/weights` into ring-0 PCIe DMA staging (`q35_syspool_pa`) -> copy engine `0xC7B5` into slot-owned GDDR6X pages (with optional `virtio-blk` hotplug fallback).
-   - **C. PIC/PIE Multi-Slot Engine Bridges**: Eliminates fixed virtual address `0x400000` in `bm_qwen35_main.asm`, passing `rdi = slot_ctx_ptr` across `endpoint_slots[MAX_SLOTS]` (`MAX_SLOTS = 8`) while sharing read-only SASS kernel pages (`m3_vram_code`).
-   - **D. Two-Phase Compute Multiplexing**:
-     - *Phase 1*: Cooperative single-token decode / chunked prefill round-robin across active slots over compute channel `0xC7C0`.
-     - *Phase 2*: Port of `00-engine/runtime/scheduler/scheduler.asm` (`sb_create`, `sb_plan`, `sb_complete`, 16-token KV pages, FNV-1a radix prefix cache) to ring-0 per-slot arenas.
-   - **E. Authenticated Admin & OpenAI Multi-Slot Router**: Ring-0 HTTP endpoints (`GET /admin/status`, `POST /admin/endpoints`, `PUT /admin/slots/{slot_id}/weights`, `DELETE /admin/endpoints/{slot_id}`) and request dispatch by `model` or `X-Endpoint-Id` header in `net/http_openai.inc`.
+### 1. Install
 
----
+From a checkout:
 
-> **Ring-0 implementation status (M1 control plane + M3 self-evolution):** see [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md) — vendored `00-engine/baremetal` NASM tree, tagged 2 MiB slot allocator, authenticated `/admin/*` + multi-slot `/v1/*` router in Ring 0, uasm hot-reload apps with #PF/#UD trap recovery, and the diskless `BOOTX64_GPUMUX.EFI` (OVMF-verified). `make -C 00-engine/baremetal gpumux-verify gpumux-efi`.
-
-## Architecture Overview
-
+```bash
+git clone https://github.com/surus-lat/gpu-mux.git
+cd gpu-mux
+pip install -e .
 ```
+
+To install `gpu-mux` into another project, such as `nubecita`, add it to `requirements.txt`:
+
+```txt
+gpu-mux @ git+https://github.com/surus-lat/gpu-mux.git@main
+```
+
+### 2. Run a small check
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+No third-party runtime packages are required. The tests cover placement, multi-slot packing, CPU offload, VRAM accounting, and cleanup.
+
+## Concepts
+
+Start with four terms. You can use the scheduler without reading the advanced sections.
+
+| Term | Meaning |
+|------|---------|
+| **`GpuHostLease`** | One VM or container runtime bound to one or more physical GPUs; a common lease has one GPU. |
+| **`EndpointSlot`** | One model endpoint inside a lease. Several slots can share the same physical GPU. |
+| **VRAM quota** | Memory reserved for a slot. Accounting includes `weights + kv_cache + scratch + gmmu_guard`. |
+| **Best-Fit** | Choose the smallest sufficient available space, keeping larger capacity available for larger models. |
+
+A simple analogy: a physical GPU is a room, endpoint slots are workstations inside it, and `gpu-mux` finds the smallest room that still fits instead of taking a larger room by default.
+
+## How placement works
+
+`BestFitLeasePlanner` checks placements in this order, from simplest to most expensive.
+
+### 1. Reuse a small-model CPU runtime
+
+Small models can run on a zero-disk bare-metal CPU runtime (`llm-asm-cpu-os`) when policy allows it. The default CPU-first threshold is `cpu_first_max_mb=2048`, configurable. This preserves scarce GPU VRAM for larger workloads.
+
+### 2. Reuse an active GPU lease
+
+If an already-booted `GpuHostLease` has enough room, `gpu-mux` adds an `EndpointSlot`; it does not reboot the GPU or its runtime.
+
+- Required condition: `free_allocatable_vram_mb >= quota.total_mb`
+- Choice: the compatible active lease with the smallest sufficient `free_allocatable_vram_mb`
+- Filter: the runtime must support the model's `pipeline_tag`, `artifact_format`, and other compatibility requirements
+- Action: attach a slot through the appliance HTTP control plane when available
+- In milliseconds when supported: no need to reboot OVMF/GSP-RM
+
+### 3. Boot a new GPU lease
+
+If no active lease fits, `gpu-mux` chooses a compatible idle GPU for a new lease.
+
+- Choice: the GPU that leaves minimum residual VRAM
+- Benefit: keep larger GPUs free for larger models
+- Support: multi-GPU tensor-parallel placement when `min_gpus > 1`
+
+### Cleanup
+
+VRAM is tracked per slot. An idle `GpuHostLease` can be reclaimed when all its slots drain.
+
+## Integrate with `nubecita`
+
+### Install and configure
+
+```python
+from gpu_mux import BestFitLeasePlanner, LeasePolicy
+from nubecita.runtimes.contracts import default_engine_registry
+
+planner = BestFitLeasePlanner(
+    registry=default_engine_registry(),
+    policy=LeasePolicy(cpu_first_max_mb=2048, baremetal_system_reserve_mb=768),
+)
+```
+
+### Ask for a placement
+
+`model_manifest`, `cluster_nodes`, and `current_leases` are your existing model, hardware, and lease records. Their exact shape comes from `nubecita`.
+
+```python
+decision = planner.plan_endpoint(
+    endpoint_id="ep-qwen-coder",
+    model=model_manifest,
+    nodes=cluster_nodes,
+    active_leases=current_leases,
+)
+```
+
+### Handle the result
+
+```python
+if decision.action == "reuse_lease":
+    assert decision.lease is not None
+    assert decision.slot is not None
+    # Attach slot via POST /admin/endpoints + PUT /admin/slots/{slot_id}/weights
+    print(decision.lease.lease_id, decision.slot.slot_id, decision.slot.quota.total_mb)
+elif decision.action == "boot_lease":
+    assert decision.lease is not None
+    assert decision.slot is not None
+    # Provision a VM/container on `node_id` with `engine_id` + `accelerators`; Slot 0 is reserved.
+    print(decision.lease.lease_id, decision.node_id, decision.engine_id)
+    print([accelerator.model for accelerator in decision.accelerators])
+elif decision.action == "boot_cpu_standalone":
+    # Offload a small model to a bare-metal CPU runtime, preserving GPUs
+    print(decision.node_id, decision.engine_id)
+```
+
+| `decision.action` | What happens next |
+|-------------------|-------------------|
+| `reuse_lease` | Attach `slot` to `lease`; upload its weights; `slot.slot_id` identifies the new slot. |
+| `boot_lease` | Provision a VM/container on `node_id` with `engine_id` + `accelerators`; Slot 0 is reserved in `slot`. Release `evict_lease_ids` first if non-empty. |
+| `boot_cpu_standalone` | Start CPU runtime `engine_id` on `node_id`. |
+
+## Bare-metal appliance
+
+This section is optional unless you are implementing or inspecting the low-level appliance, not just using `BestFitLeasePlanner`.
+
+The multi-endpoint contract is in [`docs/BAREMETAL_APPLIANCE_SPEC.md`](docs/BAREMETAL_APPLIANCE_SPEC.md). The API schema is [`schemas/appliance-admin-openapi.yaml`](schemas/appliance-admin-openapi.yaml). Requirements and acceptance criteria are in [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md); scheduler details are in [`docs/SCHEDULER_SPEC.md`](docs/SCHEDULER_SPEC.md).
+
+### What the appliance adds
+
+| Area | What it means |
+|------|---------------|
+| **A. Tagged 2 MiB GDDR6X page allocator** | Replace bump-only `bm_gpu_alloc` in `gmmu_v2.asm` / `hal/gpu_ops.inc` with a bitmap plus `uint8_t owner[MAX_2MB_PAGES]`; provide `alloc_tagged`, `free_slot`, explicit per-slot `vram_quota_bytes`, and no greedy `ENV_VRAM_FREE` auto-sizing. |
+| **B. Post-`ExitBootServices` weight streaming** | Stream `ASMLGGUF` / GGUF chunks over `PUT /admin/slots/{slot_id}/weights` into ring-0 PCIe DMA staging (`q35_syspool_pa`), then copy into slot-owned GDDR6X pages with copy engine `0xC7B5`. Optional `virtio-blk` hotplug can serve as a fallback. |
+| **C. PIC/PIE multi-slot engine bridges** | Remove fixed virtual address `0x400000` in `bm_qwen35_main.asm`; pass `rdi = slot_ctx_ptr` across `endpoint_slots[MAX_SLOTS]` (`MAX_SLOTS = 8`) while sharing read-only SASS kernel pages (`m3_vram_code`). |
+| **D. Two-phase compute multiplexing** | **Phase 1:** cooperative single-token decode / chunked prefill round-robin across active slots over compute channel `0xC7C0`. **Phase 2:** port `sb_create`, `sb_plan`, `sb_complete`, 16-token KV pages, and FNV-1a radix prefix cache from `00-engine/runtime/scheduler/scheduler.asm` to ring-0 per-slot arenas. |
+| **E. Authenticated admin + OpenAI multi-slot router** | Add `GET /admin/status`, `POST /admin/endpoints`, `PUT /admin/slots/{slot_id}/weights`, `DELETE /admin/endpoints/{slot_id}`; dispatch requests by `model` or `X-Endpoint-Id` header. |
+
+The contrast with conventional single-tenant GPU passthrough is capacity: conventional setups often reserve a whole GPU per workload; `gpu-mux` separates **physical PCIe ownership** from **logical model serving** and packs logical endpoints inside active leases.
+
+### Bare-metal context
+
+Some `llm.asm` bare-metal runtimes assume one static model is loaded before `ExitBootServices()`, use a bump-only GDDR6X allocator with no `free()`, and let KV cache consume available VRAM. The appliance contract above describes the changes needed for co-residency and isolation; it does not mean every simpler backend already supports those features.
+
+### Ring-0 implementation status
+
+Current status (**M1 control plane + M3 self-evolution**): see [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md). This includes vendored `00-engine/baremetal` NASM sources, a tagged 2 MiB slot allocator, authenticated `/admin/*` + multi-slot `/v1/*` ring-0 routing, `uasm` hot-reload apps with `#PF` / `#UD` trap recovery, and diskless `BOOTX64_GPUMUX.EFI` (OVMF-verified).
+
+```bash
+make -C 00-engine/baremetal gpumux-verify gpumux-efi
+```
+
+### Architecture overview
+
+<details>
+<summary>Show diagram</summary>
+
+```text
                      nubecita Control Plane
                                │
                  BestFitLeasePlanner.plan_endpoint()
@@ -58,67 +198,28 @@ llm-asm-cpu-os       POST /admin/endpoints    NodeDriver.launch()
                    └──────────────┴───────────────┴───────────────┘
 ```
 
----
+</details>
 
-## Repository Layout
+## Repository layout
 
 | Path | Description |
 |------|-------------|
 | `src/gpu_mux/contracts.py` | Pure-stdlib frozen dataclasses & structural protocols (`GpuHostLease`, `EndpointSlot`, `SlotQuota`, `LeaseAllocationPlan`), 100% duck-type compatible with `nubecita.runtimes.contracts`. |
 | `src/gpu_mux/planner.py` | `BestFitLeasePlanner`: CPU-first routing, active-lease Best-Fit bin-packing, new-lease Best-Fit GPU selection, and idle lease eviction. |
-| `schemas/appliance-admin-openapi.yaml` | OpenAPI 3.1 specification for the bare-metal / microVM multi-endpoint appliance admin & OpenAI data-plane APIs. |
-| `docs/REQUIREMENTS.md` | Complete functional (`FR-01`..`FR-18`) and non-functional (`NFR-01`..`NFR-08`) specification and acceptance criteria. |
-| `docs/SCHEDULER_SPEC.md` | Mathematical formulation and state machine for `GpuHostLease`, VRAM accounting, Best-Fit scoring, fragmentation handling, and failure recovery. |
-| `docs/BAREMETAL_APPLIANCE_SPEC.md` | Low-level x86-64 / GA10x hardware & assembly specification for `llm.asm/00-engine/baremetal` subsystems A through E. |
-| `docs/ROADMAP.md` | Phased delivery milestones (`M0` through `M4`) and integration gates with `nubecita`. |
-| `tests/test_planner.py` | Stdlib `unittest` suite covering Best-Fit vs Worst-Fit, multi-slot packing, CPU-first offload, quota calculation, and lease GC. |
+| `schemas/appliance-admin-openapi.yaml` | OpenAPI 3.1 specification for bare-metal / microVM multi-endpoint appliance admin & OpenAI data-plane APIs. |
+| `docs/REQUIREMENTS.md` | Functional (`FR-01`..`FR-18`) and non-functional (`NFR-01`..`NFR-08`) requirements and acceptance criteria. |
+| `docs/SCHEDULER_SPEC.md` | Mathematical formulation, Best-Fit scoring, VRAM accounting, state machine, fragmentation handling, and failure recovery. |
+| `docs/BAREMETAL_APPLIANCE_SPEC.md` | Low-level x86-64 / GA10x hardware & assembly specification for `llm.asm/00-engine/baremetal`, areas A through E. |
+| `docs/RING0_MUX_STATUS.md` | Ring-0 implementation status and verification notes. |
+| `docs/ROADMAP.md` | Phased milestones (`M0` through `M4`) and `nubecita` integration gates. |
+| `tests/test_planner.py` | Stdlib `unittest` coverage for placement, multi-slot packing, CPU-first offload, quota calculation, and lease GC. |
 
----
-
-## Quickstart & Integration with `nubecita`
-
-`gpu-mux` uses **zero third-party runtime dependencies** (Python `>=3.10` stdlib only) so `nubecita` can vendor or install it directly via `requirements.txt`:
-
-```txt
-gpu-mux @ git+https://github.com/surus-lat/gpu-mux.git@main
-```
-
-### Example Usage
-
-```python
-from gpu_mux import BestFitLeasePlanner, LeasePolicy
-from nubecita.runtimes.contracts import default_engine_registry
-
-planner = BestFitLeasePlanner(
-    registry=default_engine_registry(),
-    policy=LeasePolicy(cpu_first_max_mb=2048, lease_vram_reserve_mb=768),
-)
-
-decision = planner.plan_endpoint(
-    endpoint_id="ep-qwen-coder",
-    model=model_manifest,
-    nodes=cluster_nodes,
-    active_leases=current_leases,
-)
-
-if decision.action == "reuse_lease":
-    # Attach slot via POST /admin/endpoints + PUT /admin/slots/{slot_id}/weights
-    print(decision.lease.lease_id, decision.slot.slot_id, decision.slot.quota.total_mb)
-elif decision.action == "boot_lease":
-    # Provision VM via NodeDriver using decision.runtime_plan.launch_spec, then allocate Slot 0
-    print(decision.runtime_plan.node_id, decision.runtime_plan.accelerator.model)
-elif decision.action == "boot_cpu_standalone":
-    # Offload small model to bare-metal CPU runtime, preserving GPUs
-    print(decision.runtime_plan.engine_id, decision.runtime_plan.node_id)
-```
-
-### Running Tests
+## Running tests
 
 ```bash
+pip install -e .
 python3 -m unittest discover -s tests -v
 ```
-
----
 
 ## License
 

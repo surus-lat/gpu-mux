@@ -357,3 +357,26 @@ status 0.00-0.01 s, ep-b/ep-c correct, survivor OK. Rollback clean.
 NEXT (P1 slice 2): agent-level interleave — admit a second HTTP chat
 as ctx1 and alternate decode steps via llm_hal_ctx_switch, streaming
 each sequence to its own client; acceptance = interleaved SSE.
+
+### P1 slice 2: nested ctx1 admission verified (window 16, commit 85189de)
+
+An authorized chat POST arriving mid-generation is no longer deferred:
+at .json_ok http_nested_begin saves the outer run globals (agent
+stats/callbacks/stream state, tok_ids, tc/gen buffers, http_msgs),
+switches the engine to ctx1 (llm_hal_ctx_switch), and the nested chat
+runs to completion; .fin_infer http_nested_end restores everything
+and switches back to ctx0 (net_in_infer preserved). Depth 1; outer
+streaming generations and admin writes still defer (Phase-1).
+
+Window-16 evidence (RTX 3090): ep-b submitted 1.5 s into ep-a long
+chat answered dt=0.1 s with correct content (42) — serial POST order
+is ep-b (2 tok) BEFORE ep-a (4096 tok), i.e. B completed inside A.
+ep-a finished intact (4096 tok, 32768 chars, correct content), which
+proves ctx0 KV/DeltaNet state survived the nested ctx1 run. Caveat:
+ep-a wall time grew to 24.0 s (reported 173 tok/s vs 313-482 baseline)
+— the nested pause plus two full build_decode_graph rebuilds per
+switch are the suspects (rebuild re-emits the whole baked graph).
+P1 slice 3 TODO: patch baked QMD args for the swapped state_ptrs
+instead of full rebuild, and segment nested runs into quanta so both
+streams visibly progress (true interleaving vs jump-the-queue).
+Rollback clean (config identical to backup16).

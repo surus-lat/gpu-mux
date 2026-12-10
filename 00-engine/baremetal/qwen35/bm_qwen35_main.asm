@@ -170,6 +170,8 @@ bm_qwen35_entry:
     jz .bm_no_ple
     test rsi,rsi
     jz .bm_no_ple
+    cmp byte [is_qwen4],0
+    je .bm_no_ple
     call gg_parse_ple_mem
 .bm_no_ple:
 

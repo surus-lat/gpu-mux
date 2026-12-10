@@ -108,6 +108,8 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define LLM_OPS_DECODE_STEP     40
 %define LLM_OPS_COMMIT_LAST     48
 %define LLM_OPS_GET_INFO        56
+%define LLM_OPS_CTX_SWITCH      64
+%define LLM_OPS_CTX_RESET       72
 
 %define LLM_INFO_NAME_PTR       0
 %define LLM_INFO_ARCH_PTR       8
@@ -308,6 +310,10 @@ bm_qwen35_entry:
     mov [rbx+LLM_OPS_COMMIT_LAST],rcx
     lea rcx,[bm_llm_get_info]
     mov [rbx+LLM_OPS_GET_INFO],rcx
+    lea rcx,[bm_llm_ctx_switch]
+    mov [rbx+LLM_OPS_CTX_SWITCH],rcx
+    lea rcx,[bm_llm_ctx_reset]
+    mov [rbx+LLM_OPS_CTX_RESET],rcx
 .skip_ops:
 
     ; Bring up bare-metal NIC + DHCPv4 AFTER 20.5 GiB GPU weight upload so
@@ -622,6 +628,10 @@ bm_llm_commit_last:
     ret
 
 ; void bm_llm_get_info(rdi=out_llm_info_128b)
+bm_llm_ctx_switch:
+    jmp bm_ctx_switch
+bm_llm_ctx_reset:
+    jmp bm_ctx_reset_slot
 bm_llm_get_info:
     lea rax,[bm_model_name]
     mov [rdi+LLM_INFO_NAME_PTR],rax

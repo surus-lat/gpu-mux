@@ -375,7 +375,7 @@ ga102_run_qwen35:
     mov ecx,128/8
     rep stosq
     lea rdi,[llm_ops_table]
-    mov ecx,8
+    mov ecx,10
     rep stosq
     lea rdi,[llm_info_cur]
     mov ecx,128/8

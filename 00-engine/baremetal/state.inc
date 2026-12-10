@@ -395,7 +395,7 @@ net_tcp_tx_bufs:    resb 32 * 16384
 %ifdef QWEN35_ENGINE
 ; --- Self-Evolving Bare-Metal OS V1 State (HAL + Theme + WM + AppFS + Agent + TinyC) ---
 reserve_align 64
-llm_ops_table:      resq 8
+llm_ops_table:      resq 10
 llm_info_cur:       resb 128
 os_theme:           resb 96
 wm_last_tick_ms:    resq 1

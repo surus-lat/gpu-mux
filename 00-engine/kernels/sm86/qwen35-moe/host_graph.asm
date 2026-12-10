@@ -51,6 +51,12 @@ batch: resq 1
 keybuf: resb 128
 layers: resq 64*40
 state_ptrs: resq 64*2
+; --- P1 per-sequence contexts (bm_ctx_* below): slot 1 mirror of the active
+; pointer set + position. Slot 0 lives in [state_ptrs]/[position] as before;
+; bm_ctx_switch swaps the two sets and rebuilds the baked decode graph.
+ctx_ptrs2:   resq 64*2
+ctx_pos2:    resq 1
+ctx_active:  resq 1
 ssm_bytes: resq 1
 conv_bytes: resq 1
 kv_bytes: resq 1
@@ -693,6 +699,7 @@ graph_alloc:
     cmp rax,[rope_dim]
     jb .freq
     call clear_state
+    call bm_ctx_alloc_second
     ; Build the persistent graph for the initial context length.
     jmp build_decode_graph
 
@@ -730,6 +737,148 @@ clear_state:
     je .clear_done
     call qwen4_clear_state
 .clear_done:
+    ret
+
+
+; ============================================================================
+; bm_ctx_alloc_second - allocate context-1 state set (mirror of init alloc)
+; ============================================================================
+bm_ctx_alloc_second:
+    push r12
+    push r13
+    push r14
+    push r15
+    xor r12d,r12d
+    lea r13,[layers]
+    lea r14,[ctx_ptrs2]
+.ctx2_layer:
+    mov rdi,[kv_bytes]
+    mov r15,rdi
+    cmp qword [r13+QKV],0
+    je .ctx2_alloc
+    mov rdi,[conv_bytes]
+    mov r15,[ssm_bytes]
+.ctx2_alloc:
+    xor esi,esi
+    call alloc_checked
+    mov [r14],rax
+    mov rdi,r15
+    xor esi,esi
+    call alloc_checked
+    mov [r14+8],rax
+    inc r12
+    add r13,320
+    add r14,16
+    mov rax,[nlayer]
+    movzx ecx,byte [mtp_ready]
+    add rax,rcx
+    cmp r12,rax
+    jb .ctx2_layer
+    ; Zero-fill the GDN recurrent/conv states from the zeroed stage buffer
+    ; (attention KV buffers are overwritten by position before being read).
+    mov rdi,[stage]
+    xor eax,eax
+    mov rcx,[ssm_bytes]
+    cmp rcx,[conv_bytes]
+    cmovb rcx,[conv_bytes]
+    shr rcx,3
+    rep stosq
+    sfence
+    xor r12d,r12d
+    lea r13,[layers]
+    lea r14,[ctx_ptrs2]
+.ctx2_zero:
+    cmp qword [r13+QKV],0
+    je .ctx2_skip
+    mov rdi,[r14]
+    mov rsi,[stage]
+    mov rdx,[conv_bytes]
+    call gpu_dma_copy
+    mov rdi,[r14+8]
+    mov rsi,[stage]
+    mov rdx,[ssm_bytes]
+    call gpu_dma_copy
+.ctx2_skip:
+    inc r12
+    add r13,320
+    add r14,16
+    cmp r12,[nlayer]
+    jb .ctx2_zero
+    mov qword [ctx_pos2],0
+    mov qword [ctx_active],0
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+; ============================================================================
+; bm_ctx_switch(edi=slot 0|1) - make slot the active context: swap
+; [state_ptrs]<->[ctx_ptrs2] and [position]<->[ctx_pos2], then rebuild the
+; baked single-token decode graph (emit reads current ptrs/position).
+; ============================================================================
+bm_ctx_switch:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r8d,edi
+    cmp r8d,1
+    ja .ctxsw_done
+    cmp [ctx_active],r8
+    je .ctxsw_done
+    mov rax,[position]
+    mov rcx,[ctx_pos2]
+    mov [position],rcx
+    mov [ctx_pos2],rax
+    lea rsi,[state_ptrs]
+    lea rdi,[ctx_ptrs2]
+    xor edx,edx
+.ctxsw_lp:
+    mov rax,[rsi+rdx*8]
+    mov rcx,[rdi+rdx*8]
+    mov [rsi+rdx*8],rcx
+    mov [rdi+rdx*8],rax
+    inc rdx
+    cmp rdx,128
+    jb .ctxsw_lp
+    mov [ctx_active],r8
+    call build_decode_graph
+.ctxsw_done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; ============================================================================
+; bm_ctx_reset_slot(edi=slot) - zero that context (position=0, GDN states),
+; restoring the previously active context afterwards.
+; ============================================================================
+bm_ctx_reset_slot:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12d,edi
+    mov r13,[ctx_active]
+    mov edi,r12d
+    call bm_ctx_switch
+    call clear_state
+    mov edi,r13d
+    call bm_ctx_switch
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
     ret
 
 %macro Q8_DECODE_WEIGHT 2

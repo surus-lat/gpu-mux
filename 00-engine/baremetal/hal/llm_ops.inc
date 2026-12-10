@@ -24,7 +24,9 @@
 %define LLM_OPS_DECODE_STEP     40
 %define LLM_OPS_COMMIT_LAST     48
 %define LLM_OPS_GET_INFO        56
-%define LLM_OPS_TABLE_SIZE      64
+%define LLM_OPS_CTX_SWITCH      64
+%define LLM_OPS_CTX_RESET       72
+%define LLM_OPS_TABLE_SIZE      80
 
 ; Model metadata struct filled by LLM_OPS_GET_INFO (128 bytes):
 %define LLM_INFO_NAME_PTR       0       ; u64 -> NUL-terminated dynamic GGUF name
@@ -118,6 +120,23 @@ llm_hal_commit_last:
 
 llm_hal_get_info:
     mov rax,[llm_ops_table+LLM_OPS_GET_INFO]
+    test rax,rax
+    jz .ret
+    jmp rax
+.ret:
+    ret
+
+; P1 per-sequence contexts (optional ops, NULL-safe for older engines)
+llm_hal_ctx_switch:
+    mov rax,[llm_ops_table+LLM_OPS_CTX_SWITCH]
+    test rax,rax
+    jz .ret
+    jmp rax
+.ret:
+    ret
+
+llm_hal_ctx_reset:
+    mov rax,[llm_ops_table+LLM_OPS_CTX_RESET]
     test rax,rax
     jz .ret
     jmp rax

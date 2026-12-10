@@ -1,0 +1,145 @@
+---
+name: baremetal-arch-adaptation
+description: Bring up / adapt a bare-metal Ring-0 GPU inference stack (UEFI + SM86 SASS, no Linux/CUDA) to a new model architecture or a second weights set. Covers M1 Falcon bring-up (FWSEC/BooterLoad/GSP), GGUF parsing, per-layer state sizing, DMA staging, ctx switching, and hardware-window verification on passthrough VMs.
+triggers:
+  - new model architecture on GPU bare-metal
+  - add Granite-Docling / Cohere Transcribe / any new GGUF arch
+  - second weights set / two models simultaneously (P2a/P2b)
+  - FWSEC-FRTS / BooterLoad / GSP_INIT_DONE failures
+  - Falcon DMA wedge, 2KB window, BADF register patterns
+---
+
+# Bare-metal arch adaptation (gpu-mux)
+
+## Contract
+
+Use when: porting a new GGUF architecture into the Ring-0 engine, swapping
+weights in-place, or debugging M1/Falcon bring-up on real hardware.
+Exit when: engine reaches `GSP_INIT_DONE` + `ENGINE READY` on the target GPU
+and the new arch answers correctly on HTTP, sequential *and* concurrent.
+
+## Golden rules (hard-won, windows 0-95)
+
+1. **Prefer the original upstream path.** Every workaround added to appease a
+   wedged device state (DMA split, resets between sub-xfers, FLR at M1,
+   FBIF scrubs, usable-fb clamps) later had to be reverted. Bisect backwards
+   toward upstream before inventing new machinery.
+2. **Mask, don't clamp, device strap registers.** `NV_USABLE_FB_SIZE_IN_MB`
+   (BAR0+0x1183A4) can read back garbage upper bits (`BADF5108`); mask
+   `0xFFFF` only. The fuse value (0x6000 = 24 GiB on RTX 3090) is what
+   FWSEC/WprMeta/BooterLoad agree on — clamping to a driver carveout
+   (0x5108) makes WprMeta mismatch and BooterLoad reject.
+3. **TRANSCFG0: preserve upper bits** (`(old & ~7) | 5`). Exact-writing
+   guessed values breaks Falcon DMA windows.
+4. **Never zero unknown PFB/FBIF registers.** PFB window regs
+   (0x1FA82C/0x830 etc.) hold live aperture config; writes may not stick
+   (locked) or may break windows. WPR2_LO/HI (0x1FA824/828) store addr>>8.
+5. **Debug dumps must not clobber live args.** Loader-side `hex` clobbers
+   rax/rdi between reads — reload base+index before *every* value.
+   Engine-side `sys_write_str` clobbers rsi/rdx — never call it between
+   function entry and arg saves (this corrupted `bm_prefill_ids` args and
+   faked a P2a failure for weeks). Engine dumps: `eng_hex32` (preserves
+   regs) + `bm_emit_ser`, wrapped in push/pop of caller-saved regs.
+   64-bit VAs need hi/lo `eng_hex32` pairs — low32 alone reads 0 on
+   4 GiB-aligned GPU VAs. Never hardcode absolute addresses in dumps
+   (stale after relayout); always symbol-based.
+6. **Verify copies before debugging compute.** After any DMA weights swap,
+   read back GPU VRAM via the BAR stage window (`gpu_dma_copy` dst=stage,
+   CPU-read stage) vs RAM source at several offsets (0, 8MB, 256MB, tail).
+   Only then blame kernels.
+7. **Isolate sequential before concurrent.** If endpoint B works alone
+   but fails nested, the bug is in save/restore/switch/clobber surface —
+   not in B's compute. Probe single-endpoint first, always.
+8. **Stage instrumentation must preserve sub-stages.** `flcn_fail_stage`
+   (1=IMEM DMA, 2=DMEM DMA, 3=halt poll, 9=halted, 11/12/13 = DMA
+   init/issue/idle timeouts): fail paths must not overwrite 11-13 with 1/2.
+9. **Tolerant fallthroughs hide root cause.** FWSEC listen: keep the
+   tolerant path only while diagnosing; a clean `FWSEC-FRTS EXECUTED`
+   without the preceding `exec timeout` ERR is the real pass marker.
+10. **Hardware windows:** VM106 destroy+create first boot often reads
+    BAR0=0xFFFFFFFF (device in reset) — second start works. OVMF boot-menu
+    flake likewise: restart VM106 only. Cloudflare tunnel drops are
+    frequent: run captures with `setsid`, retry loops, verify ISO
+    (size + CD001 at 32769) before `mv` into the template.
+
+## Bring-up checklist (M1 → engine)
+
+1. PCI probe: BAR0/1/3 sane (PMC_BOOT_0 = arch ID, not 0xFFFFFFFF).
+2. VBIOS parse: descriptor fields sane (ucodeId, engMask, sigVer).
+3. `usable_fb` masked; `fwsec_frts` entry check `frts>>12 < 2^32`.
+4. FWSEC: patch DMEM mapper, patch RSA sig, reset GSP Falcon, exec.
+   Pass = `FWSEC-FRTS EXECUTED` with **no** preceding timeout ERR.
+5. Radix3 + queues + WprMeta built from the *same* `wpr_layout` output
+   as the FWSEC mapper frts page (single source of truth).
+6. BooterLoad (SEC2): MB0 must return 0. MB0 unchanged + MB1=1 = applet
+   rejected early (sig/meta); MB0=<code> = applet wrote a specific error.
+7. GSP RPC: SYSINFO + REGISTRY, wait `GSP_INIT_DONE`.
+8. Engine: GGUF parse → tokenizer init → weights DMA → IMMA views (only
+   if weights never swap) → decode graph. Pass = `ENGINE READY`.
+9. HTTP: health → models → create endpoints → PUT weights → chat.
+   Sequential single-endpoint chat first; concurrency second.
+
+## Falcon DMA rules
+
+- `flcn_dma_xfer`: BASE=src>>8, BASE1=(src>>40)&0x1FF, per-chunk
+  MOFFS/FBOFFS += 256, poll TRFCMD bit0 before issue, bit1 at idle.
+- Known wedge: transfers crossing 2KB fault (busy stuck, TRFCMD=0x617)
+  in degraded device states; split into ≤2KB sub-xfers with
+  `flcn_reset_falcon` between them is the workaround — but first try the
+  original single-stream path after a device rescan/FLR cycle settles.
+- `gpu_dma_copy` (CE) is synchronous (semaphore wait) — ordering vs
+  compute submits is safe; in-flight async compute is not a thing in
+  this engine (per-step submit+wait).
+
+## Weights swap (P2a in-place) checklist
+
+- One `[weights]` region; per-slot RAM sources in `ctx_wts[]`; snapshot
+  `[wts_base]` at init and reload `[weights]` at every HAL entry
+  (prefill/greedy/decode) — the global gets zeroed by an unknown writer.
+- `ctx_wts_loaded` tracks resident slot; DMA-copy on switch only.
+- IMMA packed views are primary-weights-specific: `use_imma=0` whenever
+  a second weights set exists (gate on env+240 at engine entry).
+- Segmented admission OFF with wts2 (nested-complete only): per-quantum
+  800MB swaps are absurd.
+- Verify with readback (rule 6) before touching kernels.
+
+## New-arch adaptation procedure
+
+1. Parse GGUF offline: dims, layer count/types (attention vs SSM/GDN),
+   tied embeddings, vocab size + special token ids, tensor file offsets.
+2. Map per-layer state: KV bytes (attn) vs conv/ssm bytes (GDN) —
+   mirror the ctx0 alloc loop exactly for any extra context; zero-fill
+   recurrent/conv states via stage buffer (attention KV is overwritten
+   by position before read).
+3. Identify encoder-only parts (vision ViT, conformer encoder): they
+   need their own kernels + host frontend (patch embed / log-mel);
+   decoder reuses the dense path with cross-attention additions.
+4. Keep tensor metadata from the primary GGUF when swapping weights
+   only if geometry is identical; otherwise re-parse per model (P2b).
+5. Forward token validation (`id < vocab`) will fatal on garbage —
+   dump first token ids (eng_hex32, preserved regs) before blaming DMA.
+6. Runtime-prove each stage with dumps: embed output (`sx` after first
+   forward chunk, ctx0 vs ctx1), prefill logits argmax (greedy tok),
+   first decode tokens. NaN `sx` (0x7fffffff) = forward broken at
+   embed/layer0; sane `sx` + invalid decode tok = baked graph issue.
+
+## Anti-patterns
+
+- Clamping strap registers to observed driver-era values.
+- Zeroing/writing unknown PFB/FBIF registers to "unlock" things.
+- Dumps with hardcoded absolute addresses or single-reg reads across
+  clobbering calls (`hex`, `sys_write_str`, `emit`).
+- Debugging concurrency before sequential single-endpoint passes.
+- Trusting a debug dump's own values without checking its register
+  preservation (two multi-week false leads came from this).
+- Restarting VM100 / cycling the cluster GPU to heal state when the
+  user reserved the GPU — bare-metal resets first (FLR, rescan,
+  destroy+create), escalate only with explicit approval.
+
+## Verification markers (serial)
+
+- `FWSEC-FRTS EXECUTED` (no timeout ERR before it)
+- `BooterLoad DONE` / `GSP_INIT_DONE RECEIVED FROM REAL RTX 3090`
+- `BARE-METAL LLM ENGINE READY ON REAL RTX 3090`
+- HTTP: CREATE 201, PUT 200, chat 200 with correct content,
+  mid-generation GET ~0.00s, second model distinct answer.

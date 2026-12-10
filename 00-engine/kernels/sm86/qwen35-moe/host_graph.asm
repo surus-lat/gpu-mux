@@ -62,6 +62,7 @@ ctx_active:  resq 1
 ; rebuild cost showed up as a ~3x wall-time hit on the outer chat,
 ; window 16). Slot pools are built once, lazily, on first switch.
 ctx_pools:     resq 2
+ctx_wts:       resq 2
 ctx_declong:   resb 2
 ctx_declinked: resb 2
 resb 6
@@ -828,6 +829,63 @@ bm_ctx_alloc_second:
 ; baked single-token decode graph (emit reads current ptrs/position).
 ; ============================================================================
 
+
+; ============================================================================
+; bm_ctx_upload_wts2 - upload second-model weights (PLE superblock slot,
+; repurposed when is_qwen4==0) into a fresh VRAM region for ctx1.
+; Returns RAX = region base, or 0 when no wts2 blob is present.
+; Same-geometry/same-tokenizer weights only (tensor metadata from the
+; primary GGUF stays valid; tensor data differs). IMMA packed views are
+; primary-weights-specific, so IMMA is disabled for future emits.
+; ============================================================================
+bm_ctx_upload_wts2:
+    push r12
+    push r13
+    push r14
+    push r15
+    cmp byte [is_qwen4],0
+    jne .up_none
+    mov rax,[bm_env_ptr]
+    mov r13,[rax+224]
+    test r13,r13
+    jz .up_none
+    mov byte [use_imma],0
+    mov rdi,[data_bytes]
+    xor esi,esi
+    call alloc_checked
+    mov r12,rax
+    mov [ctx_wts+8],rax
+    mov r14,[data_bytes]
+.up2_loop:
+    mov r15d,16<<20
+    cmp r14,r15
+    cmovb r15,r14
+    mov rdi,[stage]
+    mov rsi,r13
+    mov rdx,r15
+    call stream_to_gpu
+    mov rdi,r12
+    mov rsi,[stage]
+    mov rdx,r15
+    call gpu_dma_copy
+    add r12,r15
+    add r13,r15
+    sub r14,r15
+    jnz .up2_loop
+    mov rax,[ctx_wts+8]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+.up_none:
+    xor eax,eax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
 bm_ctx_switch:
     push rbx
     push rbp
@@ -848,6 +906,25 @@ bm_ctx_switch:
     call bm_ctx_alloc_second
     pop r8
 .ctxsw_noalloc:
+    ; Save outgoing weights base, load target's (upload wts2 lazily)
+    mov rax,[ctx_active]
+    mov rcx,[weights]
+    mov [ctx_wts+rax*8],rcx
+    cmp r8d,1
+    jne .ctxsw_wload
+    cmp qword [ctx_wts+8],0
+    jne .ctxsw_wload
+    push r8
+    call bm_ctx_upload_wts2
+    pop r8
+    test rax,rax
+    jnz .ctxsw_wstore1
+    mov rax,[ctx_wts+0]
+.ctxsw_wstore1:
+    mov [ctx_wts+8],rax
+.ctxsw_wload:
+    mov rax,[ctx_wts+r8*8]
+    mov [weights],rax
     ; Save current pool triple into the outgoing slot
     mov rax,[ctx_active]
     mov rcx,[dec_pool]

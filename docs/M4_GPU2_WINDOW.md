@@ -394,3 +394,27 @@ ep-a long chat back to 505 tok/s / 8.3 s (window 16 was 173 tok/s /
 Remaining P1 slice 3b: segment the nested run into quanta (resumable
 agent segments alternating ctx1/ctx0) so both streams visibly progress
 instead of B jumping the queue in one pause. Rollback clean.
+
+### P1 slice 3b: segmented interleave verified (windows 18-22, commits 3d5e40b+3e03bd9)
+
+Windows 18-22 were a forensics chain (segmented ISO built from the
+working tree; commits landed after the fix):
+- W18: guest hung at weight upload (100% CPU spin) — same ISO booted
+  fine in W19: transient DMA flake, ISO sha verified identical.
+- W19+W20: segmentation ran but the outer chat died. Serial SEGB
+  prints showed DONE/FIN cycles without new REG; value prints (W21)
+  showed ENT v=1 d=0 g=00 repeating with no collect — the quantum
+  hook recursed: seqb own agent loop re-entered segment_once,
+  overwriting the outer save buffers each level.
+- Fix: hook fires only when !g_http_nested && !ag_seg_mode; collect
+  now completes on any fin_all exit (EOS below max_tokens), not only
+  on budget exhaustion.
+- W22 VERIFIED: ep-b long (300 tok) admitted at 1.5 s into ep-a,
+  advanced 16 tokens per 16 ep-a tokens (ENT g=16,32,48,...), done
+  dt=3.1 s BEFORE ep-a; ep-c early answered 42 dt=3.3 s; ep-a intact
+  4096 tok (19.6 s wall sharing the GPU). Serial POST order shows
+  both segmented completions inside ep-a lifetime. Debug prints
+  stripped afterwards (3e03bd9); gpumux-verify green throughout.
+Remaining: throughput overhead per segment (ctx switch invalidates;
+measure clean in next window), P2 two distinct weights/models.
+Rollback clean every window (config identical to backup, GPU2 1 MiB).

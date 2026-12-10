@@ -57,6 +57,14 @@ state_ptrs: resq 64*2
 ctx_ptrs2:   resq 64*2
 ctx_pos2:    resq 1
 ctx_active:  resq 1
+; Per-context baked decode pools: switching contexts swaps [dec_pool] /
+; [dec_long] / [dec_linked] instead of rebuilding the whole graph (the
+; rebuild cost showed up as a ~3x wall-time hit on the outer chat,
+; window 16). Slot pools are built once, lazily, on first switch.
+ctx_pools:     resq 2
+ctx_declong:   resb 2
+ctx_declinked: resb 2
+resb 6
 ssm_bytes: resq 1
 conv_bytes: resq 1
 kv_bytes: resq 1
@@ -819,6 +827,7 @@ bm_ctx_alloc_second:
 ; [state_ptrs]<->[ctx_ptrs2] and [position]<->[ctx_pos2], then rebuild the
 ; baked single-token decode graph (emit reads current ptrs/position).
 ; ============================================================================
+
 bm_ctx_switch:
     push rbx
     push rbp
@@ -839,6 +848,15 @@ bm_ctx_switch:
     call bm_ctx_alloc_second
     pop r8
 .ctxsw_noalloc:
+    ; Save current pool triple into the outgoing slot
+    mov rax,[ctx_active]
+    mov rcx,[dec_pool]
+    mov [ctx_pools+rax*8],rcx
+    movzx ecx,byte [dec_long]
+    mov [ctx_declong+rax],cl
+    movzx ecx,byte [dec_linked]
+    mov [ctx_declinked+rax],cl
+    ; Swap position + state pointer sets (as before)
     mov rax,[position]
     mov rcx,[ctx_pos2]
     mov [position],rcx
@@ -855,7 +873,30 @@ bm_ctx_switch:
     cmp rdx,128
     jb .ctxsw_lp
     mov [ctx_active],r8
+    ; Load target context's baked pool (build once, lazily)
+    cmp qword [ctx_pools+r8*8],0
+    jne .ctxsw_havepool
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [dec_pool],rax
     call build_decode_graph
+    mov rax,[ctx_active]
+    mov rcx,[dec_pool]
+    mov [ctx_pools+rax*8],rcx
+    movzx ecx,byte [dec_long]
+    mov [ctx_declong+rax],cl
+    movzx ecx,byte [dec_linked]
+    mov [ctx_declinked+rax],cl
+    jmp .ctxsw_done
+.ctxsw_havepool:
+    mov rax,[ctx_pools+r8*8]
+    mov [dec_pool],rax
+    movzx eax,byte [ctx_declong+r8]
+    mov [dec_long],al
+    movzx eax,byte [ctx_declinked+r8]
+    mov [dec_linked],al
+    mov byte [dec_inv_all],1
 .ctxsw_done:
     pop r15
     pop r14

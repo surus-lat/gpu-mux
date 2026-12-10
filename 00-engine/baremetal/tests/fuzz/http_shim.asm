@@ -96,6 +96,8 @@ app_fs_find_web:
     lea rax,[fixture_app]
     mov edx,2
     ret
+llm_hal_ctx_switch:
+    ret
 net_poll:
 net_poll_rx_only:
 tcp_flush_and_close:

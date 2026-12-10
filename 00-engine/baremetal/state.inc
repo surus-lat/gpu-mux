@@ -508,6 +508,15 @@ mux_route_published_slot: resd 1
 http_active_slot:   resd 1
 g_http_gen_active: resb 1
 resb 3
+; --- P1 nested ctx1 admission save area (http_nested_begin/end) ---
+g_http_nested:      resb 1
+resb 7
+nested_scalars:     resq 32
+nested_save_tokids: resd 16384
+reserve_align 8
+nested_save_tcbuf:  resb 32768
+nested_save_genbuf: resb 32768
+nested_save_msgs:   resb 64 * 24
 adm_path_slot:      resd 1
 adm_slot_id:        resd 1
 http_x_endpoint_ptr: resq 1

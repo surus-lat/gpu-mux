@@ -1292,6 +1292,15 @@ http_handle_chat:
     ; Claim this TCB: nested dispatch from generation callbacks (net_poll
     ; between tokens) must never re-enter http_try_handle on it.
     or byte [rbx+TCB_FLAGS],TCB_F_HTTP_DONE
+    ; P1: if another generation is running (we were dispatched nested from
+    ; its token callback), save its agent/HTTP globals and switch the
+    ; engine to ctx1 before the resets below clobber them.
+    cmp byte [g_http_gen_active],0
+    je .nest_skip
+    cmp byte [g_http_nested],0
+    jne .nest_skip
+    call http_nested_begin
+.nest_skip:
     mov dword [http_utf8_len],0
     mov dword [http_gen_len],0
 
@@ -1429,7 +1438,13 @@ http_handle_chat:
     call http_log_chat_done
 
 .fin_infer:
+    cmp byte [g_http_nested],0
+    je .fin_norm
+    call http_nested_end
+    jmp .fin_done
+.fin_norm:
     mov byte [net_in_infer],0
+.fin_done:
 .done:
     pop r15
     pop r14
@@ -1530,6 +1545,155 @@ http_request_word:
 
 ; http_try_handle(rdi=tcb) -> eax = 1 handled (response sent + closed) / 0 wait
 ; ----------------------------------------------------------------------------
+
+; ============================================================================
+; http_nested_begin/end - P1 nested ctx1 admission.
+; begin: save outer generation's live globals (agent stats/callbacks/stream
+; state, tok_ids, tc/gen/msgs buffers) and switch engine to ctx1.
+; end: inverse restore + switch back to ctx0. Caller keeps net_in_infer=1.
+; ============================================================================
+http_nested_begin:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    lea rbx,[nested_scalars]
+    mov eax,[http_gen_len]
+    mov [rbx+0],rax
+    mov eax,[http_utf8_len]
+    mov [rbx+8],rax
+    mov rax,[ag_tot_prompt_toks]
+    mov [rbx+16],rax
+    mov rax,[ag_tot_comp_toks]
+    mov [rbx+24],rax
+    mov rax,[ag_final_tps10]
+    mov [rbx+32],rax
+    mov rax,[ag_finish_reason]
+    mov [rbx+40],rax
+    mov rax,[ag_out_cb]
+    mov [rbx+48],rax
+    mov rax,[ag_out_ctx]
+    mov [rbx+56],rax
+    movzx eax,byte [ag_in_think]
+    mov [rbx+64],rax
+    mov eax,[ag_tag_len]
+    mov [rbx+72],rax
+    movzx eax,byte [ag_coding_shown]
+    mov [rbx+80],rax
+    movzx eax,byte [ag_step_http]
+    mov [rbx+88],rax
+    movzx eax,byte [ag_step_tools]
+    mov [rbx+96],rax
+    mov eax,[agent_tc_len]
+    mov [rbx+104],rax
+    movzx eax,byte [ag_tc_state]
+    mov [rbx+112],rax
+    movzx eax,byte [ag_tc_found]
+    mov [rbx+120],rax
+    movzx eax,byte [agent_need_im_end]
+    mov [rbx+128],rax
+    lea rdi,[rbx+136]
+    lea rsi,[ag_tag_buf]
+    mov ecx,32
+    rep movsb
+    lea rsi,[agent_tok_ids]
+    lea rdi,[nested_save_tokids]
+    mov ecx,16384
+    rep movsd
+    lea rsi,[agent_tc_buf]
+    lea rdi,[nested_save_tcbuf]
+    mov ecx,32768
+    rep movsb
+    lea rsi,[http_gen_buf]
+    lea rdi,[nested_save_genbuf]
+    mov ecx,32768
+    rep movsb
+    lea rsi,[http_msgs]
+    lea rdi,[nested_save_msgs]
+    mov ecx,64 * 24
+    rep movsb
+    mov byte [g_http_nested],1
+    mov edi,1
+    call llm_hal_ctx_switch
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+http_nested_end:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    lea rdi,[agent_tok_ids]
+    lea rsi,[nested_save_tokids]
+    mov ecx,16384
+    rep movsd
+    lea rdi,[agent_tc_buf]
+    lea rsi,[nested_save_tcbuf]
+    mov ecx,32768
+    rep movsb
+    lea rdi,[http_gen_buf]
+    lea rsi,[nested_save_genbuf]
+    mov ecx,32768
+    rep movsb
+    lea rdi,[http_msgs]
+    lea rsi,[nested_save_msgs]
+    mov ecx,64 * 24
+    rep movsb
+    lea rbx,[nested_scalars]
+    mov rax,[rbx+0]
+    mov [http_gen_len],eax
+    mov rax,[rbx+8]
+    mov [http_utf8_len],eax
+    mov rax,[rbx+16]
+    mov [ag_tot_prompt_toks],rax
+    mov rax,[rbx+24]
+    mov [ag_tot_comp_toks],rax
+    mov rax,[rbx+32]
+    mov [ag_final_tps10],rax
+    mov rax,[rbx+40]
+    mov [ag_finish_reason],rax
+    mov rax,[rbx+48]
+    mov [ag_out_cb],rax
+    mov rax,[rbx+56]
+    mov [ag_out_ctx],rax
+    mov rax,[rbx+64]
+    mov [ag_in_think],al
+    mov rax,[rbx+72]
+    mov [ag_tag_len],eax
+    mov rax,[rbx+80]
+    mov [ag_coding_shown],al
+    mov rax,[rbx+88]
+    mov [ag_step_http],al
+    mov rax,[rbx+96]
+    mov [ag_step_tools],al
+    mov rax,[rbx+104]
+    mov [agent_tc_len],eax
+    mov rax,[rbx+112]
+    mov [ag_tc_state],al
+    mov rax,[rbx+120]
+    mov [ag_tc_found],al
+    mov rax,[rbx+128]
+    mov [agent_need_im_end],al
+    lea rsi,[rbx+136]
+    lea rdi,[ag_tag_buf]
+    mov ecx,32
+    rep movsb
+    mov byte [g_http_nested],0
+    xor edi,edi
+    call llm_hal_ctx_switch
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
 http_try_handle:
     push rbx
     push rbp
@@ -1837,7 +2001,31 @@ http_try_handle:
     call http_slice_eq
     test eax,eax
     jnz .route_all
-    jmp .wait
+    ; P1 nested admission: an authorized POST /v1/chat/completions may run
+    ; to completion on engine ctx1 inside this generation (state saved /
+    ; restored at .json_ok/.fin_infer). Depth 1 only; admin writes and
+    ; everything else still defer. A-streaming generations stay exclusive
+    ; (SSE token path shares more globals than the non-stream path).
+    cmp byte [g_http_nested],0
+    jne .wait
+    mov rdi,[rsp+0]
+    mov esi,[rsp+8]
+    lea rdx,[k_m_post]
+    call http_slice_eq
+    test eax,eax
+    jz .wait
+    mov rdi,[rsp+16]
+    mov esi,[rsp+24]
+    lea rdx,[k_p_chat]
+    call http_slice_eq
+    test eax,eax
+    jz .wait
+    test ebp,HTTP_AUTHORIZED
+    jz .wait
+    lea rax,[http_sse_token_cb]
+    cmp [http_gen_req+HREQ_STREAM_CB],rax
+    je .wait
+    jmp .route_all
 .route_all:
     ; OPTIONS has no cross-origin permissions.
     mov rdi,[rsp+0]

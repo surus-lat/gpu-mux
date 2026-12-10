@@ -380,3 +380,17 @@ P1 slice 3 TODO: patch baked QMD args for the swapped state_ptrs
 instead of full rebuild, and segment nested runs into quanta so both
 streams visibly progress (true interleaving vs jump-the-queue).
 Rollback clean (config identical to backup16).
+
+### P1 slice 3a: per-context baked pools (window 17, commit 684f7ce)
+
+bm_ctx_switch no longer rebuilds the decode graph per switch: each
+context has its own baked dec_pool (2 MiB BAR alloc, built once lazily
+on first switch to that slot); switching swaps [dec_pool], [dec_long]
+and [dec_linked] (ctx_pools/ctx_declong/ctx_declinked) and sets
+dec_inv_all=1. Window-17 evidence: ep-b nested dt=0.0 s content 42;
+ep-a long chat back to 505 tok/s / 8.3 s (window 16 was 173 tok/s /
+24.0 s with full rebuilds) with content intact; mid-gen status probes
+0.00 s; ep-c/survivor OK; serial POST order B(2tok) before A(4096tok).
+Remaining P1 slice 3b: segment the nested run into quanta (resumable
+agent segments alternating ctx1/ctx0) so both streams visibly progress
+instead of B jumping the queue in one pause. Rollback clean.

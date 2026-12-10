@@ -2,6 +2,10 @@
 section .rodata
 recurrent_key: db 'attention.recurrent_layers',0
 one: dd 1.0
+k_up_ok: db "UPOK",10,0
+k_up_bad: db "UPBAD",10,0
+k_gh_lg: db "LG=",0
+k_gh_hd: db " HD=",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
 emb_name: db 'token_embd.weight',0
@@ -843,6 +847,15 @@ bm_ctx_upload_wts2:
     push r13
     push r14
     push r15
+    cmp qword [ctx_wts+8],0
+    je .up_alloc
+    mov rax,[ctx_wts+8]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+.up_alloc:
     cmp byte [is_qwen4],0
     jne .up_none
     mov rax,[bm_env_ptr]
@@ -868,11 +881,49 @@ bm_ctx_upload_wts2:
     mov rsi,[stage]
     mov rdx,r15
     call gpu_dma_copy
+    ; TEMP readback verify EVERY chunk: DMA dst back into stage, compare
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rdi,[stage]
+    mov rsi,r12
+    mov rdx,r15
+    call gpu_dma_copy
+    mov rsi,r13
+    mov rdi,[stage]
+    mov rcx,r15
+    xor edx,edx
+.up2_cmp:
+    cmp rcx,rdx
+    je .up2_nocheck
+    mov al,[rdi+rdx]
+    cmp al,[rsi+rdx]
+    jne .up2_bad
+    inc rdx
+    jmp .up2_cmp
+.up2_bad:
+    lea rdi,[k_up_bad]
+    call sys_write_str
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    xor eax,eax
+    jmp .up2_done
+.up2_nocheck:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
     add r12,r15
     add r13,r15
     sub r14,r15
     jnz .up2_loop
+    lea rdi,[k_up_ok]
+    call sys_write_str
     mov rax,[ctx_wts+8]
+.up2_done:
     pop r15
     pop r14
     pop r13
@@ -1798,6 +1849,13 @@ emit_forward_layers:
     push r13
     push r14
     push r15
+    cld
+    push rdi
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,32
+    rep stosq
+    pop rdi
     call emit_embed
     cmp byte [is_qwen4],0
     je .emb_q35
@@ -3253,8 +3311,103 @@ greedy_head:
     call project_head
     call emit_argmax
     call flush_graph
+    cmp qword [ctx_active],1
+    jne .gh_norm
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    mov rdi,[stage]
+    mov rsi,[logits]
+    mov rdx,64
+    call gpu_dma_copy
+    sfence
+    lea rdi,[k_gh_lg]
+    call sys_write_str
+    mov rsi,[stage]
+    mov eax,[rsi]
+    call eng_hex32
+    mov eax,[rsi+4]
+    call eng_hex32
+    mov eax,[rsi+8]
+    call eng_hex32
+    mov eax,[rsi+12]
+    call eng_hex32
+    mov rdi,[stage]
+    mov rsi,[head_in]
+    mov rdx,16
+    call gpu_dma_copy
+    sfence
+    lea rdi,[k_gh_hd]
+    call sys_write_str
+    mov rsi,[stage]
+    mov eax,[rsi]
+    call eng_hex32
+    mov eax,[rsi+4]
+    call eng_hex32
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+.gh_norm:
     mov rdx,[state_va]
     mov eax,[rdx+12]
+    ret
+
+; eng_hex32(eax) - 8 hex digits via serial port IO, preserves all regs+flags
+eng_hex32:
+    pushf
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    mov r8d,eax
+    mov ecx,8
+.eh_lp:
+    rol r8d,4
+    mov eax,r8d
+    and eax,15
+    cmp eax,10
+    jb .eh_dig
+    add eax,87
+    jmp .eh_st
+.eh_dig:
+    add eax,48
+.eh_st:
+    push rax
+    push rcx
+    push rdx
+    mov dx,0x3fd
+.eh_wait:
+    in al,dx
+    test al,32
+    jz .eh_wait
+    pop rdx
+    pop rcx
+    pop rax
+    push rdx
+    mov dx,0x3f8
+    out dx,al
+    pop rdx
+    dec ecx
+    jnz .eh_lp
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    popf
     ret
 
 ; Preserve the tensor pointers across the quantizer for multi-projection decode.

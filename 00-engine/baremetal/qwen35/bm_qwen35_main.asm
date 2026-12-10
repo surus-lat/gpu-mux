@@ -151,6 +151,11 @@ bm_qwen35_entry:
 
     ; Default engine configuration (auto-sized FP16 KV up to 64K, IMMA Tensor Cores)
     mov byte [use_imma],1
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+240],0
+    je .imma_keep
+    mov byte [use_imma],0
+.imma_keep:
     mov byte [kv_half],1
     mov dword [device],0
     mov qword [max_seq],8192

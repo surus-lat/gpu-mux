@@ -124,7 +124,12 @@ load_qwen35_payloads:
     mov [q35_ple_size],rax
     mov rax,[q35_sb_buf+32]
     mov [q35_ple_off],rax
+    mov rax,[q35_sb_buf+40]
+    mov [q35_wts2_size],rax
+    mov rax,[q35_sb_buf+48]
+    mov [q35_wts2_off],rax
     mov qword [q35_ple_pa],0
+    mov qword [q35_wts2_pa],0
 
     say k_q35_loading
     mov rax,[q35_gguf_size]
@@ -182,6 +187,27 @@ load_qwen35_payloads:
     jne fail
     say k_q35_ple_ok
 .bio_all_done:
+    ; Optional third superblock blob (gpu-mux weights2 for ctx1 models):
+    ; loaded via the same proven GGUF streaming path, passed at env+240.
+    cmp qword [q35_wts2_size],0
+    je .wts2_done
+    mov rdx,[q35_wts2_size]
+    add rdx,65535
+    shr rdx,12
+    xor edi,edi
+    mov esi,2
+    lea rcx,[q35_wts2_pa]
+    boot_call 40
+    checked
+    mov r15,[q35_wts2_pa]
+    mov rbx,[q35_wts2_size]
+    mov rdx,[q35_wts2_off]
+    call .stream_bio_region
+    call nl
+    mov rax,[q35_wts2_pa]
+    cmp dword [rax],0x46554747
+    jne fail
+.wts2_done:
     ret
 
 ; Stream RBX bytes from ISO byte offset RDX -> RAM R15 using BlockIO R12/R13/R14.
@@ -444,6 +470,10 @@ ga102_run_qwen35:
     mov [rbx+224],rax                   ; ENV_PLE_BASE (0 if no PLE shard)
     mov rax,[q35_ple_size]
     mov [rbx+232],rax                   ; ENV_PLE_SIZE
+    mov rax,[q35_wts2_pa]
+    mov [rbx+240],rax                   ; ENV_WTS2_BASE (gpu-mux ctx1 weights)
+    mov rax,[q35_wts2_size]
+    mov [rbx+248],rax                   ; ENV_WTS2_SIZE
 
     ; Jump into Qwen3.5 bare-metal engine at VA 0x400000!
     mov rdi,rbx

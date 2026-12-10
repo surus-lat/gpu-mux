@@ -276,6 +276,9 @@ q35_gguf_off:   resq 1
 q35_ple_pa:     resq 1
 q35_ple_size:   resq 1
 q35_ple_off:    resq 1
+q35_wts2_pa:    resq 1
+q35_wts2_size:  resq 1
+q35_wts2_off:   resq 1
 q35_cur_lba:    resq 1
 q35_done_mb:    resq 1
 q35_chunk_act:  resq 1

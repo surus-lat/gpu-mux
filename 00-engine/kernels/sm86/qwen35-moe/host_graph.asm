@@ -846,7 +846,7 @@ bm_ctx_upload_wts2:
     cmp byte [is_qwen4],0
     jne .up_none
     mov rax,[bm_env_ptr]
-    mov r13,[rax+224]
+    mov r13,[rax+240]
     test r13,r13
     jz .up_none
     mov byte [use_imma],0

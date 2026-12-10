@@ -1859,13 +1859,12 @@ http_seqb_body:
     mov eax,[ag_seg_token]
     mov [seqb_last_token],eax
     cmp byte [ag_seg_done],0
-    je .body_ret
+    jne .body_fin_now
     mov rax,[seqb_generated]
     cmp rax,[seqb_max_tokens]
     jb .body_ret
-    ; Budget exhausted exactly: treat finish as length (set below).
     mov qword [ag_finish_reason],1
-.body_finish:
+.body_fin_now:
     call http_seqb_finish
 .body_ret:
     pop r15

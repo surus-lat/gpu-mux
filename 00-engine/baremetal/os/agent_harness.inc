@@ -2387,6 +2387,10 @@ agent_run_steps:
     je .segchk_done
     cmp byte [seqb_done],0
     jne .segchk_done
+    cmp byte [g_http_nested],0
+    jne .segchk_done
+    cmp byte [ag_seg_mode],0
+    jne .segchk_done
     mov rax,[rsp+32]
     and eax,15
     jnz .segchk_done

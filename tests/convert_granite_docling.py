@@ -173,8 +173,13 @@ def main():
         mat = mat.reshape(-1, k)
         if kind == "q":
             mat = mat * Q_FOLD
-            pad = np.zeros((mat.shape[0], mat.shape[1]), dtype=np.float32)
-            mat = np.vstack([mat, pad])
+            # Engine sqkv layout is per-head interleaved [Q_h | gate_h]:
+            # pad each head block with zero rows instead of one tail block.
+            heads = NH
+            hd = mat.shape[0] // heads
+            blocks = mat.reshape(heads, 1, hd, mat.shape[1])
+            zeros = np.zeros((heads, 1, hd, mat.shape[1]), dtype=np.float32)
+            mat = np.concatenate([blocks, zeros], axis=1).reshape(heads * 2 * hd, mat.shape[1])
         elif kind == "res":
             mat = mat * RES_MUL
         return quantize_q8_0_rows(np.ascontiguousarray(mat))

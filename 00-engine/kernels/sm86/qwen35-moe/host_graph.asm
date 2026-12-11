@@ -482,8 +482,14 @@ section .text
     SHAPE [r13+WK],[dim],[kvwidth],1
     SHAPE [r13+WV],[dim],[kvwidth],1
     SHAPE [r13+WO],[qwidth],[dim],1
+    cmp qword [r13+QN],0
+    je .qn_shape_skip
     SHAPE [r13+QN],[hdim],1,1,1
+.qn_shape_skip:
+    cmp qword [r13+KN],0
+    je .kn_shape_skip
     SHAPE [r13+KN],[hdim],1,1,1
+.kn_shape_skip:
 .ff_shapes:
     cmp qword [experts],0
     je .ff_dense
@@ -2388,15 +2394,17 @@ emit_one_layer:
     call emit_fast_gemv
 
 .fa_qk_rope:
-    ; Fused Q-norm + K-norm + Partial RoPE + V-cache store (reads start_pos from state_va+4!)
     ARG64_AT 0x00,[sqkv]
     ARG64_AT 0x08,[sk]
     ARG64_AT 0x10,[sv]
     ARG64_AT 0x18,[sq]
     ARG64_AT 0x20,[r14]             ; k_cache
     ARG64_AT 0x28,[r14+8]           ; v_cache
+    cmp qword [r13+QN],0
+    je .fa_qk_noqn
     WEIGHT_VA 0x30,[r13+QN]
     WEIGHT_VA 0x38,[r13+KN]
+.fa_qk_noqn:
     ARG64_AT 0x40,[rope_va]
     ARG64_AT 0x48,[state_va]
     ARG32_AT 0x50,[nhead]
@@ -2416,6 +2424,11 @@ emit_one_layer:
     add rsi,[nhead]
     mov edi,k_qk_norm_rope_kv
     mov eax,k_qk_norm_rope_kv_half
+    cmp qword [r13+QN],0
+    jne .fa_qk_norm_sel
+    mov edi,k_qk_rope_kv
+    mov eax,k_qk_rope_kv_half
+.fa_qk_norm_sel:
     cmp byte [kv_half],0
     cmovne edi,eax
     OP_EX edi,rsi,128,40,1024
@@ -2497,6 +2510,39 @@ emit_one_layer:
     OP_EX k_attn_merge_stripes,[nhead],256,40,1024
     jmp .fa_wo
 .fa_vector:
+    cmp qword [r13+Z],0
+    jne .fa_vector_gated
+    ; Plain attention (no gate tensor): k_attn128/256 args = q,k,v,y,Hq,Hkv,shift,start_pos,scale
+    ARG64_AT 0x00,[sq]
+    ARG64_AT 0x08,[r14]
+    ARG64_AT 0x10,[r14+8]
+    ARG64_AT 0x18,[snorm]
+    ARG32_AT 0x20,[nhead]
+    ARG32_AT 0x28,[nkv]
+    ARG32_AT 0x30,[gqa_shift]
+    ARG32_AT 0x38,[position]
+    cvtsi2ss xmm0,qword [hdim]
+    sqrtss xmm0,xmm0
+    movss xmm1,[one]
+    divss xmm1,xmm0
+    movss [args+0x40],xmm1
+    mov eax,[batch]
+    mov [grid_y],eax
+    mov dword [grid_z],1
+    mov edi,k_attn128
+    cmp qword [hdim],128
+    je .fa_plain_launch
+    mov edi,k_attn256
+.fa_plain_launch:
+    mov dword [k_block_x],128
+    mov dword [k_regs],64
+    mov dword [k_shmem],0x1400
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov rsi,[nhead]
+    call launch_ex
+    jmp .fa_wo
+.fa_vector_gated:
     mov eax,[batch]
     mov [grid_y],eax
     mov dword [grid_z],1
@@ -2518,7 +2564,6 @@ emit_one_layer:
     call launch_ex
 
 .fa_wo:
-
     ; WO + fused residual add directly into sx (or HC write for Qwen4)!
     mov rdi,[r13+WO]
     mov rsi,[snorm]

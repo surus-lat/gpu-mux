@@ -2711,7 +2711,7 @@ KERNEL k_rmsnorm_swiglu_heads
 ;     c0[0x1c0] f32 eps
 ;     c0[0x1c4] f32 inv_hdim       (1.0 / hdim)
 ; ============================================================================
-%macro QK_NORM_ROPE_KV 2
+%macro QK_NORM_ROPE_KV 3
 KERNEL %1
     S_S2R               R0, SR_TID_X, CTRL_WR(0, 1)     ; tid (0..127)
     S_S2R               R1, SR_CTAID_X, CTRL_WR(1, 1)   ; head slot
@@ -2776,9 +2776,12 @@ KERNEL %1
     S_IMAD_WIDE_U32_I   R24, R0, 4, R8, CTRL_ALU(6)
     S_LDG_E             R26, R22, 0,   CTRL_WR(0, 1)    ; x_lo
     S_LDG_E             R27, R22, 512, CTRL_WR(0, 1), PRED_P4 ; x_hi
+%if %3 == 1
     S_LDG_E             R28, R24, 0,   CTRL_WR(1, 1)    ; w_lo
     S_LDG_E             R29, R24, 512, CTRL_WR(1, 1), PRED_P4 ; w_hi
+%endif
 
+%if %3 == 1
     ; ss = x_lo^2 (+ x_hi^2 if P4)
     S_FMUL_R            R30, R26, R26, CTRL_WAIT(1, 4)
     S_FFMA_R            R30, R27, R27, R30, CTRL_ALU(4), PRED_P4
@@ -2803,11 +2806,14 @@ KERNEL %1
     S_FFMA_R            R30, R30, R15, R14, CTRL_ALU(6) ; ss * inv_hdim + eps
     S_MUFU              MUFU_RSQ, R30, R30, CTRL_WR(2, 4)
 
+%endif
     ; Normalize x_lo & x_hi (wait bar 1+2 = mask 6)
+%if %3 == 1
     S_FMUL_R            R26, R26, R30, CTRL_WAIT(6, 1)
     S_FMUL_R            R27, R27, R30, CTRL_ALU(4), PRED_P4
     S_FMUL_R            R26, R26, R28, CTRL_ALU(1)
     S_FMUL_R            R27, R27, R29, CTRL_ALU(4), PRED_P4
+%endif
 
     ; Publish normalized head to smem[0..hdim*4-1] for general split-half RoPE!
     S_BAR_SYNC          CTRL_ALU(6)                     ; ensure all LDS_128 done before overwrite
@@ -2911,8 +2917,10 @@ KERNEL %1
 %endif
     FINISH
 %endmacro
-QK_NORM_ROPE_KV k_qk_norm_rope_kv, 4
-QK_NORM_ROPE_KV k_qk_norm_rope_kv_half, 2
+QK_NORM_ROPE_KV k_qk_norm_rope_kv, 4, 1
+QK_NORM_ROPE_KV k_qk_norm_rope_kv_half, 2, 1
+QK_NORM_ROPE_KV k_qk_rope_kv, 4, 0
+QK_NORM_ROPE_KV k_qk_rope_kv_half, 2, 0
 
 ; ============================================================================
 ; 16. k_attn_gate_128 & k_attn_gate_256

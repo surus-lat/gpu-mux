@@ -226,7 +226,14 @@ tokenizer_init:
 %macro SPECIAL_ID 3
     mov esi,%1
     mov edx,%2
-    call vid
+    call vslot
+    test edx,edx
+    jnz %%found
+    xor eax,eax
+    jmp %%done
+%%found:
+    lea eax,[rdx-1]
+%%done:
     mov [%3],eax
 %endmacro
     SPECIAL_ID im_start,12,tok_start

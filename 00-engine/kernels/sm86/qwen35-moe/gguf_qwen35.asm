@@ -25,6 +25,7 @@ file_end: resq 1
 data_base: resq 1
 data_bytes: resq 1
 is_qwen4: resb 1
+is_granite: resb 1
 alignb 8
 ple_file_base: resq 1
 ple_file_end: resq 1
@@ -44,6 +45,7 @@ key_arch: db 'general.architecture',0
 arch_dense: db 'qwen35',0
 arch_moe: db 'qwen35moe',0
 arch_qwen4: db 'qwen4exp',0
+arch_granite: db 'granite',0
 ple_tensor_name: db 'per_layer_token_embd.weight',0
 bad_gguf: db 'Invalid or unsupported GGUF header, tensor layout or architecture',10,0
 section .text
@@ -245,6 +247,7 @@ gg_open:
     jne fail_gguf
     lea rsi,[rax+4]
     mov byte [is_qwen4],0
+    mov byte [is_granite],0
     mov qword [extra_tensor_count],0
     lea rdi,[arch_dense]
     call gg_equal
@@ -254,7 +257,15 @@ gg_open:
     je .ok
     lea rdi,[arch_qwen4]
     call gg_equal
+    je .q4_ok
+    lea rdi,[arch_granite]
+    call gg_equal
     jne fail_gguf
+    mov byte [is_granite],1
+    mov byte [use_imma],0
+    mov byte [kv_half],0
+    jmp .ok
+.q4_ok:
     mov byte [is_qwen4],1
 .ok:
     ret

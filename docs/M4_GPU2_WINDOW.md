@@ -14,7 +14,7 @@ three GPUs (strata / llama-server) stop with it. Rollback completes by
 | View | Value |
 |---|---|
 | Cluster guest (the production VM) | index 2, `<guest-bdf>`, driver `nvidia`, UUID `<gpu-uuid>`, 1 MiB used / 0 % util at scheduling time (2026-12-09 ~19:20 ART, no compute processes) |
-| Proxmox host | `<hostpci-slot>: <host-bdf>` on the production VM (mapping guest↔host assumed by config order `<hostpci-slots>` ↔ guest `06:10/06:11/06:1B/06:1C`; confirmed at step 3 by UUID) |
+| Proxmox host | `<hostpci-slot>: <host-bdf>` on the production VM (mapping guest↔host assumed by config order `<hostpci-slots>` ↔ guest `<guest-bdfs>`; confirmed at step 3 by UUID) |
 | Card | NVIDIA GeForce RTX 3090 (GA102, SM86) — same SKU the tree targets |
 
 ## Timeline (ART)

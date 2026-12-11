@@ -73,7 +73,7 @@ python3 verify_gguf.py MODEL.gguf /path/to/llama.cpp/build/bin --only sampling \
 
 ## Wave 3 measurements
 
-The comparison used GPU 0, a 24 GiB RTX 3090 at PCI `0000:01:00.0` with driver 610.43.02 and a 300 W limit. Each cell is the arithmetic mean in tokens per second from five runs. Each native run started a fresh process. The CUDA reference used llama.cpp build 10635 (`fc35562ba`), 99 offloaded layers, FP16 KV, batch 2048 and microbatch 512. Native Q8_0 runs used the default FP32 KV cache. Native K-quant runs used `--kv-fp16 --max-seq 4096`. Model loading is outside both throughput intervals. Prefill excludes the last vocabulary projection. Decode uses a one-token prompt and times exactly 64 or 128 subsequent forward passes.
+The comparison used GPU 0, a 24 GiB RTX 3090 at PCI `<pci-bdf>` with driver 610.43.02 and a 300 W limit. Each cell is the arithmetic mean in tokens per second from five runs. Each native run started a fresh process. The CUDA reference used llama.cpp build 10635 (`fc35562ba`), 99 offloaded layers, FP16 KV, batch 2048 and microbatch 512. Native Q8_0 runs used the default FP32 KV cache. Native K-quant runs used `--kv-fp16 --max-seq 4096`. Model loading is outside both throughput intervals. Prefill excludes the last vocabulary projection. Decode uses a one-token prompt and times exactly 64 or 128 subsequent forward passes.
 
 | Qwen3 GGUF | Engine | pp128 | pp512 | tg64 | tg128 |
 |---|---|---:|---:|---:|---:|
@@ -142,7 +142,7 @@ The Wave 2 Linux x86-64 executable was 270,992 bytes (SHA-256 `42291fd62342ab832
 
 The CPU fixture covers both GGUF versions, tied and untied heads, optional norms and biases, F32/F16/Q8_0/Q4_K/Q6_K source matrices, Llama Q/K reordering, direct and staged uploads, and malformed metadata or data extents. Fourteen native weight images matched the expected bytes. Three malformed inputs were rejected. Eight sparse GGUF fixtures exercise 28, 36, 40 and 64 layers (both uniform Q8_0 and mixed Q4_K/Q6_K) at embedding widths from 1024 to 5120. Their calculated device extents matched independent totals, including tensors with file offsets above 4 GiB. With the model RoPE base of 1,000,000, the maximum absolute error against double-precision sine and cosine was 2.97e-8 across all 64 frequencies at positions 4095, 8191, 16383 and 32767.
 
-All final GPU checks used the RTX 3090 (24 GiB VRAM, 300 W power cap) at PCI `0000:01:00.0`, UUID `GPU-87547215-f876-fd2b-9970-f899e1cb5dd5`, with driver 610.43.02. The PCI-sorted NVRM selector opens `/dev/nvidia3` for `--gpu 0`. CUDA reference processes used `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0`.
+All final GPU checks used the RTX 3090 (24 GiB VRAM, 300 W power cap) at PCI `<pci-bdf>`, UUID `<gpu-uuid>`, with driver 610.43.02. The PCI-sorted NVRM selector opens `/dev/nvidia3` for `--gpu 0`. CUDA reference processes used `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0`.
 
 All five GGUF models (`0.6B Q8_0`, `4B Q8_0`, `8B Q8_0`, `14B Q4_K_M`, `32B Q4_K_M`) matched `llama-tokenize` on seven prompts covering UTF-8, code, digits, whitespace and ChatML. For the greedy question "What is the capital of France?", serial and batched prefill produced the exact same ID sequence as `llama-cli` in both FP16 and FP32 cache modes. `Qwen3-0.6B` ASMBIN v2 produced the same IDs with both prefill paths.
 

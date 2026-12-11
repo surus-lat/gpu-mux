@@ -2279,6 +2279,12 @@ agent_run_steps:
     ;    so 0.7 ms greedy_head never spikes PEAK tok/s on 1-token turns!)
     call llm_hal_greedy_head
     mov r13d,eax
+    push r13
+    lea rdi,[k_hndbgH]
+    call hndbg_puts
+    mov eax,r13d
+    call hndbg_hex32
+    pop r13
 
     ; Track think state in both modes (HTTP suppresses think forwarding);
     ; the violet [THINK] header paint below is TUI-only.

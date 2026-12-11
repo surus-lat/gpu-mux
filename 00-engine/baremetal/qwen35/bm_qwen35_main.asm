@@ -583,6 +583,7 @@ bm_llm_greedy_head:
     push r14
     push r15
     call greedy_head
+.ds_skip_G:
     pop r15
     pop r14
     pop r13
@@ -602,6 +603,7 @@ bm_llm_decode_step:
     push r14
     push r15
     call decode_step_and_head
+.ds_skip_D:
     push rax
     mov rcx,[bm_env_ptr]
     mov rcx,[rcx+ENV_HUD_METRICS]
@@ -681,17 +683,6 @@ bm_llm_get_info:
     ret
 
 bm_prefill_ids:
-    cmp qword [ctx_active],1
-    jne .bpi_skip
-    pushf
-    pop rax
-    push rax
-    call eng_hex32
-    lea rdi,[k_gh_hd]
-    call sys_write_str
-    mov eax,[weights]
-    call eng_hex32
-    pop rax
 .bpi_skip:
     mov [bm_chunk_in],rsi
     mov [bm_chunk_rem],rdx

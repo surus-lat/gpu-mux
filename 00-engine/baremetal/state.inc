@@ -63,7 +63,7 @@ cmdline: resb 64
 reserve_align 16
 resb 16384
 exception_top:
-resb 65536
+resb 524288
 stack_top:
 reserve_align 4096
 guest_workspace: resb 32*4096
@@ -92,6 +92,7 @@ m1_sig_off: resq 1
 wpr_in: resq 8
 wpr_out: resq 8
 m1_hs_params: resb 64
+flcn_fail_stage: resq 1
 gsp_wpr_pack: resb 200
 gsp_sysinfo_in: resb 128
 gsp_sysinfo_buf: resb 960
@@ -509,6 +510,7 @@ reserve_align 8
 endpoint_slots:     resb 2560
 mux_route_published_slot: resd 1
 http_active_slot:   resd 1
+g_http_cur_slot:    resd 1
 g_http_gen_active: resb 1
 resb 3
 ; --- P1 nested ctx1 admission save area (http_nested_begin/end) ---

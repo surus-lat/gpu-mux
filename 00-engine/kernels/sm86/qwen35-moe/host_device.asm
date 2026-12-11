@@ -65,6 +65,7 @@ device_init:
     call alloc_checked
     mov [weights],rax
     mov [wts_base],rax
+    mov [ctx_wts_base+0],rax
     mov r12,rax
     mov r13,[data_base]
     mov r14,[data_bytes]
@@ -93,6 +94,9 @@ device_init:
     jne .wts2_done
     mov rax,[bm_env_ptr]
     mov rax,[rax+240]
+    mov rcx,[data_base]
+    sub rcx,[file_base]
+    add rax,rcx
     mov [ctx_wts+8],rax
 .wts2_done:
     mov dword [grid_y],1
@@ -108,6 +112,7 @@ device_init:
 ; Copy to a CPU-visible GPU mapping. Non-temporal stores coalesce the
 ; write-combined PCIe transactions for both weights and QMDs.
 stream_to_gpu:
+    cld
     mov rcx,rdx
     shr rcx,6
     jz .tail

@@ -67,6 +67,7 @@ ctx_active:  resq 1
 ; window 16). Slot pools are built once, lazily, on first switch.
 ctx_pools:     resq 2
 ctx_wts:       resq 2
+ctx_wts_base:  resq 2
 wts_base:      resq 1
 ctx_wts_loaded: resq 1
 ctx_declong:   resb 2
@@ -761,6 +762,7 @@ clear_state:
 ; bm_ctx_alloc_second - allocate context-1 state set (mirror of init alloc)
 ; ============================================================================
 bm_ctx_alloc_second:
+    cld
     push r12
     push r13
     push r14
@@ -845,6 +847,7 @@ bm_ctx_alloc_second:
 ; primary-weights-specific, so IMMA is disabled for future emits.
 ; ============================================================================
 bm_ctx_upload_wts2:
+    cld
     ; edi = slot. DMA that slot's weights file (RAM src ctx_wts[slot])
     ; into the [weights] VRAM region if not already loaded.
     ; Returns rax=1 loaded/already, 0 = no source (region untouched).
@@ -898,6 +901,7 @@ bm_ctx_upload_wts2:
     ret
 
 bm_ctx_switch:
+    cld
     push rbx
     push rbp
     push r12
@@ -921,6 +925,7 @@ bm_ctx_switch:
     push r8
     call bm_ctx_upload_wts2
     pop r8
+.wts_keep:
     ; Save current pool triple into the outgoing slot
     mov rax,[ctx_active]
     mov rcx,[dec_pool]
@@ -1824,10 +1829,6 @@ emit_forward_layers:
     lea r14,[state_ptrs]
 .layer:
     call emit_one_layer
-    cmp r12d,2
-    ja .ef_lp_skip
-    call .ef_dump_sx
-.ef_lp_skip:
     inc r12
     add r13,320
     add r14,16
@@ -1842,7 +1843,7 @@ emit_forward_layers:
     ret
 
 .ef_dump_sx:
-    cmp qword [ctx_active],1
+    cmp qword [ctx_active],99
     jne .ef_ret
     cmp qword [batch],2
     jb .ef_ret
@@ -1918,7 +1919,7 @@ emit_one_layer:
     call emit_rmsnorm
     cmp r12d,0
     jne .an_no_dump
-    cmp qword [ctx_active],1
+    cmp qword [ctx_active],99
     jne .an_no_dump
     cmp qword [batch],2
     jb .an_no_dump
@@ -1962,6 +1963,59 @@ emit_one_layer:
     pop rbp
     pop rbx
 .an_no_dump:
+    cmp r12d,2
+    jne .sda_skip
+    cmp qword [ctx_active],99
+    jne .sda_skip
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[sx_norm]
+    mov rdx,16
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax]
+    call eng_hex32
+    mov al,44
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.sda_skip:
 .attn_norm_done:
 
     cmp qword [r13+QKV],0
@@ -2159,6 +2213,59 @@ emit_one_layer:
     shr rsi,2
     OP_EX k_delta128_fast,rsi,128,48,1024
 
+    cmp r12d,2
+    jne .sdb_skip
+    cmp qword [ctx_active],99
+    jne .sdb_skip
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[sout]
+    mov rdx,16
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax]
+    call eng_hex32
+    mov al,44
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.sdb_skip:
 .dn_after_delta:
 
     ; Fused ssm_norm + SiLU(sz) gate -> snorm
@@ -2431,6 +2538,59 @@ emit_one_layer:
     mov rdx,[s_hc_inj]
     call emit_hc_write
 
+    cmp r12d,2
+    jne .sdc_skip
+    cmp qword [ctx_active],99
+    jne .sdc_skip
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[sx]
+    mov rdx,16
+    call gpu_dma_copy
+    sfence
+    mov al,'c'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax]
+    call eng_hex32
+    mov al,44
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.sdc_skip:
 .ffn:
     cmp byte [is_qwen4],0
     je .q35_ffn_norm
@@ -3354,7 +3514,7 @@ greedy_head:
     call project_head
     call emit_argmax
     call flush_graph
-    cmp qword [ctx_active],1
+    cmp qword [ctx_active],99
     jne .gh_norm
     push rax
     push rcx

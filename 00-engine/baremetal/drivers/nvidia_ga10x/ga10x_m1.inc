@@ -155,6 +155,7 @@ flcn_dma_xfer:
     pause
     dec ebx
     jnz .w_init
+    mov qword [flcn_fail_stage],11
     jmp .timeout
 .base:
     mov rax,rdx
@@ -176,9 +177,11 @@ flcn_dma_xfer:
     dec ecx
     jnz .w_nf
     pop rcx
+    mov qword [flcn_fail_stage],12
     jmp .timeout
 .issue:
     pop rcx
+    mov dword [r9+FLCN_DMATRFCMD],0
     mov [r9+FLCN_DMATRFMOFFS],edi
     mov [r9+FLCN_DMATRFFBOFFS],esi
     mov [r9+FLCN_DMATRFCMD],r8d
@@ -194,6 +197,7 @@ flcn_dma_xfer:
     pause
     dec ebx
     jnz .w_id
+    mov qword [flcn_fail_stage],13
 .timeout:
     xor eax,eax
     pop r9
@@ -210,6 +214,7 @@ flcn_dma_xfer:
 ;              rdi=hs_params_struct) -> eax=1 ok / 0 fail
 ; ----------------------------------------------------------------------------
 flcn_exec_hs:
+    mov qword [flcn_fail_stage],0
     push rbx
     push r15
     mov r15,rdi
@@ -238,7 +243,7 @@ flcn_exec_hs:
     mov r8d,0x0614
     call flcn_dma_xfer
     test eax,eax
-    jz .fail
+    jz .fail_imem
 
     ; DMA DMEM
     mov edi,[r15+28]
@@ -257,7 +262,7 @@ flcn_exec_hs:
     mov ecx,[r15+36]
     call flcn_dma_xfer
     test eax,eax
-    jz .fail
+    jz .fail_dmem
 
     ; BROM/PKC params
     lea rax,[r14+r13]
@@ -301,10 +306,12 @@ flcn_exec_hs:
     pause
     dec ecx
     jnz .poll_h
+    mov qword [flcn_fail_stage],3
     xor eax,eax
     jmp .out
 
 .halted:
+    mov qword [flcn_fail_stage],9
     cmp dword [r15+52],0
     je .ok
     mov edx,[rbx+FLCN_MAILBOX0]
@@ -317,6 +324,19 @@ flcn_exec_hs:
     pop r15
     pop rbx
     ret
+.fail_imem:
+    cmp qword [flcn_fail_stage],11
+    jb .set1
+    xor eax,eax
+    jmp .out
+.set1:
+    mov qword [flcn_fail_stage],1
+    xor eax,eax
+    jmp .out
+.fail_dmem:
+    mov qword [flcn_fail_stage],2
+    xor eax,eax
+    jmp .out
 .fail:
     xor eax,eax
     jmp .out
@@ -376,9 +396,16 @@ ga102_run_fwsec_frts:
 
     mov r14,[gpu_bar0]
 
+
     ; === M1a: Compute WPR2/FRTS layout & execute FWSEC-FRTS on GSP ===
     mov eax,[r14+NV_USABLE_FB_SIZE_IN_MB]
+    and eax,0xFFFF
     shl rax,20
+    test rax,rax
+    jnz .fb_ok
+    mov rax,24576
+    shl rax,20
+.fb_ok:
     mov [m1_usable_fb],rax
     show64 k_m1_fb,rax
 
@@ -500,31 +527,6 @@ ga102_run_fwsec_frts:
     rep movsb
 
     ; Patch DMEM mapper for FRTS
-    mov rax,[rbx+4]
-    call hex
-    mov al,44
-    call emit
-    mov rax,[rbx+12]
-    call hex
-    mov al,44
-    call emit
-    mov rax,[rbx+20]
-    call hex
-    mov al,44
-    call emit
-    mov rax,[rbx+32]
-    call hex
-    mov al,44
-    call emit
-    mov rax,[m1_frts_off]
-    call hex
-    mov al,44
-    call emit
-    mov rax,[rbx+20]
-    lea rdi,[fwsec_dma_buf]
-    mov eax,[rdi+rax]
-    call hex
-    call nl
     lea rdi,[fwsec_dma_buf]
     mov eax,[rbx+20]
     add rdi,rax
@@ -593,7 +595,6 @@ ga102_run_fwsec_frts:
     show32 k_wpr2_lo,[r14+NV_PFB_PRI_MMU_WPR2_ADDR_LO]
     show32 k_wpr2_hi,[r14+NV_PFB_PRI_MMU_WPR2_ADDR_HI]
     call nl
-
     ; === M1b: Build 20,563-frame Radix3 + Queues + LibosArgs + WprMeta + BooterLoad ===
     ; 1. Build 20,563-frame Radix3 of GSP.DAT .fwimage (reuse frame_alloc & fw_tables!)
     mov r12,[payloads+16]
@@ -635,6 +636,27 @@ ga102_run_fwsec_frts:
     ja .err_rx
     lea rdi,[gsp_sig_buf]
     rep movsb
+    lea rax,[gsp_sig_buf]
+    mov eax,[rax+0]
+    call hex
+    mov al,44
+    call emit
+    lea rax,[gsp_sig_buf]
+    mov eax,[rax+4]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[payloads+16]
+    add rax,[fw_ranges+32]
+    mov eax,[rax+0]
+    call hex
+    mov al,44
+    call emit
+    mov rax,[payloads+16]
+    add rax,[fw_ranges+32]
+    mov eax,[rax+4]
+    call hex
+    call nl
 
     lea rax,[fw_tables]
     show64 k_m1_radix_ok,rax
@@ -1155,7 +1177,6 @@ ga102_run_fwsec_frts:
 .err_bl:    say k_m1_bl_fail
             show32 k_m1_mb0,[m1_hs_params+56]
             show32 k_sec_cpu,[r14+SEC2_FLCN_BASE+FLCN_CPUCTL]
-            call nl
             jmp .done
 .err_push:  say k_m1_epush
 .done:

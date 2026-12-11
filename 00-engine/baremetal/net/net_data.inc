@@ -61,6 +61,27 @@ k_p_index:       db `/index.html`,0
 k_p_health:      db `/health`,0
 k_p_models:      db `/v1/models`,0
 k_p_chat:        db `/v1/chat/completions`,0
+k_hndbgG:        db "GEN len=",0
+k_hndbgT:        db " tok=",0
+k_hndbgW:        db " w8=",0
+k_hdW:           db " W=",0
+k_hdX:           db " W1=",0
+k_hdP:           db " P1=",0
+k_hdD:           db " DP=",0
+k_hdE:           db " EMB=",0
+k_hdQ:           db " Q2=",0
+k_hdR:           db " Q3=",0
+k_hdS:           db " SP=",0
+k_hdT:           db " Q3B=",0
+k_hdF:           db " Q4=",0
+k_hdN:           db " NW=",0
+k_hdM:           db " SNV=",0
+k_hdD2:          db " D2=",0
+k_hndbgH:        db "HEAD tok=",0
+k_hd1:           db "PRE b2t=",0
+k_hd2:           db " ht=",0
+k_hd3:           db " mk=",0
+k_hd4:           db "POST b2t=",0
 k_p_apps_pre:    db `/apps/`,0
 
 ; JSON keys

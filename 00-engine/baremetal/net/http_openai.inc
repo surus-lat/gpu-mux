@@ -1318,6 +1318,16 @@ http_handle_chat:
 .nest_complete:
     call http_nested_begin
 .nest_skip:
+    cmp dword [http_active_slot],-1
+    je .seqsw_done
+    mov eax,[http_active_slot]
+    cmp eax,[g_http_cur_slot]
+    je .seqsw_done
+    mov r8d,eax
+    mov edi,eax
+    call llm_hal_ctx_switch
+    mov [g_http_cur_slot],r8d
+.seqsw_done:
     mov dword [http_utf8_len],0
     mov dword [http_gen_len],0
 
@@ -1714,102 +1724,9 @@ http_nested_begin:
     mov ecx,64 * 24
     rep movsb
     mov byte [g_http_nested],1
-    lea rdi,[k_hd1]
-    call hndbg_puts
-    lea rdi,[k_hdW]
-    call hndbg_puts
-    mov rsi,0x8bb1d0
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdX]
-    call hndbg_puts
-    mov rsi,0x8c0c9c
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdP]
-    call hndbg_puts
-    mov rsi,0x8c0c8c
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdD]
-    call hndbg_puts
-    mov rsi,0x4bb158
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdE]
-    call hndbg_puts
-    mov rsi,0x4bb420
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdQ]
-    call hndbg_puts
-    mov rsi,0x4bbc20
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdS]
-    call hndbg_puts
-    mov rsi,0x8c0474
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdN]
-    call hndbg_puts
-    mov rsi,0x4bb828
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdM]
-    call hndbg_puts
-    mov rsi,0x8c0cd6
-    mov eax,[rsi]
-    call hndbg_hex32
     mov edi,1
     call llm_hal_ctx_switch
-    lea rdi,[k_hd4]
-    call hndbg_puts
-    lea rdi,[k_hdW]
-    call hndbg_puts
-    mov rsi,0x8bb1d0
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdX]
-    call hndbg_puts
-    mov rsi,0x8c0c9c
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdP]
-    call hndbg_puts
-    mov rsi,0x8c0c8c
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdD]
-    call hndbg_puts
-    mov rsi,0x4bb158
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdE]
-    call hndbg_puts
-    mov rsi,0x4bb420
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdQ]
-    call hndbg_puts
-    mov rsi,0x4bbc20
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdS]
-    call hndbg_puts
-    mov rsi,0x8c0474
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdN]
-    call hndbg_puts
-    mov rsi,0x4bb828
-    mov eax,[rsi]
-    call hndbg_hex32
-    lea rdi,[k_hdM]
-    call hndbg_puts
-    mov rsi,0x8c0cd6
-    mov eax,[rsi]
-    call hndbg_hex32
+    mov dword [g_http_cur_slot],1
     pop r15
     pop r14
     pop r13
@@ -1882,6 +1799,7 @@ http_nested_end:
     mov byte [g_http_gen_active],1
     xor edi,edi
     call llm_hal_ctx_switch
+    mov dword [g_http_cur_slot],0
     pop r15
     pop r14
     pop r13
@@ -2028,19 +1946,12 @@ http_seqb_body:
     push rax
     push rsi
     lea rdi,[k_hndbgG]
-    call hndbg_puts
     mov eax,[http_gen_len]
-    call hndbg_hex32
     lea rdi,[k_hndbgW]
-    call hndbg_puts
     mov eax,[http_gen_buf]
-    call hndbg_hex32
     mov eax,[http_gen_buf+4]
-    call hndbg_hex32
     lea rdi,[k_hndbgT]
-    call hndbg_puts
     mov eax,[ag_seg_token]
-    call hndbg_hex32
     pop rsi
     pop rax
     mov byte [ag_seg_mode],0

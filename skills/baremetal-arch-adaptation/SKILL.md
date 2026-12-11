@@ -143,3 +143,31 @@ and the new arch answers correctly on HTTP, sequential *and* concurrent.
 - `BARE-METAL LLM ENGINE READY ON REAL RTX 3090`
 - HTTP: CREATE 201, PUT 200, chat 200 with correct content,
   mid-generation GET ~0.00s, second model distinct answer.
+
+
+## P2a closure lesson (window 101): mirror the init layout exactly
+
+When a second weights source is added beside a proven init upload,
+diff the *source pointer semantics*, not just the copy loop:
+init copied from `[data_base]` (aligned tensor-data start, header
+skipped by the GGUF parse); the switch-time uploader copied slot1
+from the file start (`env+240`). The VRAM region was shifted by
+`data_base-file_base` against every `tensor.offset` — compute read
+neighbouring tensors and produced NaN from layer 0, while CE
+readbacks kept "verifying" the upload because they compared VRAM
+against the same shifted source.
+
+Techniques that cracked it:
+- Dump the *emitted* weight VA (`[weights]+tensor.offset`) at the
+  failing kernel and CE-read the dword there.
+- Search that dword's bytes in the weights file (streaming scan):
+  found at `file[qk_rel]` vs expected `file[data_start+qk_rel]` —
+  the shift value fell out immediately.
+- Localize by layer/substep with dumps gated to the failing context
+  AND to real prefill (`batch>=16`): embed OK -> attn_norm OK ->
+  QKV proj NaN. Beware dumps that `flush_graph` mid-emit during
+  decode-graph *build* (batch=1): they reset `pending` and corrupt
+  the baked graph.
+- A readback that compares destination vs the copy source proves
+  the copy, never the layout. Verify against the file's own tensor
+  table (`data_start + tensor.offset`), on host, offline.

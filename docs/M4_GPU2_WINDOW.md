@@ -418,3 +418,49 @@ working tree; commits landed after the fix):
 Remaining: throughput overhead per segment (ctx switch invalidates;
 measure clean in next window), P2 two distinct weights/models.
 Rollback clean every window (config identical to backup, GPU2 1 MiB).
+
+
+### P2a resolution: header-skip asymmetry was the root cause (windows 23-101, commit b89b684)
+
+Two-model weights (same-geometry slot1 via in-place VRAM swap at
+`bm_ctx_switch`) failed at B's first token for ~78 windows: prefill
+hidden state NaN from GDN layer 0. Dozens of hypotheses were exonerated
+with dumps (data readback, pointers, buffers, stacks, DF, chunk size,
+CE-vs-compute coherence, dual-resident second region).
+
+Decisive forensics (windows 96-101):
+- Per-layer `sx` dumps (gated ctx1, prefill batch>=16 only — the same
+  dumps during `build_decode_graph` flush mid-emit and corrupt the
+  build, batch=1): embed OK, layer0 attn_norm (`sx_norm`) OK, layer0
+  QKV projection output (`sqkv`) already NaN. Conv state correctly zero.
+- The emitted QKV weight VA was dumped (`[weights]+tensor.offset`) and
+  the VRAM dword there CE-read back: `5d39c618`. That dword exists in
+  the wts2 GGUF at absolute offset 270180352 (= the raw GGUF
+  `tensor.offset` field), while compute expects the tensor at
+  `data_start + tensor.offset`.
+
+Root cause: `device_init` uploads slot0 from `[data_base]` — the
+aligned tensor-data start computed by the gguf_qwen35 parse
+(`data_base = file_base + align_up(infos_end)`), i.e. header skipped.
+`bm_ctx_upload_wts2` copied slot1 from `env+240`, the wts2 *file
+start*. The region was shifted by `data_base-file_base` bytes against
+`tensor.offset`, so every kernel read neighbouring-tensor bytes.
+CE readbacks "verified" the upload because they compared VRAM against
+the same shifted source buffer. The same bug killed the dual-resident
+second-region variant (uploaded at init from file start).
+
+Fix (device_init): store `ctx_wts[1] = env240 + ([data_base]-[file_base])`.
+
+Verified on RTX 3090 (VM106), stripped build (all debug dumps removed):
+sequential ep-b='53' / ep-a='42' (embed rows 17/18 swapped in wts2)
+across switches both ways; nested ep-b='53' answered during ep-a long
+generation with ep-a intact (LONG_PAIR 200/200); ep-c-third='42';
+ep-b-survivor coherent after DELETE ep-a. Serial 48KB -> 15KB after
+strip. Segmented interleave stays gated off when `g_wts2_present`
+(per-quantum 795MB swaps are absurd; nested-complete + idle-switch is
+the shipping semantics).
+
+Also landed in b89b684: M1 usable-fb unclamped (fuse 0x6000 correct,
+clamping breaks WprMeta/FWSEC agreement), `cld` guards in
+switch/alloc/upload/stream, 512K loader stack, sequential idle-switch
+in the HTTP handler. VM100 untouched throughout (3 GPUs, reserved).

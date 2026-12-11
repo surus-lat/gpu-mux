@@ -2,9 +2,9 @@
 
 **Window:** 2026-12-09 20:00–23:00 ART (calendar: `gpu-mux M4 :: ventana GPU2 cluster`)
 **Goal:** boot `BOOTX64_GPUMUX.EFI` under OVMF with the **real** RTX 3090 that
-is currently GPU2 of VM100/cluster, and verify the Ring-0 bring-up path
+is currently GPU2 of the production VM/cluster, and verify the Ring-0 bring-up path
 against physical GA102 hardware (GSP/FWSEC, GMMU v2, slot mux, HTTP).
-**Impact:** VM100 (cluster) is **down** for most of the window — moving a
+**Impact:** the production VM (cluster) is **down** for most of the window — moving a
 VFIO passthrough device requires the guest powered off. Loads on the other
 three GPUs (strata / llama-server) stop with it. Rollback completes by
 22:30; cluster must be fully back by 23:00.
@@ -13,8 +13,8 @@ three GPUs (strata / llama-server) stop with it. Rollback completes by
 
 | View | Value |
 |---|---|
-| Cluster guest (VM100) | index 2, `0000:06:1B.0`, driver `nvidia`, UUID `GPU-139a3adc-1e5c-9f00-a7ec-72ba0c879d41`, 1 MiB used / 0 % util at scheduling time (2026-12-09 ~19:20 ART, no compute processes) |
-| Proxmox host | `hostpci2: 0000:43:00.0` on VM100 (mapping guest↔host assumed by config order `hostpci0..3` ↔ guest `06:10/06:11/06:1B/06:1C`; confirmed at step 3 by UUID) |
+| Cluster guest (the production VM) | index 2, `<guest-bdf>`, driver `nvidia`, UUID `<gpu-uuid>`, 1 MiB used / 0 % util at scheduling time (2026-12-09 ~19:20 ART, no compute processes) |
+| Proxmox host | `<hostpci-slot>: <host-bdf>` on the production VM (mapping guest↔host assumed by config order `<hostpci-slots>` ↔ guest `06:10/06:11/06:1B/06:1C`; confirmed at step 3 by UUID) |
 | Card | NVIDIA GeForce RTX 3090 (GA102, SM86) — same SKU the tree targets |
 
 ## Timeline (ART)
@@ -22,11 +22,11 @@ three GPUs (strata / llama-server) stop with it. Rollback completes by
 | Time | Step |
 |---|---|
 | 20:00 | Prechecks + backup + notify load owners |
-| 20:30 | Graceful VM100 shutdown, detach GPU2, create test VM |
+| 20:30 | Graceful the production VM shutdown, detach GPU2, create test VM |
 | 21:00 | Boot test VM (OVMF + real GPU), capture serial boot log |
 | 21:30 | In-guest verification: shell, `gpu` command, HTTP `/admin/status`, PUT-weights smoke (≤24 KiB blob), DELETE reclaim |
 | 22:00 | Stretch (only if smoke is clean): full-engine build `BOOTX64_QWEN35.EFI` boot |
-| 22:30 | Rollback: GPU2 back to VM100, cluster up and verified |
+| 22:30 | Rollback: GPU2 back to the production VM, cluster up and verified |
 | 23:00 | Window ends; cluster fully operational |
 
 ## Runbook
@@ -34,12 +34,12 @@ three GPUs (strata / llama-server) stop with it. Rollback completes by
 ### 0. Prechecks (20:00, nothing stopped yet)
 
 ```bash
-# guest side (cluster.surus.lat): GPU2 still idle, note the other loads
+# guest side (<internal-host>): GPU2 still idle, note the other loads
 nvidia-smi --query-gpu=index,uuid,memory.used,utilization.gpu --format=csv
 nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory --format=csv
 
-# host side (proxmox.surus.lat)
-qm config 100 > ~/qm100-backup-$(date +%F-%H%M).conf   # golden rollback artifact
+# host side (<internal-host>)
+qm config <prod-vmid> > ~/qm100-backup-$(date +%F-%H%M).conf   # golden rollback artifact
 qm status 100
 ```
 
@@ -52,11 +52,11 @@ busy GPU).
 
 ```bash
 # host: graceful guest shutdown (never destroy)
-qm shutdown 100 --timeout 300
+qm shutdown <prod-vmid> --timeout 300
 qm status 100   # must be stopped before touching passthrough
 
-# confirm the assumption: hostpci2 is the GPU2 candidate
-qm config 100 | grep hostpci
+# confirm the assumption: <hostpci-slot> is the GPU2 candidate
+qm config <prod-vmid> | grep hostpci
 ```
 
 Create the M4 test VM (OVMF, q35, std VGA for GOP, e1000 user-net):
@@ -64,7 +64,7 @@ Create the M4 test VM (OVMF, q35, std VGA for GOP, e1000 user-net):
 ```bash
 qm create 101 --name gpumux-m4 --machine q35 --bios ovmf --cpu host \
   --memory 8192 --cores 4 --vga std --net0 e1000,bridge=vmbr0 \
-  --hostpci0 0000:43:00.0,rombar=1
+  --hostpci0 <host-bdf>,rombar=1
 ```
 
 ESP image with the GPUMUX EFI (build on the dev sandbox beforehand:
@@ -72,8 +72,8 @@ ESP image with the GPUMUX EFI (build on the dev sandbox beforehand:
 `EFI/BOOT/BOOTX64.EFI` onto a FAT image and attach as a disk):
 
 ```bash
-qm set 101 --efidisk0 <storage>:0,efitype=4m,format=raw   # OVMF vars
-qm set 101 --virtio0 <storage>:<esp-image>                # ESP with BOOTX64_GPUMUX.EFI
+qm set <test-vmid> --efidisk0 <storage>:0,efitype=4m,format=raw   # OVMF vars
+qm set <test-vmid> --virtio0 <storage>:<esp-image>                # ESP with BOOTX64_GPUMUX.EFI
 qm start 101
 ```
 
@@ -95,7 +95,7 @@ the GA102 PCI id `10de:2204` + BAR sizes in the boot log). If the boot
 log shows a different device or no GA102, the guest↔host mapping
 assumption was wrong: stop, note which hostpci slot was moved, and swap
 to the neighbouring slot (`0000:81:00.0`) only after re-checking that
-VM100 is still down and the window budget allows one more cycle.
+the production VM is still down and the window budget allows one more cycle.
 
 Publish the real FB base for the mux mapper once M2 reports the arena
 live (Subsystem B seam): `mux_fb_base` is 0 in accounting mode; set it
@@ -130,18 +130,18 @@ Even on success, the window ends with the cluster restored:
 
 ```bash
 qm shutdown 101 --timeout 120
-qm set 101 --delete hostpci0
-qm set 100 -hostpci2 0000:43:00.0,rombar=0   # restore exact original line
-diff <(qm config 100) ~/qm100-backup-*.conf  # must be empty
+qm set <test-vmid> --delete hostpci0
+qm set <prod-vmid> -<hostpci-slot> <host-bdf>,rombar=0   # restore exact original line
+diff <(qm config <prod-vmid>) ~/qm100-backup-*.conf  # must be empty
 qm start 100
-ssh cluster.surus.lat 'nvidia-smi --query-gpu=index,memory.used --format=csv'
+ssh <internal-host> 'nvidia-smi --query-gpu=index,memory.used --format=csv'
 # expect: 4 GPUs visible, GPU2 = 1 MiB class, others accepting work again
 ```
 
 ### 5. Abort criteria (any point → jump to rollback)
 
 - Guest-side load appears on GPU2 during prechecks.
-- VM100 shutdown hangs > 5 min past timeout (`qm shutdown` escalates).
+- the production VM shutdown hangs > 5 min past timeout (`qm shutdown` escalates).
 - Test VM boot halts repeatedly at the same vector after 2 attempts.
 - 22:30 reached regardless of step — rollback is not optional.
 
@@ -171,13 +171,13 @@ ssh cluster.surus.lat 'nvidia-smi --query-gpu=index,memory.used --format=csv'
   `mux_fb_base` remains 0 (accounting mode): no GMMU mapping was issued
   because the arena never went live without GSP boot. Publishing the real
   FB base + loading `GSP.DAT` from the ESP is the M4-full follow-up.
-- **Mapping confirmed**: guest GPU2 `06:1B.0` / UUID
-  `GPU-139a3adc-1e5c-9f00-a7ec-72ba0c879d41` == host `hostpci2
-  0000:43:00.0`. After rollback the cluster guest shows the same UUID
+- **Mapping confirmed**: guest GPU2 `<guest-bdf>` / UUID
+  `<gpu-uuid>` == host `<hostpci-slot>
+  <host-bdf>`. After rollback the cluster guest shows the same UUID
   back at index 2, 1 MiB.
 - **Guest↔host boot quirk**: with `serial0=socket`, bytes written before a
   client connects are dropped — connect the capture before `qm start`.
-- **Rollback verified**: VM100 config byte-identical to backup
+- **Rollback verified**: the production VM config byte-identical to backup
   (`diff` empty), cluster booted back with GPU0/GPU1 workloads
   auto-restarted (18696 MiB / 7129 MiB at verify time).
 - Evidence: `00-engine/baremetal/evidence/m4-gpu2-boot.txt` (local only).
@@ -311,9 +311,9 @@ and fixed across windows 9-12:
    are re-offered by full `net_poll` from generation callbacks
    (prefill also runs in <=128-token chunks with polls between).
 3. Window 11 anomaly was infra, not code: DHCP assigned the test VM
-   `192.168.1.11`, the Proxmox host own IP — health checks hit the host
+   `<hypervisor-ip>`, the Proxmox host own IP — health checks hit the host
    (`connection refused`, guest `http_reqs=0`). Window 12 (fresh MAC,
-   lease `192.168.1.12`) passed clean. Also: invalid `hwaddr` on
+   lease `<guest-ip>`) passed clean. Also: invalid `hwaddr` on
    `qm create` aborted VM creation once — create net0 plain.
 
 Window-12 verified results (RTX 3090, Qwen3.5-0.8B unfused):
@@ -326,7 +326,7 @@ Window-12 verified results (RTX 3090, Qwen3.5-0.8B unfused):
 Still serialized at the engine level (one KV/engine instance; requests
 interleave at chunk granularity on the control plane, decode itself is
 not yet concurrent). True batched decode / two-model serving remains
-Phase-2 (CONTINUOUS_BATCHING.md). All windows rolled back clean: VM100
+Phase-2 (CONTINUOUS_BATCHING.md). All windows rolled back clean: the production VM
 config byte-identical to backup, GPU2 back in cluster at 1 MiB idle.
 
 ### P0: three endpoints simultaneously (window 13, commit 5f1d6c3)
@@ -451,7 +451,7 @@ second-region variant (uploaded at init from file start).
 
 Fix (device_init): store `ctx_wts[1] = env240 + ([data_base]-[file_base])`.
 
-Verified on RTX 3090 (VM106), stripped build (all debug dumps removed):
+Verified on RTX 3090 (the test VM), stripped build (all debug dumps removed):
 sequential ep-b='53' / ep-a='42' (embed rows 17/18 swapped in wts2)
 across switches both ways; nested ep-b='53' answered during ep-a long
 generation with ep-a intact (LONG_PAIR 200/200); ep-c-third='42';
@@ -463,4 +463,4 @@ the shipping semantics).
 Also landed in b89b684: M1 usable-fb unclamped (fuse 0x6000 correct,
 clamping breaks WprMeta/FWSEC agreement), `cld` guards in
 switch/alloc/upload/stream, 512K loader stack, sequential idle-switch
-in the HTTP handler. VM100 untouched throughout (3 GPUs, reserved).
+in the HTTP handler. the production VM untouched throughout (3 GPUs, reserved).

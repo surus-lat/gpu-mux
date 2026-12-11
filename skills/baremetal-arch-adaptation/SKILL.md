@@ -56,9 +56,9 @@ and the new arch answers correctly on HTTP, sequential *and* concurrent.
 9. **Tolerant fallthroughs hide root cause.** FWSEC listen: keep the
    tolerant path only while diagnosing; a clean `FWSEC-FRTS EXECUTED`
    without the preceding `exec timeout` ERR is the real pass marker.
-10. **Hardware windows:** VM106 destroy+create first boot often reads
+10. **Hardware windows:** the test VM destroy+create first boot often reads
     BAR0=0xFFFFFFFF (device in reset) — second start works. OVMF boot-menu
-    flake likewise: restart VM106 only. Cloudflare tunnel drops are
+    flake likewise: restart the test VM only. Cloudflare tunnel drops are
     frequent: run captures with `setsid`, retry loops, verify ISO
     (size + CD001 at 32769) before `mv` into the template.
 
@@ -132,7 +132,7 @@ and the new arch answers correctly on HTTP, sequential *and* concurrent.
 - Debugging concurrency before sequential single-endpoint passes.
 - Trusting a debug dump's own values without checking its register
   preservation (two multi-week false leads came from this).
-- Restarting VM100 / cycling the cluster GPU to heal state when the
+- Restarting the production VM / cycling the cluster GPU to heal state when the
   user reserved the GPU — bare-metal resets first (FLR, rescan,
   destroy+create), escalate only with explicit approval.
 

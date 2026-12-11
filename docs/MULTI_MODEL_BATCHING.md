@@ -162,7 +162,7 @@ its 39‑check native test are already in tree.
    chat is in flight on another endpoint (time‑sliced graphs).
 4. Transcription endpoint transcribes a bundled sample wav while a
    text chat streams (time‑sliced), correct language/text sanity.
-5. Every window rolled back clean (VM100 config identical, GPU2 back).
+5. Every window rolled back clean (the production VM config identical, GPU2 back).
 
 ## Risks / unknowns
 

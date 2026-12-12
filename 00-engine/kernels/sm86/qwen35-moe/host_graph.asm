@@ -2517,10 +2517,14 @@ emit_one_layer:
     ARG64_AT 0x08,[r14]
     ARG64_AT 0x10,[r14+8]
     ARG64_AT 0x18,[snorm]
-    ARG32_AT 0x20,[nhead]
-    ARG32_AT 0x28,[nkv]
-    ARG32_AT 0x30,[gqa_shift]
-    ARG32_AT 0x38,[position]
+    ARG64_AT 0x20,[state_va]
+    ARG32_AT 0x28,[nhead]
+    ARG32_AT 0x30,[nkv]
+    mov eax,[nhead]
+    xor edx,edx
+    div dword [nkv]
+    mov [temp],rax
+    ARG32_AT 0x38,[temp]
     cvtsi2ss xmm0,qword [hdim]
     sqrtss xmm0,xmm0
     movss xmm1,[one]

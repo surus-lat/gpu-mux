@@ -745,11 +745,12 @@ KERNEL %1
     PTR R6,1
     PTR R8,2
     PTR R10,3
-    ARG32 R12,4
-    ARG32 R13,5
-    ARG32 R14,6                      ; ratio
-    ARG32 R15,7
+    PTR R24,4                        ; state_va ([+4] = u32 start_pos, runtime)
+    ARG32 R12,5
+    ARG32 R13,6
+    ARG32 R14,7                      ; ratio
     ARG32 R16,8
+    S_LDG_E             R15, R24, 4, CTRL_WR_RD_WAIT(3, 5, 0, 1) ; start_pos
     S_IMAD_R R17,R2,R12,R1,ALU
     S_IMAD_I R17,R17,%2,R0,ALU
     ADDR R4,R4,R17,4
@@ -766,7 +767,7 @@ KERNEL %1
     S_IMAD_I R18,R18,%2,R0,ALU
     ADDR R6,R6,R18,4
     ADDR R8,R8,R18,4
-    S_IADD3_R R15,R15,R2,RZ,ALU
+    S_IADD3_R R15,R15,R2,RZ,CTRL_WAIT(8, 6)
     S_MOV_I R19,0,ALU
     S_MOV_I R20,0xff800000,ALU
     S_MOV_I R21,0,ALU

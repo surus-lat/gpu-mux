@@ -464,3 +464,26 @@ Also landed in b89b684: M1 usable-fb unclamped (fuse 0x6000 correct,
 clamping breaks WprMeta/FWSEC agreement), `cld` guards in
 switch/alloc/upload/stream, 512K loader stack, sequential idle-switch
 in the HTTP handler. the production VM untouched throughout (3 GPUs, reserved).
+
+
+### P3-1 Granite-Docling text decoder slice (verified)
+
+Cold-start second architecture on the same engine binary:
+`tests/convert_granite_docling.py` streams the BF16 safetensors to
+GGUF Q8_0 (1.95 GB), folding Granite multipliers into weights
+(embedding x12, residual x0.22 into o/down, attention scale into q),
+zero-padding WQ per-head to the engine interleaved sqkv layout, and
+writing `granite.*` prefixed metadata + full tokenizer arrays.
+Engine additions: `granite` arch accepted (dense path, IMMA off,
+FP32 KV), QN/KN optional, nonorm QK-rope kernel variant (macro %3,
+schedule preserved), plain `k_attn128` attention branch for
+gate-less models reading start_pos from `[state_va+4]` at runtime,
+ratio (not shift) in arg6, tolerant SPECIAL_ID lookup, and a
+zero-guard on the wts2 header-skip.
+
+Verified on RTX 3090 (test VM): boots, demo turn generates coherent
+English matching the numpy reference first token exactly (262), and
+HTTP slot0/slot1 both serve granite with working context switches.
+Known limits: foreign (Qwen) chat template degrades HTTP answers,
+no vision tower yet (`/v1/docling` is P3-2), eos is the granite id
+so the agent loops past it in TUI mode.

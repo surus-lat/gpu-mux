@@ -2781,7 +2781,6 @@ KERNEL %1
     S_LDG_E             R29, R24, 512, CTRL_WR(1, 1), PRED_P4 ; w_hi
 %endif
 
-%if %3 == 1
     ; ss = x_lo^2 (+ x_hi^2 if P4)
     S_FMUL_R            R30, R26, R26, CTRL_WAIT(1, 4)
     S_FFMA_R            R30, R27, R27, R30, CTRL_ALU(4), PRED_P4
@@ -2806,7 +2805,6 @@ KERNEL %1
     S_FFMA_R            R30, R30, R15, R14, CTRL_ALU(6) ; ss * inv_hdim + eps
     S_MUFU              MUFU_RSQ, R30, R30, CTRL_WR(2, 4)
 
-%endif
     ; Normalize x_lo & x_hi (wait bar 1+2 = mask 6)
 %if %3 == 1
     S_FMUL_R            R26, R26, R30, CTRL_WAIT(6, 1)

@@ -94,9 +94,12 @@ device_init:
     jne .wts2_done
     mov rax,[bm_env_ptr]
     mov rax,[rax+240]
+    test rax,rax
+    jz .wts2_absent
     mov rcx,[data_base]
     sub rcx,[file_base]
     add rax,rcx
+.wts2_absent:
     mov [ctx_wts+8],rax
 .wts2_done:
     mov dword [grid_y],1

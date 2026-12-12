@@ -171,3 +171,34 @@ Techniques that cracked it:
 - A readback that compares destination vs the copy source proves
   the copy, never the layout. Verify against the file's own tensor
   table (`data_start + tensor.offset`), on host, offline.
+
+
+## Granite-Docling decoder slice (P3-1) lessons
+
+- **GGUF arch-prefixed keys**: the engine parser (`parameter_address`)
+  looks up `<general.architecture>.<key>` (e.g. `granite.block_count`).
+  Unprefixed keys silently read as 0 and fail RANGE checks. Mirror the
+  reference GGUF key list exactly when converting a new arch.
+- **sqkv interleaved layout**: the QK-rope kernel reads Q heads from
+  `sqkv` at per-head interleaved offsets `[Q_h | gate_h]`. If the arch
+  has no gate tensor, pad WQ rows per-head with zeros — a single tail
+  pad block scrambles heads >= 1.
+- **Plain-attention kernels must read start_pos from [state_va+4]** like
+  the gated ones. A start_pos VALUE baked into the QMD at graph-build
+  time (position=0) makes decode attend only to token 0 forever.
+  Also check arg semantics per macro: the plain macro expects
+  ratio (nhead/nkv), the gated one expects gqa_shift (log2) — same
+  slot, different meaning.
+- **Kernel macro edits are schedule edits**: removing the RMS reduction
+  block from QK_NORM_ROPE_KV for a nonorm variant corrupted rot1 stores
+  (scoreboard timing). Restore the block and skip only the normalize
+  multiply to keep the proven schedule.
+- **Mid-emit flush dumps are not free**: flush_graph resets `pending`;
+  dumps that flush during graph BUILD corrupt the baked pool. Gate
+  dumps to prefill batch>=16. And never insert prints between a
+  `cmp` and its conditional jump — emit routines clobber flags (once
+  cost us a whole layer loop via a duplicated `inc` that exited early).
+- **Verify with a numpy reference, but de-interleave first**: the
+  reference initially disagreed with correct engine output because it
+  consumed the padded WQ tensor naively. Layer-0 exactness (embed,
+  sx_norm, layer out vs dumps) is a fast sanity gate before full runs.

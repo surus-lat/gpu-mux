@@ -204,9 +204,9 @@ Techniques that cracked it:
   sx_norm, layer out vs dumps) is a fast sanity gate before full runs.
 
 - **Gate/fused-tensor discriminator trap**: qwen35 attention layers have
-  NO separate  (gate is fused inside 
-  rows), so  is true for qwen attention too. Gating the
+  NO separate `attn_gate.weight` (gate is fused inside `attn_q.weight`
+  rows), so `[layer+Z]==0` is true for qwen attention too. Gating the
   plain-attention branch on Z!=0 silently hijacked qwen decode to the
   plain kernel (prefill unaffected: different kernel path). Discriminate
-  on the ARCH flag (), never on optional-tensor presence,
+  on the ARCH flag (`is_granite`), never on optional-tensor presence,
   unless you verified the tensor is present in every other arch.

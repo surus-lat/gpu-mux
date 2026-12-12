@@ -26,6 +26,15 @@ data_base: resq 1
 data_bytes: resq 1
 is_qwen4: resb 1
 is_granite: resb 1
+prim_file_base: resq 1
+prim_file_end: resq 1
+arch2_present: resb 1
+arch2_same: resb 1
+ctx_arch: resb 1
+prim_is_granite: resb 1
+prim_is_qwen4: resb 1
+imma_buf: resq 1
+imma_buf_sz: resq 1
 alignb 8
 ple_file_base: resq 1
 ple_file_end: resq 1
@@ -87,6 +96,7 @@ gg_open:
     mov [file_end],r13
     mov rdi,r12
     call sys_close
+gg_parse_at:
     mov rsi,[file_base]
     lodsd
     cmp eax,0x46554747

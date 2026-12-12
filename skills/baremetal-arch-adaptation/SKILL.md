@@ -210,3 +210,35 @@ Techniques that cracked it:
   plain kernel (prefill unaffected: different kernel path). Discriminate
   on the ARCH flag (`is_granite`), never on optional-tensor presence,
   unless you verified the tensor is present in every other arch.
+
+- **Subroutine fallthrough trap (P2b)**: code shared between the entry
+  path and a runtime call site must END IN `ret`. `tok_tr_refresh` was
+  written as entry fallthrough into `device_init`; calling it from the
+  ctx-switch/probe re-ran upload+alloc in an endless loop (VRAM leak,
+  mystery "allocation failed" on re-entry). Fix shape: entry does
+  `call <sub>` + `jmp <cont>` over the body; body ends in `ret`.
+  Any label reused as a subroutine gets audited for a `ret` first.
+- **Cached llm_info snapshot goes stale on arch switch (P2b)**: the OS
+  layer caches tok_start/tok_end/think ids in `llm_info_cur` at boot.
+  A cross-arch engine reparse updates the engine globals but NOT the
+  snapshot: the other arch then gets the primary's template ids
+  (qwen prompt starting with granite's im_start 100258 instead of
+  248813 -> degenerate loop). `llm_hal_ctx_switch` must call
+  `llm_hal_refresh_info` after the engine switch.
+- **Per-file header offsets are not transferable (P2b)**: deriving the
+  secondary slot's tensor-data source as `env240 + (primary data_base -
+  primary file_base)` (P2a trick) silently breaks cross-arch: header
+  sizes differ per file. Always parse the secondary file itself and
+  take ITS `data_base`. Same-arch hides this (identical headers).
+- **Init-time packed views are per-arch state (P2b)**: IMMA Q8 views
+  (`prepare_imma_weights`) and scratch buffers (`imma_q/imma_sc`) are
+  built at init for the PRIMARY arch only (and skipped entirely when
+  the primary has `use_imma=0`). Cross-arch switch must re-upload,
+  lazily alloc scratch, and repack after upload. Cache the packed
+  buffer (reuse if big enough) so repeated switches don't leak VRAM.
+  Same-arch wts2 with identical linears hides a missing repack.
+- **Reparse-on-switch beats snapshots**: when both blobs stay resident
+  in RAM, `gg_parse_at` + `graph_init` + `tokenizer_init` on the target
+  file at switch time is cheap and exact — no metadata snapshots to
+  drift. `tokenizer_init` must memset the vtable first (stale slots
+  from the other arch's vocab would otherwise survive).

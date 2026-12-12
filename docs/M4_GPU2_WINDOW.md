@@ -487,3 +487,32 @@ HTTP slot0/slot1 both serve granite with working context switches.
 Known limits: foreign (Qwen) chat template degrades HTTP answers,
 no vision tower yet (`/v1/docling` is P3-2), eos is the granite id
 so the agent loops past it in TUI mode.
+
+## P2b window — dual-arch simultaneous (granite primary + qwen secondary)
+
+Extended the two-weights design to two ARCHITECTURES resident at once:
+primary GGUF in slot0, a different-arch GGUF in the wts2 superblock
+slot. At switch time the engine re-parses the target file
+(`gg_parse_at` + `graph_init` + `tokenizer_init` + template refresh),
+force-reloads its weights into the single VRAM region, repacks IMMA
+views if the target uses them, and swaps the per-context state/pool
+sets (latently built pools are per-arch now).
+
+Three bugs found by hardware bisect, all invisible same-arch:
+1. `tok_tr_refresh` was entry fallthrough (no `ret`) — calling it from
+   switch/probe re-ran device_init in a loop and leaked VRAM.
+2. The OS `llm_info_cur` snapshot kept the primary arch's special
+   token ids (qwen prompts tokenized with granite im_start) —
+   degenerate repeated-token output until `llm_hal_ctx_switch`
+   refreshed the snapshot after the engine switch.
+3. Slot-1 weights source derived from the PRIMARY file's header
+   offset — wrong for a different-arch secondary; the init probe now
+   parses the secondary and stores its own `data_base`.
+
+Verified on RTX 3090 (test VM): granite boots and demos; HTTP ep-b
+(qwen, cross-arch switch) answers correctly ('42' for 17+25, twice,
+alternating); switch-back to granite generates coherent granite
+tokens. Known limit carried over from P3-1: granite HTTP chat does
+not stop on the agent's im_end alias (granite eos differs), so
+granite answers stream until the token cap instead of ending cleanly.
+Template ISO: dual-arch (granite + qwen), ~2.7 GB.

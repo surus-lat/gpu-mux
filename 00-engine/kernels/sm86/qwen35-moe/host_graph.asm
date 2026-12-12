@@ -919,6 +919,40 @@ bm_ctx_switch:
     ja .ctxsw_done
     cmp [ctx_active],r8
     je .ctxsw_done
+    ; P2b: cross-arch switch -> reparse target arch metadata + tokenizer
+    cmp byte [arch2_present],0
+    je .ctxsw_arch_done
+    cmp byte [arch2_same],0
+    jne .ctxsw_arch_done
+    cmp byte [ctx_arch],r8b
+    je .ctxsw_arch_done
+    push r8
+    cmp r8d,1
+    jne .ctxsw_use_prim
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+240]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+248]
+    mov rcx,[file_base]
+    add rax,rcx
+    mov [file_end],rax
+    jmp .ctxsw_parsed_src
+.ctxsw_use_prim:
+    mov rax,[prim_file_base]
+    mov [file_base],rax
+    mov rax,[prim_file_end]
+    mov [file_end],rax
+.ctxsw_parsed_src:
+    call gg_parse_at
+    call graph_init
+    call tokenizer_init
+    call tok_tr_refresh
+    call bm_extract_gguf_meta
+    pop r8
+    mov [ctx_arch],r8b
+    mov qword [ctx_wts_loaded],2
+.ctxsw_arch_done:
     cmp r8d,1
     jne .ctxsw_noalloc
     cmp qword [ctx_ptrs2],0
@@ -931,6 +965,23 @@ bm_ctx_switch:
     push r8
     call bm_ctx_upload_wts2
     pop r8
+    ; P2b: repack IMMA views for the just-uploaded arch weights (init only
+    ; packed the primary arch; scratch buffers may not exist yet either).
+    cmp byte [use_imma],0
+    je .ctxsw_noimm
+    push r8
+    cmp qword [imma_q],0
+    jne .ctxsw_imm_prep
+    mov rdi,MAX_WIDTH*CHUNK*9/8
+    xor esi,esi
+    call alloc_checked
+    mov [imma_q],rax
+    add rax,MAX_WIDTH*CHUNK
+    mov [imma_sc],rax
+.ctxsw_imm_prep:
+    call prepare_imma_weights
+    pop r8
+.ctxsw_noimm:
 .wts_keep:
     ; Save current pool triple into the outgoing slot
     mov rax,[ctx_active]
@@ -3729,10 +3780,18 @@ prepare_imma_weights:
     jb .size
     test r15,r15
     jz .done
+    cmp [imma_buf_sz],r15
+    jb .imma_alloc
+    mov r14,[imma_buf]
+    jmp .imma_havebuf
+.imma_alloc:
+    mov [imma_buf_sz],r15
     mov rdi,r15
     xor esi,esi
     call alloc_checked
+    mov [imma_buf],rax
     mov r14,rax
+.imma_havebuf:
     mov rax,[qmd_pool]
     mov [target_pool],rax
     xor r12d,r12d

@@ -131,7 +131,10 @@ llm_hal_ctx_switch:
     mov rax,[llm_ops_table+LLM_OPS_CTX_SWITCH]
     test rax,rax
     jz .ret
-    jmp rax
+    call rax
+    ; P2b: engine may have reparsed a different arch (tokenizer/special
+    ; ids changed) -> refresh the cached llm_info_cur snapshot.
+    jmp llm_hal_refresh_info
 .ret:
     ret
 

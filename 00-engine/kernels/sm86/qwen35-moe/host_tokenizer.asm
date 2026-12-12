@@ -77,6 +77,11 @@ vid:
     lea eax,[rdx-1]
     ret
 tokenizer_init:
+    cld
+    lea rdi,[vtable]
+    xor eax,eax
+    mov ecx,524288
+    rep stosd
     lea rdi,[tokens_key]
     call gg_meta
     call string_array

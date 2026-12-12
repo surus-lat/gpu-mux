@@ -169,6 +169,10 @@ bm_qwen35_entry:
     call sys_write_str
     lea rdi,[k_dummy_path]
     call gg_open
+    mov rax,[file_base]
+    mov [prim_file_base],rax
+    mov rax,[file_end]
+    mov [prim_file_end],rax
     mov rax,[bm_env_ptr]
     mov rdi,[rax+ENV_PLE_BASE]
     mov rsi,[rax+ENV_PLE_SIZE]
@@ -235,6 +239,9 @@ bm_qwen35_entry:
 
     call tokenizer_init
     ; Optional non-fatal lookup of native <tool_response> / </tool_response> special IDs
+    call tok_tr_refresh
+    jmp bm_tr_cont
+tok_tr_refresh:
     mov dword [bm_tok_tr_open],0
     mov dword [bm_tok_tr_close],0
     lea rsi,[k_tok_tr_open]
@@ -253,7 +260,8 @@ bm_qwen35_entry:
     dec edx
     mov [bm_tok_tr_close],edx
 .no_trc:
-
+    ret
+bm_tr_cont:
     lea rdi,[k_bm_upload]
     call sys_write_str
     xor edi,edi
@@ -266,6 +274,48 @@ bm_qwen35_entry:
     lea rdi,[k_bm_ready]
     call sys_write_str
 
+    ; P2b: probe secondary-arch blob (env+240) once at init. Parse it to
+    ; learn its arch flags + data_base, then restore primary metadata.
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+240],0
+    je .no_arch2
+    mov byte [arch2_present],1
+    mov al,[is_granite]
+    mov [prim_is_granite],al
+    mov al,[is_qwen4]
+    mov [prim_is_qwen4],al
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+240]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+248]
+    mov rcx,[file_base]
+    add rax,rcx
+    mov [file_end],rax
+    call gg_parse_at
+    call graph_init
+    mov rax,[data_base]
+    mov [ctx_wts+8],rax
+    mov al,[is_granite]
+    cmp al,[prim_is_granite]
+    jne .arch2_diff
+    mov al,[is_qwen4]
+    cmp al,[prim_is_qwen4]
+    jne .arch2_diff
+    mov byte [arch2_same],1
+    jmp .arch2_restore
+.arch2_diff:
+    mov byte [arch2_same],0
+.arch2_restore:
+    mov rax,[prim_file_base]
+    mov [file_base],rax
+    mov rax,[prim_file_end]
+    mov [file_end],rax
+    call gg_parse_at
+    call graph_init
+    call tokenizer_init
+    call tok_tr_refresh
+.no_arch2:
     ; Populate shared HUD metrics struct (exact geometry + VRAM breakdown + 64K ctx)
     mov rbx,[bm_env_ptr]
     mov rbx,[rbx+ENV_HUD_METRICS]

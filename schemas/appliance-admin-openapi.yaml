@@ -257,3 +257,425 @@ paths:
           description: No READY slot matches X-Endpoint-Id or model
         "503":
           description: Target slot is currently in LOADING state
+
+  # ==========================================================================
+  # Embedded Agent OS Endpoints (M5-M8)
+  # ==========================================================================
+
+  /admin/slots/{slot_id}/agents:
+    post:
+      summary: Create a new agent in a slot with initial workspace and budgets
+      description: |
+        Creates an autonomous agent that can run multi-turn conversations with
+        tool execution. The agent gets its own VRAM filesystem and capability
+        policy. This is an optional extension (M5-M8) - slots without agents
+        continue working as pure inference endpoints.
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentRequest"
+      responses:
+        "201":
+          description: Agent created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+        "409":
+          description: Slot already has max agents or insufficient VRAM
+        "422":
+          description: Invalid policy or workspace format
+
+    get:
+      summary: List all agents in a slot
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 7
+      responses:
+        "200":
+          description: List of agents in slot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentStatus"
+
+  /admin/slots/{slot_id}/agents/{agent_id}:
+    get:
+      summary: Get agent status
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+        "404":
+          description: Agent not found
+
+    delete:
+      summary: Terminate and clean up an agent
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: force
+          schema:
+            type: boolean
+            default: false
+          description: Force terminate even if agent is running
+      responses:
+        "200":
+          description: Agent terminated, resources freed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workspace_diff:
+                    type: object
+                    description: Final workspace changes
+        "409":
+          description: Agent is running and force=false
+
+  /admin/slots/{slot_id}/agents/{agent_id}/fork:
+    post:
+      summary: Fork an agent (COW copy of workspace and KV cache)
+      description: |
+        Creates a copy-on-write fork of the agent. The forked agent shares
+        read-only access to the parent's VFS blocks and KV cache prefix until
+        either writes. Fork takes ~100µs. Useful for parallel search/rollback.
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                new_slot_id:
+                  type: integer
+                  description: Slot for child (default same as parent)
+                copy_history:
+                  type: boolean
+                  default: false
+                  description: Deep copy history instead of sharing
+      responses:
+        "201":
+          description: Fork created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+        "409":
+          description: Fork depth exceeded or insufficient VRAM
+
+  /admin/slots/{slot_id}/agents/{agent_id}/park:
+    post:
+      summary: Park agent (keep KV cache warm, await next turn)
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent parked
+        "409":
+          description: Agent not in RUNNING state
+
+  /admin/slots/{slot_id}/agents/{agent_id}/resume:
+    post:
+      summary: Resume a parked agent with tool result
+      parameters:
+        - in: path
+          name: slot_id
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tool_result:
+                  type: string
+                  description: Text result to append (tokenized without special tokens)
+      responses:
+        "200":
+          description: Agent resumed
+        "409":
+          description: Agent not in PARKED state
+
+  /v1/agents/{agent_id}/turns:
+    post:
+      security: []
+      summary: Run an agent turn (inference + tool execution loop)
+      description: |
+        Runs the agent's turn loop: generate tokens until stop or tool call,
+        execute tools according to capability policy, tokenize results, and
+        continue until max_turns or completion. Returns the final message and
+        workspace diff.
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentTurnRequest"
+      responses:
+        "200":
+          description: Turn completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTurnResponse"
+        "404":
+          description: Agent not found
+        "409":
+          description: Agent not ready (terminated or error state)
+
+# ==========================================================================
+# Agent Schemas (M5-M8)
+# ==========================================================================
+
+components:
+  schemas:
+    # ... existing schemas ...
+
+    AgentState:
+      type: string
+      enum: [CREATING, RUNNING, PARKED, FORKED, TERMINATED, ERROR]
+
+    PolicyProfile:
+      type: string
+      enum: [default, offline, gpu-only, attended]
+      description: |
+        - default: GPU tools + jail + limited network
+        - offline: GPU tools + jail, no network
+        - gpu-only: GPU tools only, no jail or network
+        - attended: Like default, but escalations become ASK
+
+    CreateAgentRequest:
+      type: object
+      required: [system_prompt]
+      properties:
+        system_prompt:
+          type: string
+          description: System prompt for the agent
+        workspace:
+          type: object
+          additionalProperties:
+            type: string
+          description: "Initial files as {path: content}"
+        policy:
+          $ref: "#/components/schemas/PolicyProfile"
+        budgets:
+          type: object
+          properties:
+            tool_calls:
+              type: integer
+              default: 1000
+            jail_calls:
+              type: integer
+              default: 100
+            net_calls:
+              type: integer
+              default: 50
+            cpu_seconds:
+              type: integer
+              default: 300
+        kv_pages_reserve:
+          type: integer
+          default: 128
+          description: KV cache pages to reserve (16 tokens/page)
+
+    AgentStatus:
+      type: object
+      required: [agent_id, slot_id, state]
+      properties:
+        agent_id:
+          type: string
+        slot_id:
+          type: integer
+        state:
+          $ref: "#/components/schemas/AgentState"
+        policy:
+          $ref: "#/components/schemas/PolicyProfile"
+        budgets_remaining:
+          type: object
+          properties:
+            tool_calls:
+              type: integer
+            jail_calls:
+              type: integer
+            net_calls:
+              type: integer
+            cpu_seconds:
+              type: integer
+        kv_valid_tokens:
+          type: integer
+        history_tokens:
+          type: integer
+        total_turns:
+          type: integer
+        fork_generation:
+          type: integer
+        fork_children:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        last_turn_at:
+          type: string
+          format: date-time
+
+    AgentTurnRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+                enum: [user, assistant, system]
+              content:
+                type: string
+        max_new:
+          type: integer
+          default: 4096
+          description: Max new tokens per generation step
+        max_turns:
+          type: integer
+          default: 10
+          description: Max tool turns before returning
+        stream:
+          type: boolean
+          default: false
+          description: Stream tokens as generated
+
+    AgentTurnResponse:
+      type: object
+      required: [state, messages]
+      properties:
+        state:
+          $ref: "#/components/schemas/AgentState"
+        end_reason:
+          type: string
+          enum: [stop, tool_limit, max_tokens, cancelled, error, timeout]
+        messages:
+          type: array
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+              content:
+                type: string
+              tool_calls:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    arguments:
+                      type: object
+                    result:
+                      type: string
+        workspace_diff:
+          type: object
+          description: Changed files since turn start
+          properties:
+            created:
+              type: object
+              additionalProperties:
+                type: string
+            modified:
+              type: object
+              additionalProperties:
+                type: string
+            deleted:
+              type: array
+              items:
+                type: string
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+            completion_tokens:
+              type: integer
+            tool_calls:
+              type: integer
+            jail_calls:
+              type: integer
+            net_calls:
+              type: integer

@@ -173,3 +173,39 @@ its 39‑check native test are already in tree.
 - DeltaNet per‑seq state is the P1 long pole (recurrent, not KV).
 - Sandbox disk (6.3 GB free): model downloads must stream through
   conversion; Q8 GGUF outputs (~3 GB each) need housekeeping.
+
+## P3-2a — Granite-Docling vision tower: conversion + reference (host-side)
+
+Vision tower semantics (from transformers `modeling_granite_docling`):
+patch embed conv16 stride16 (512x512 -> 1024 patches x768) + learned
+position embedding `[1024,1152]`; 27 pre-norm encoder layers (LN eps
+1e-6 with bias, biased MHSA 16 heads x72 scale 1/sqrt(72) non-causal,
+GELU-tanh MLP 1152->4304->1152); post-LN. Coarse connector: ln_in ->
+pixel_shuffle(2) (exact permute replication matters) -> projection
+4608->2048 (no bias) -> + computed 2D sinusoidal position embedding
+(buffer, NOT in safetensors — baked into the GGUF as `conn.pos2d`) ->
+gelu(ln_mid) -> fc2 -> ln_out, yielding 256 image tokens of dim 2048.
+DeepStack mergers (taps at vision layers 8/16/24, NOT ln_in'd):
+pixel_shuffle -> LN -> linear1 -> GELU-erf -> linear2. In the text
+decoder the three DeepStack features are ADDED to hidden states at
+visual positions after text layers 0, 1 and 2 respectively.
+
+Conversion: `tests/convert_granite_vision.py` (streaming mmap,
+Q8_0; fc2 k=4304 zero-padded to 4352 for Q8_0 blocks — true widths
+in metadata; F32 norms/biases/pos) -> 464 tensors, ~482 MB.
+Reference: `tests/ref_granite_vision.py` runs the identical numpy
+forward from BF16 safetensors and from the converted GGUF on a
+synthetic 512x512 tile: patch-embed rel err 1.6e-4, image features
+rel err 1.8% (max), DeepStack rel err 0.4-3.1% — expected Q8_0 noise
+over 27 layers. The decoder-profile Validator does not apply to the
+vision arch (expects tokenizer/decoder tensors); reference
+equivalence is the gate here.
+
+Pending for P3-2b (engine): ViT kernels over 1024 patch tokens
+(batch GEMM/LN/MHSA/GELU-tanh reusing prefill-style kernels at
+hidden 1152), connector + DeepStack injection into the granite text
+decoder prefill (visual-position embeds after layers 0/1/2), image
+input plumbing (`POST /v1/docling`, base64/PNG decode in Ring-0 is
+its own sub-project; processor normalization to confirm:
+rescale 1/255 + mean/std), and multi-tile handling beyond one
+512 tile.

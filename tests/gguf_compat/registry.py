@@ -124,10 +124,38 @@ COHERE_ASR_V2 = ArchDescriptor(
     hf_to_engine_map={},
 )
 
+def _granite_vision_map(layer_idx: int, hf_base: str):
+    """Granite-Docling vision encoder HF->engine name mapping (P3-2a).
+
+    Engine names per layer: blk.<i>.ln1_w/ln1_b, blk.<i>.q/k/v/out
+    (.weight/.bias), blk.<i>.ln2_w/ln2_b, blk.<i>.fc1/fc2 (.weight/.bias).
+    Non-layer tensors (patch_emb, pos_emb, post_ln, conn.*, ds.*) are
+    mapped explicitly by tests/convert_granite_vision.py.
+    """
+    return {
+        "ln1_w": f"{hf_base}.layer_norm1.weight",
+        "ln1_b": f"{hf_base}.layer_norm1.bias",
+        "q.weight": f"{hf_base}.self_attn.q_proj.weight",
+        "q.bias": f"{hf_base}.self_attn.q_proj.bias",
+        "k.weight": f"{hf_base}.self_attn.k_proj.weight",
+        "k.bias": f"{hf_base}.self_attn.k_proj.bias",
+        "v.weight": f"{hf_base}.self_attn.v_proj.weight",
+        "v.bias": f"{hf_base}.self_attn.v_proj.bias",
+        "out.weight": f"{hf_base}.self_attn.out_proj.weight",
+        "out.bias": f"{hf_base}.self_attn.out_proj.bias",
+        "ln2_w": f"{hf_base}.layer_norm2.weight",
+        "ln2_b": f"{hf_base}.layer_norm2.bias",
+        "fc1.weight": f"{hf_base}.mlp.fc1.weight",
+        "fc1.bias": f"{hf_base}.mlp.fc1.bias",
+        "fc2.weight": f"{hf_base}.mlp.fc2.weight",
+        "fc2.bias": f"{hf_base}.mlp.fc2.bias",
+    }
+
+
 GRANITE_VISION = ArchDescriptor(
     arch_id="granite_vision",
     version="1.0",
-    loadable=False,  # descriptor stub only
+    loadable=False,  # converter+reference ready (P3-2a); engine kernels pending (P3-2b)
     hidden_size=1152,
     intermediate_size=4304,
     num_hidden_layers=27,
@@ -142,7 +170,7 @@ GRANITE_VISION = ArchDescriptor(
     has_qk_norm=False,
     tokenizer_model="none",
     tie_word_embeddings=False,
-    hf_to_engine_map={},
+    hf_to_engine_map={"layer": _granite_vision_map},
 )
 
 REGISTRY = {

@@ -242,3 +242,23 @@ Techniques that cracked it:
   file at switch time is cheap and exact — no metadata snapshots to
   drift. `tokenizer_init` must memset the vtable first (stale slots
   from the other arch's vocab would otherwise survive).
+
+- **Computed buffers are not in the checkpoint (P3-2a)**: some archs
+  carry position embeddings as computed buffers (`persistent=False`),
+  absent from safetensors (Granite connector 2D sinusoidal pos).
+  A converter that only maps checkpoint tensors silently drops them.
+  Recompute from the modeling code and bake as a tensor; verify
+  against `_init_weights` source, not the state dict.
+- **Q8_0 width padding (P3-2a)**: intermediate widths need not be
+  multiples of 32 (granite vision fc2 k=4304). Zero-pad rows to the
+  block multiple, keep TRUE widths in metadata, and slice on
+  dequantize. Never round the architecture to fit the quantizer.
+- **Pixel-shuffle is an index permutation, not a reshape**: replicate
+  the exact view/permute/reshape sequence from modeling code in the
+  reference (and later in kernels); a "natural" 2x2 merge ordering
+  scrambles spatial layout silently while shapes still match.
+  Equivalence vs the direct forward catches it; shape checks do not.
+- **Validator scope**: the gguf_compat Validator encodes the TEXT
+  decoder profile (tokenizer, attn_norm naming). Encoder-only archs
+  fail it legitimately — gate them with reference-forward equivalence
+  instead of contorting the file format to pass a decoder check.

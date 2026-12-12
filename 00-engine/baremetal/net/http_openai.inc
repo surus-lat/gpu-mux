@@ -1229,7 +1229,8 @@ http_handle_chat:
     push r15
     mov rbx,rdi                         ; tcb
 
-    ; gpu-mux M1 slot routing: X-Endpoint-Id first, then JSON model.
+    ; gpu-mux slot routing (OpenAI-compatible): JSON "model" field is
+    ; the primary selector; X-Endpoint-Id header is fallback only.
     ; Unconstrained (0) keeps legacy single-engine behaviour.
     mov r14,rsi
     mov r15d,edx

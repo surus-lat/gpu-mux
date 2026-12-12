@@ -209,3 +209,28 @@ input plumbing (`POST /v1/docling`, base64/PNG decode in Ring-0 is
 its own sub-project; processor normalization to confirm:
 rescale 1/255 + mean/std), and multi-tile handling beyond one
 512 tile.
+
+### Endpoint selection (OpenAI-compatible)
+
+`POST /v1/chat/completions` selects the inference endpoint with the
+standard JSON `model` field — no gpu-mux-specific header required.
+Resolution priority in `http_resolve_slot`:
+1. JSON `model` matched against slot `model`, then against
+   `endpoint_id` as an alias. An explicit unknown model is a fast
+   404 (never a silent fallthrough to another slot).
+2. `X-Endpoint-Id` header (legacy fallback, only when `model` is
+   absent/empty).
+3. Published route, then lowest READY slot.
+
+`GET /v1/models` publishes each READY slot's registered `model`
+name as its `id`, so stock OpenAI clients work by listing models
+and sending the chosen id back as `model`. Verified on RTX 3090:
+chat with only `model=ep-b-alias` answered correctly, the
+`endpoint_id` alias resolved too, granite answered via its engine
+model name, and an unknown model returned 404.
+
+Consequence for P3-2b/P4: modality endpoints stay OpenAI-shaped —
+Docling documents are requested by sending
+`model=<granite-docling endpoint>` on `/v1/chat/completions` with
+`image_url` content parts, and transcription by sending
+`model=<cohere endpoint>` on `/v1/audio/transcriptions`.

@@ -314,8 +314,11 @@ http_json_scan:
 ; http_resolve_slot(rsi=body, edx=len) -> eax:
 ;   1 = READY slot (http_active_slot set), 0 = unconstrained (legacy),
 ;  -1 = no matching slot, -2 = matching slot still LOADING.
-; Priority: X-Endpoint-Id header, then JSON model, then published route,
-; then lowest READY slot. Legacy 0 only when nothing is provisioned.
+; Priority (OpenAI-compatible): JSON "model" field first (matched
+; against slot model, then endpoint_id as alias), then X-Endpoint-Id
+; header, then published route, then lowest READY slot. Legacy 0 only
+; when nothing is provisioned. An explicit model that matches nothing
+; is a 404 (-1), never a silent fallthrough.
 ; ----------------------------------------------------------------------------
 http_resolve_slot:
     push rbx
@@ -326,8 +329,38 @@ http_resolve_slot:
     mov r12,rsi
     mov r13d,edx
     mov dword [http_active_slot],-1
-    cmp qword [http_x_endpoint_ptr],0
+    ; OpenAI-standard selection: JSON "model" is the primary selector.
+    mov rdi,r12
+    mov rsi,r13
+    call http_json_scan
+    cmp byte [http_req_model],0
     je .no_xep
+    lea rdi,[http_req_model]
+    call mux_zlen
+    lea rdi,[http_req_model]
+    mov esi,eax
+    call slot_find_by_model_slice
+    cmp rax,0
+    jge .model_found
+    lea rdi,[http_req_model]
+    call mux_zlen
+    lea rdi,[http_req_model]
+    mov esi,eax
+    call slot_find_by_endpoint_slice
+    cmp rax,0
+    jl .notfound
+.model_found:
+    mov ebx,eax
+    mov edi,eax
+    call slot_ctx_ptr
+    cmp dword [rax+SLOT_STATE],SLOT_ST_READY
+    je .ready
+    cmp dword [rax+SLOT_STATE],SLOT_ST_LOADING
+    je .loading
+    jmp .notfound
+.no_xep:
+    cmp qword [http_x_endpoint_ptr],0
+    je .no_xep2
     mov rdi,[http_x_endpoint_ptr]
     mov esi,[http_x_endpoint_len]
     call slot_find_by_endpoint_slice
@@ -341,7 +374,7 @@ http_resolve_slot:
     cmp dword [rax+SLOT_STATE],SLOT_ST_LOADING
     je .loading
     jmp .notfound
-.no_xep:
+.no_xep2:
     mov rdi,r12
     mov rsi,r13
     call http_json_scan

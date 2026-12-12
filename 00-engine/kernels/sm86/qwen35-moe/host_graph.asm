@@ -2510,8 +2510,8 @@ emit_one_layer:
     OP_EX k_attn_merge_stripes,[nhead],256,40,1024
     jmp .fa_wo
 .fa_vector:
-    cmp qword [r13+Z],0
-    jne .fa_vector_gated
+    cmp byte [is_granite],0
+    je .fa_vector_gated
     ; Plain attention (no gate tensor): k_attn128/256 args = q,k,v,y,Hq,Hkv,shift,start_pos,scale
     ARG64_AT 0x00,[sq]
     ARG64_AT 0x08,[r14]

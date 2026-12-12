@@ -202,3 +202,11 @@ Techniques that cracked it:
   reference initially disagreed with correct engine output because it
   consumed the padded WQ tensor naively. Layer-0 exactness (embed,
   sx_norm, layer out vs dumps) is a fast sanity gate before full runs.
+
+- **Gate/fused-tensor discriminator trap**: qwen35 attention layers have
+  NO separate  (gate is fused inside 
+  rows), so  is true for qwen attention too. Gating the
+  plain-attention branch on Z!=0 silently hijacked qwen decode to the
+  plain kernel (prefill unaffected: different kernel path). Discriminate
+  on the ARCH flag (), never on optional-tensor presence,
+  unless you verified the tensor is present in every other arch.

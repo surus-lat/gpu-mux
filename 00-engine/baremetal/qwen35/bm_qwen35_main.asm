@@ -84,6 +84,8 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define ENV_OS_RUN          216
 %define ENV_PLE_BASE        224
 %define ENV_PLE_SIZE        232
+%define ENV_VIS_BASE        256
+%define ENV_VIS_SIZE        264
 
 ; Shared HUD metrics struct offsets (matches ui/tui_hud.inc)
 %define HM_CTX_POS          0
@@ -316,6 +318,164 @@ bm_tr_cont:
     call tokenizer_init
     call tok_tr_refresh
 .no_arch2:
+    ; P3-2b slice: vision patch-embed GEMM smoke test (env+256 gated).
+    ; Parses the vision GGUF from the 4th superblock slot, uploads
+    ; patch_emb.weight to VRAM, fills a deterministic LCG patch matrix
+    ; in coherent sysmem, runs k_gemv_q8_1w (batch=1024, M=1152,
+    ; K=768), dumps output row0 first 8 floats (hex bits) after a 'VP'
+    ; marker, then restores the primary-arch parse. Diagnostic for
+    ; P3-2b bring-up; replaced by the real docling path later.
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_VIS_BASE],0
+    je .no_vis
+    cld
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_VIS_BASE]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_VIS_SIZE]
+    mov rcx,[file_base]
+    add rax,rcx
+    mov [file_end],rax
+    call gg_parse_at
+    xor r12d,r12d
+    lea r13,[tensor_index]
+.vis_find:
+    cmp r12,[tensor_count]
+    jae .vis_notfound
+    mov rax,[r13+tensor.name]
+    cmp qword [rax],16
+    jne .vis_next
+    lea rsi,[rax+8]
+    lea rdi,[k_vis_patch_name]
+    mov ecx,16
+    repe cmpsb
+    je .vis_found
+.vis_next:
+    add r13,tensor_size
+    inc r12
+    jmp .vis_find
+.vis_found:
+    mov r14,[r13+tensor.offset]
+    add r14,[data_base]
+    mov r15,[r13+tensor.bytes]
+    mov rdi,r15
+    xor esi,esi
+    call alloc_checked
+    mov [vis_w_va],rax
+    mov r12,rax
+    mov r13,r14
+    mov r14,r15
+.vis_uplp:
+    mov r15d,16<<20
+    cmp r14,r15
+    cmovb r15,r14
+    mov rdi,[stage]
+    mov rsi,r13
+    mov rdx,r15
+    call stream_to_gpu
+    mov rdi,r12
+    mov rsi,[stage]
+    mov rdx,r15
+    call gpu_dma_copy
+    add r12,r15
+    add r13,r15
+    sub r14,r15
+    jnz .vis_uplp
+    mov rdi,1024*768*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [vis_x_va],rax
+    mov rdi,1024*1152*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [vis_y_va],rax
+    mov rbx,[vis_x_va]
+    mov ecx,1024*768
+    mov eax,12345
+.vis_lcg:
+    imul eax,eax,1103515245
+    add eax,12345
+    mov edx,eax
+    shr edx,16
+    and edx,32767
+    cvtsi2ss xmm0,edx
+    mulss xmm0,[k_vis_lcg_scale]
+    subss xmm0,[k_vis_half]
+    movss [rbx],xmm0
+    add rbx,4
+    dec ecx
+    jnz .vis_lcg
+    sfence
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,6
+    rep stosq
+    mov rax,[vis_w_va]
+    mov [args+0x00],rax
+    mov rax,[vis_x_va]
+    mov [args+0x08],rax
+    mov rax,[vis_y_va]
+    mov [args+0x10],rax
+    mov dword [args+0x18],1152
+    mov dword [args+0x1c],768
+    mov dword [args+0x20],816
+    mov dword [args+0x24],0
+    mov dword [grid_y],1024
+    mov dword [grid_z],1
+    mov dword [k_block_x],128
+    mov dword [k_regs],64
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_gemv_q8_1w
+    mov esi,288
+    call launch_ex
+    call flush_graph
+    mov al,'V'
+    call bm_emit_ser
+    mov al,'P'
+    call bm_emit_ser
+    mov rbx,[vis_y_va]
+    xor ecx,ecx
+.vis_dlp:
+    cmp ecx,8
+    jae .vis_ddone
+    mov eax,[rbx+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .vis_dlp
+.vis_ddone:
+    mov al,10
+    call bm_emit_ser
+    jmp .vis_restore
+.vis_notfound:
+    mov al,'!'
+    call bm_emit_ser
+    mov al,10
+    call bm_emit_ser
+.vis_restore:
+    mov rax,[prim_file_base]
+    mov [file_base],rax
+    mov rax,[prim_file_end]
+    mov [file_end],rax
+    call gg_parse_at
+    call graph_init
+    call tokenizer_init
+    call tok_tr_refresh
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+.no_vis:
     ; Populate shared HUD metrics struct (exact geometry + VRAM breakdown + 64K ctx)
     mov rbx,[bm_env_ptr]
     mov rbx,[rbx+ENV_HUD_METRICS]
@@ -944,6 +1104,9 @@ k_bm_init:      db 'M3-Engine: Building graph geometry & BPE tokenizer...',10,0
 k_bm_upload:    db 'M3-Engine: Uploading weights -> RTX 3090 GDDR6X via 0xC7B5 DMA...',10,0
 k_bm_alloc:     db 'M3-Engine: Packing IMMA Q8 views, DeltaNet/KV states & decode graph...',10,0
 k_bm_ready:     db '*** BARE-METAL LLM ENGINE READY ON REAL RTX 3090 (ZERO LINUX!) ***',10,0
+k_vis_patch_name: db 'patch_emb.weight'
+k_vis_lcg_scale: dd 0x38000000
+k_vis_half:      dd 0x3f000000
 
 section .bss
 bm_env_ptr:     resq 1

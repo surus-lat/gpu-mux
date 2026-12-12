@@ -35,6 +35,10 @@ prim_is_granite: resb 1
 prim_is_qwen4: resb 1
 imma_buf: resq 1
 imma_buf_sz: resq 1
+is_vision: resb 1
+vis_w_va: resq 1
+vis_x_va: resq 1
+vis_y_va: resq 1
 alignb 8
 ple_file_base: resq 1
 ple_file_end: resq 1
@@ -53,6 +57,7 @@ key_alignment: db 'general.alignment',0
 key_arch: db 'general.architecture',0
 arch_dense: db 'qwen35',0
 arch_moe: db 'qwen35moe',0
+arch_vision: db 'granite_vision',0
 arch_qwen4: db 'qwen4exp',0
 arch_granite: db 'granite',0
 ple_tensor_name: db 'per_layer_token_embd.weight',0
@@ -258,6 +263,7 @@ gg_parse_at:
     lea rsi,[rax+4]
     mov byte [is_qwen4],0
     mov byte [is_granite],0
+    mov byte [is_vision],0
     mov qword [extra_tensor_count],0
     lea rdi,[arch_dense]
     call gg_equal
@@ -268,6 +274,9 @@ gg_parse_at:
     lea rdi,[arch_qwen4]
     call gg_equal
     je .q4_ok
+    lea rdi,[arch_vision]
+    call gg_equal
+    je .vis_ok
     lea rdi,[arch_granite]
     call gg_equal
     jne fail_gguf
@@ -277,6 +286,9 @@ gg_parse_at:
     jmp .ok
 .q4_ok:
     mov byte [is_qwen4],1
+    jmp .ok
+.vis_ok:
+    mov byte [is_vision],1
 .ok:
     ret
 ; Create a row-contiguous sub-tensor descriptor in extra_tensors[].

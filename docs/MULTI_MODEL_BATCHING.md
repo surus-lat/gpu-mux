@@ -234,3 +234,27 @@ Docling documents are requested by sending
 `model=<granite-docling endpoint>` on `/v1/chat/completions` with
 `image_url` content parts, and transcription by sending
 `model=<cohere endpoint>` on `/v1/audio/transcriptions`.
+
+### P3-2b slice 1 — vision slot + patch-embed GEMM on GPU (verified)
+
+Added a fourth superblock slot for the vision GGUF (packer arg 7,
+loader streams it to RAM, env+256/264; `granite_vision` arch accepted
+by the GGUF parser with `is_vision` flag). Diagnostic smoke path in
+the engine entry (gated on the slot being present): parse vision
+GGUF, upload `patch_emb.weight` (Q8_0, 940 KB) to VRAM, fill a
+deterministic LCG patch matrix (1024x768) in coherent sysmem, run
+`k_gemv_q8_1w` (batch=1024, M=1152, K=768, grid_y=batch) as a
+standalone launch (`launch_ex` + `flush_graph`), dump output row0
+as hex float bits. Verified on RTX 3090 against
+`tests/ref_vision_patch.py`: matches to f32 accumulation noise
+(~1e-7 rel). The test block restores the primary parse afterwards
+(wrapped in the same restore sequence as the arch probe).
+
+Kernel reuse notes for the remaining ViT work: `k_gemv_q8_1w`
+covers every ViT linear (all K multiples of 256; fc2 padded
+4304->4352). Biases and LayerNorm affine are NOT in the GEMV ABI —
+they need an elementwise/bias-add pass (next kernel slice) or a
+fold. Coherent sysmem buffers (flags 2|8|16, as used for dec_pool)
+let the CPU fill/read activations without a DMA readback path.
+Template ISO stays text-dual (~2.7 GB); the vision blob rides in
+test ISOs only until the docling endpoint lands.

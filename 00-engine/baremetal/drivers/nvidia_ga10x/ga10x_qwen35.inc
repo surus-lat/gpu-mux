@@ -128,8 +128,13 @@ load_qwen35_payloads:
     mov [q35_wts2_size],rax
     mov rax,[q35_sb_buf+48]
     mov [q35_wts2_off],rax
+    mov rax,[q35_sb_buf+56]
+    mov [q35_vis_size],rax
+    mov rax,[q35_sb_buf+64]
+    mov [q35_vis_off],rax
     mov qword [q35_ple_pa],0
     mov qword [q35_wts2_pa],0
+    mov qword [q35_vis_pa],0
 
     say k_q35_loading
     mov rax,[q35_gguf_size]
@@ -208,6 +213,26 @@ load_qwen35_payloads:
     cmp dword [rax],0x46554747
     jne fail
 .wts2_done:
+    ; Optional fourth superblock blob (vision tower GGUF), env+256.
+    cmp qword [q35_vis_size],0
+    je .vis_done
+    mov rdx,[q35_vis_size]
+    add rdx,65535
+    shr rdx,12
+    xor edi,edi
+    mov esi,2
+    lea rcx,[q35_vis_pa]
+    boot_call 40
+    checked
+    mov r15,[q35_vis_pa]
+    mov rbx,[q35_vis_size]
+    mov rdx,[q35_vis_off]
+    call .stream_bio_region
+    call nl
+    mov rax,[q35_vis_pa]
+    cmp dword [rax],0x46554747
+    jne fail
+.vis_done:
     ret
 
 ; Stream RBX bytes from ISO byte offset RDX -> RAM R15 using BlockIO R12/R13/R14.
@@ -474,6 +499,10 @@ ga102_run_qwen35:
     mov [rbx+240],rax                   ; ENV_WTS2_BASE (gpu-mux ctx1 weights)
     mov rax,[q35_wts2_size]
     mov [rbx+248],rax                   ; ENV_WTS2_SIZE
+    mov rax,[q35_vis_pa]
+    mov [rbx+256],rax                   ; ENV_VIS_BASE (0 if no vision shard)
+    mov rax,[q35_vis_size]
+    mov [rbx+264],rax                   ; ENV_VIS_SIZE
     cmp qword [q35_wts2_size],0
     je .wts2_absent
     mov byte [g_wts2_present],1

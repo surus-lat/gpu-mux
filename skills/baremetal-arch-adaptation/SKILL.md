@@ -262,3 +262,21 @@ Techniques that cracked it:
   decoder profile (tokenizer, attn_norm naming). Encoder-only archs
   fail it legitimately — gate them with reference-forward equivalence
   instead of contorting the file format to pass a decoder check.
+
+- **Standalone kernel launch pattern (P3-2b)**: `launch_ex` only
+  APPENDS a QMD to the pending graph; execution happens at
+  `flush_graph` (with `[target_pool]` preset, e.g. to `[qmd_pool]`).
+  For one-off diagnostic kernels: zero `args` (6 qwords), fill the
+  c0 ABI slots, set `[grid_y]/[grid_z]`, set k_block_x/regs/shmem/
+  smem_cfg/prefetch, `launch_ex`, `flush_graph`. Coherent sysmem
+  buffers (alloc flags 2|8|16, VA==PA) double as CPU-readable
+  activation memory — no reverse DMA needed for dumps.
+- **Superblock slot additions**: packer sb struct, loader sb parse +
+  stream block + env write, and `q35_env` size in state.inc must all
+  move together (env offsets 256/264 needed `resq 32 -> 34`).
+  A missing env-size bump truncates the new fields silently.
+- **GEMV has no bias/LN-affine**: decoder kernels assume bias-free
+  linears + RMSNorm. ViT linears carry biases and encoder blocks use
+  LayerNorm (mean/var + affine). Budget a small elementwise kernel
+  (bias add / LN) before porting blocks; do not try to fold biases
+  into weights (breaks Q8 scales and the reference check).

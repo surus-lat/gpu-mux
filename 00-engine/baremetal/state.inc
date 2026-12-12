@@ -280,6 +280,9 @@ q35_ple_off:    resq 1
 q35_wts2_pa:    resq 1
 q35_wts2_size:  resq 1
 q35_wts2_off:   resq 1
+q35_vis_pa:     resq 1
+q35_vis_size:   resq 1
+q35_vis_off:    resq 1
 q35_cur_lba:    resq 1
 q35_done_mb:    resq 1
 q35_chunk_act:  resq 1
@@ -288,7 +291,7 @@ bm_sys_cur:     resq 1
 bm_sys_end:     resq 1
 bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
-q35_env:        resq 32
+q35_env:        resq 34
 ; --- llm.asm Split-Pane TUI & Live nvtop GPU HUD State ---
 vp_x0:          resd 1
 vp_x1:          resd 1

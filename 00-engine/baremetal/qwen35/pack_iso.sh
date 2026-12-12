@@ -6,6 +6,7 @@ EFI_BIN="${3:-build/BOOTX64_QWEN35.EFI}"
 GSP_BIN="${4:-build/GSP.DAT}"
 PLE_GGUF="${5:-}"
 WTS2_GGUF="${6:-}"
+VIS_GGUF="${7:-}"
 
 if [[ ! -f "$GGUF" ]]; then
     echo "Missing GGUF: $GGUF" >&2
@@ -13,6 +14,10 @@ if [[ ! -f "$GGUF" ]]; then
 fi
 if [[ -n "$PLE_GGUF" && ! -f "$PLE_GGUF" ]]; then
     echo "Missing PLE_GGUF: $PLE_GGUF" >&2
+    exit 1
+fi
+if [[ -n "$VIS_GGUF" && ! -f "$VIS_GGUF" ]]; then
+    echo "Missing VIS_GGUF: $VIS_GGUF" >&2
     exit 1
 fi
 
@@ -53,11 +58,18 @@ fi
 if [[ -n "$WTS2_GGUF" ]]; then
     WTS2_SZ=$(stat -L -c%s "$WTS2_GGUF")
     WTS2_OFF=$(( ((END_OFF + 4095) / 4096) * 4096 ))
+    END_OFF=$((WTS2_OFF + WTS2_SZ))
+fi
+VIS_SZ=0
+VIS_OFF=0
+if [[ -n "$VIS_GGUF" ]]; then
+    VIS_SZ=$(stat -L -c%s "$VIS_GGUF")
+    VIS_OFF=$(( ((END_OFF + 4095) / 4096) * 4096 ))
 fi
 
 python3 -c "
 import struct, sys
-sb = struct.pack('<8sQQQQQQ', b'ASMLGGUF', $GGUF_SZ, $GGUF_OFF, $PLE_SZ, $PLE_OFF, $WTS2_SZ, $WTS2_OFF)
+sb = struct.pack('<8sQQQQQQQQ', b'ASMLGGUF', $GGUF_SZ, $GGUF_OFF, $PLE_SZ, $PLE_OFF, $WTS2_SZ, $WTS2_OFF, $VIS_SZ, $VIS_OFF)
 sys.stdout.buffer.write(sb + b'\x00' * (4096 - len(sb)))
 " >> "$OUT_ISO"
 
@@ -69,6 +81,10 @@ fi
 if [[ -n "$WTS2_GGUF" ]]; then
     truncate -s "$WTS2_OFF" "$OUT_ISO"
     cat "$WTS2_GGUF" >> "$OUT_ISO"
+fi
+if [[ -n "$VIS_GGUF" ]]; then
+    truncate -s "$VIS_OFF" "$OUT_ISO"
+    cat "$VIS_GGUF" >> "$OUT_ISO"
 fi
 
 # Pad to 2048-byte CD-ROM sector boundary (+64 KiB safety tail for aligned ReadBlocks)

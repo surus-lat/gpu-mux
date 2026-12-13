@@ -324,3 +324,12 @@ Techniques that cracked it:
   the row, REDUCE (butterfly) for sum/max. Works for arbitrary
   widths (1152 = 36 iterations). Two REDUCEs in sequence are safe
   (macro only touches value+scratch regs).
+- **Per-head attention loop state**: keep the head counter ONLY in a
+  memory global, reloaded after every `launch_ex`/`flush_graph`/CE
+  call (engine launch paths clobber caller-saved registers freely),
+  and print the counter (via `eng_hex32`, register-preserving) at the
+  loop TOP on the first boot — a dump gated on `h==1` after launches
+  cannot distinguish "loop exited" from "state corrupted mid-body".
+  GEMV-f32 parallel reduction order differs from host sequential
+  sums: expect a few f32 ULP of divergence (rel ~1e-5) vs numpy
+  references — judge by relative error, not bit equality.

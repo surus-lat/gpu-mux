@@ -325,3 +325,22 @@ softmax kernel + AV), out-proj/MLP/residuals for all 27 layers,
 connector (pixel-shuffle + projection + pos2d + deepstack mergers),
 DeepStack injection into the text decoder, image input plumbing
 (base64 image_url + PPM/PNG decode) and the docling endpoint.
+
+### P3-2b attention slice — VERIFIED on RTX 3090 (2026-12-13, commit 4c18b1f)
+
+Layer-0 attention executes end-to-end in Ring-0 SASS: per-head repack
+(Q scaled 1/sqrt(72), K plain, V transposed) to padded width 96 via
+CE copy + CPU repack in sysmem scratch; scores + AV via
+`k_gemv_f32_4w`; in-place `k_vit_softmax`; compact to stride-2048
+buffer; out-projection GEMV + bias + residual. A previous attempt
+perturbed heads>=1 and appeared to exit after head 0; the redo keeps
+ALL loop state in a memory counter (`vis_hcnt`), reloaded after every
+launch/flush/CE call, and prints the counter at loop top each
+iteration. All 16 heads run (H0..Hf on serial). Dumps vs host
+reference (`tests/ref_vision_attn.py`): S/A/T/R match to a few f32
+ULP (parallel GEMV reduction order differs from host sequential —
+relative error ~1e-5, not bit-exact). Boot to HEALTH_READY and the
+dual text template (granite+qwen, ep-b '42' dt=0.1s) re-verified
+after restoring the template ISO (sha256 2bfd4361...).
+Next: layer-0 back half (LN2/MLP), loop x27 layers, connector,
+DeepStack, image endpoint.

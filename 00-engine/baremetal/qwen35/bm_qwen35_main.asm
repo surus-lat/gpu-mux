@@ -40775,6 +40775,745 @@ vis_gate:
 .tap26_dn:
     mov al,10
     call bm_emit_ser
+    ; ---- P3-2b connector: post_ln -> ln_in -> shuffle -> proj -> +pos2d -> gelu(ln_mid) -> fc2 -> ln_out ----
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_xb]
+    mov [args+0x00],rax
+    lea rsi,[k_vis_postln_w]
+    mov ecx,9
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_postln_b]
+    mov ecx,9
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x10],rax
+    mov rax,[vis_lnb]
+    mov [args+0x18],rax
+    mov dword [args+0x20],1152
+    mov dword [args+0x28],1152
+    mov dword [args+0x30],2048
+    mov dword [args+0x38],0x358637bd
+    mov dword [args+0x40],0x3a638e39
+    mov dword [grid_y],1024
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_ln
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_lnb]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'0'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d0lp:
+    cmp ecx,8
+    jae .conn_d0dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d0lp
+.conn_d0dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_lnb]
+    mov [args+0x00],rax
+    lea rsi,[k_vis_lnin_w]
+    mov ecx,12
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_lnin_b]
+    mov ecx,12
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x10],rax
+    mov rax,[vis_lnb]
+    mov [args+0x18],rax
+    mov dword [args+0x20],1152
+    mov dword [args+0x28],2048
+    mov dword [args+0x30],2048
+    mov dword [args+0x38],0x358637bd
+    mov dword [args+0x40],0x3a638e39
+    mov dword [grid_y],1024
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_ln
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_lnb]
+    mov rdx,1024*2048*4
+    call gpu_dma_copy
+    sfence
+    mov al,'5'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+512*8192]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'6'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+288*8192]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'4'
+    call bm_emit_ser
+    mov rax,[stage]
+    mov eax,[rax+256*8192]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    cld
+    mov rdi,[vis_sys]
+    xor eax,eax
+    mov ecx,655360
+    rep stosq
+    mov rbx,[stage]
+    mov r12,[vis_sys]
+    xor r13d,r13d
+.cshi:
+    xor r14d,r14d
+.cshj:
+    mov rax,r13
+    shl rax,4
+    add rax,r14
+    imul rax,rax,20480
+    lea r15,[r12+rax]
+    cmp r14d,0
+    jne .cshdbg_no
+    mov al,'n'
+    call bm_emit_ser
+    mov eax,r13d
+    call eng_hex32
+    mov al,'R'
+    call bm_emit_ser
+    mov eax,r15d
+    call eng_hex32
+    mov al,'p'
+    call bm_emit_ser
+    mov eax,[vis_sys]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.cshdbg_no:
+    mov rax,r13
+    shl rax,6
+    lea rcx,[r14+r14]
+    add rax,rcx
+    mov [vis_p1],rax
+    xor r10d,r10d
+.cshk:
+    mov ecx,r10d
+    and ecx,1
+    mov edx,r10d
+    shr edx,1
+    shl edx,5
+    add ecx,edx
+    mov rax,[vis_p1]
+    add rax,rcx
+    shl rax,13
+    lea rsi,[rbx+rax]
+    mov eax,r10d
+    imul eax,eax,4608
+    lea rdi,[r15+rax]
+    xor edx,edx
+.cshcp:
+    mov rax,[rsi+rdx]
+    mov [rdi+rdx],rax
+    add rdx,8
+    cmp rdx,4608
+    jb .cshcp
+    inc r10d
+    cmp r10d,4
+    jb .cshk
+    inc r14d
+    cmp r14d,16
+    jb .cshj
+    inc r13d
+    cmp r13d,16
+    jb .cshi
+    mov al,'d'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+64*5120*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'e'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+64*5120+2304*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'g'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+128*5120*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'h'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+2048*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'l'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+5120*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'M'
+    call bm_emit_ser
+    mov rax,[vis_sys]
+    mov eax,[rax+128*5120+1152*4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[vis_attnpad]
+    mov rsi,[vis_sys]
+    mov rdx,256*5120*4
+    call gpu_dma_copy
+    sfence
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'1'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d1lp:
+    cmp ecx,8
+    jae .conn_d1dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d1lp
+.conn_d1dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,5120*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'8'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgc8_lp:
+    cmp ecx,8
+    jae .dbgc8_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgc8_lp
+.dbgc8_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,2048*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'M'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgcM_lp:
+    cmp ecx,8
+    jae .dbgcM_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgcM_lp
+.dbgcM_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,128*5120*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'O'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgcO_lp:
+    cmp ecx,8
+    jae .dbgcO_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgcO_lp
+.dbgcO_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_fc1t]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'f'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgcf_lp:
+    cmp ecx,8
+    jae .dbgcf_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgcf_lp
+.dbgcf_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_attnpad]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_cproj_w]
+    mov ecx,16
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x00],rax
+    mov rax,[vis_fc1t]
+    mov [args+0x10],rax
+    mov dword [args+0x18],2048
+    mov dword [args+0x1c],5120
+    mov dword [args+0x20],5440
+    mov dword [args+0x24],0
+    mov al,'x'
+    call bm_emit_ser
+    mov eax,[args+0]
+    call eng_hex32
+    mov eax,[args+0]
+    shr rax,32
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'y'
+    call bm_emit_ser
+    mov eax,[args+8]
+    call eng_hex32
+    mov eax,[args+8]
+    shr rax,32
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'z'
+    call bm_emit_ser
+    mov eax,[args+16]
+    call eng_hex32
+    mov eax,[args+16]
+    shr rax,32
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov al,'w'
+    call bm_emit_ser
+    mov eax,[args+0x18]
+    call eng_hex32
+    mov eax,[args+0x20]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],128
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_gemv_q8_4w
+    mov esi,2048
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_tva]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'9'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgc9_lp:
+    cmp ecx,8
+    jae .dbgc9_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgc9_lp
+.dbgc9_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_fc1t]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'2'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d2lp:
+    cmp ecx,8
+    jae .conn_d2dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d2lp
+.conn_d2dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_fc1t]
+    mov [args+0x00],rax
+    lea rsi,[k_vis_pos2d]
+    mov ecx,10
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x08],rax
+    mov rax,[vis_fc1t]
+    mov [args+0x10],rax
+    mov dword [args+0x18],2048
+    mov dword [args+0x20],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x30],2048
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_add
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_fc1t]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'3'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d3lp:
+    cmp ecx,8
+    jae .conn_d3dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d3lp
+.conn_d3dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_fc1t]
+    mov [args+0x00],rax
+    lea rsi,[k_vis_lnmid_w]
+    mov ecx,13
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_lnmid_b]
+    mov ecx,13
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x10],rax
+    mov rax,[vis_fc1t]
+    mov [args+0x18],rax
+    mov dword [args+0x20],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x30],2048
+    mov dword [args+0x38],0x358637bd
+    mov dword [args+0x40],0x3a000000
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_ln
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_fc1t]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'g'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.dbgcg_lp:
+    cmp ecx,8
+    jae .dbgcg_dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .dbgcg_lp
+.dbgcg_dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_fc1t]
+    mov [args+0x00],rax
+    mov rax,[vis_fc1t]
+    mov [args+0x08],rax
+    mov dword [args+0x10],2048
+    mov dword [args+0x18],2048
+    mov dword [args+0x20],2048
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_gelu
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_fc1t]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'4'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d4lp:
+    cmp ecx,8
+    jae .conn_d4dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d4lp
+.conn_d4dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_fc1t]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_cfc2_w]
+    mov ecx,15
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x00],rax
+    mov rax,[vis_qb]
+    mov [args+0x10],rax
+    mov dword [args+0x18],2048
+    mov dword [args+0x1c],2048
+    mov dword [args+0x20],2176
+    mov dword [args+0x24],0
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],128
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_gemv_q8_4w
+    mov esi,2048
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_qb]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'5'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d5lp:
+    cmp ecx,8
+    jae .conn_d5dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d5lp
+.conn_d5dn:
+    mov al,10
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_qb]
+    mov [args+0x00],rax
+    lea rsi,[k_vis_lnout_w]
+    mov ecx,13
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x08],rax
+    lea rsi,[k_vis_lnout_b]
+    mov ecx,13
+    call vis_find_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[vis_reg_base]
+    mov [vis_tva],rax
+    mov rax,[vis_tva]
+    mov [args+0x10],rax
+    mov rax,[vis_qb]
+    mov [args+0x18],rax
+    mov dword [args+0x20],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x30],2048
+    mov dword [args+0x38],0x358637bd
+    mov dword [args+0x40],0x3a000000
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_ln
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov rdi,[stage]
+    mov rsi,[vis_qb]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'6'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d6lp:
+    cmp ecx,8
+    jae .conn_d6dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d6lp
+.conn_d6dn:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_qb]
+    add rsi,255*2048*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'7'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.conn_d7lp:
+    cmp ecx,8
+    jae .conn_d7dn
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .conn_d7lp
+.conn_d7dn:
+    mov al,10
+    call bm_emit_ser
     jmp .vis_restore
 .vis_notfound:
     mov al,'!'
@@ -41484,6 +42223,17 @@ k_vis_v_b: db 'blk.0.v.bias'
 k_vis_out_w: db 'blk.0.out.weight'
 k_vis_out_b: db 'blk.0.out.bias'
 k_vis_attn_scale: dd 0x3df15bef
+k_vis_postln_w: db 'post_ln_w'
+k_vis_postln_b: db 'post_ln_b'
+k_vis_lnin_w: db 'conn.ln_in_w'
+k_vis_lnin_b: db 'conn.ln_in_b'
+k_vis_cproj_w: db 'conn.proj.weight'
+k_vis_pos2d: db 'conn.pos2d'
+k_vis_lnmid_w: db 'conn.ln_mid_w'
+k_vis_lnmid_b: db 'conn.ln_mid_b'
+k_vis_cfc2_w: db 'conn.fc2.weight'
+k_vis_lnout_w: db 'conn.ln_out_w'
+k_vis_lnout_b: db 'conn.ln_out_b'
 k_vis_ln2_w: db 'blk.0.ln2_w'
 k_vis_ln2_b: db 'blk.0.ln2_b'
 k_vis_fc1_w: db 'blk.0.fc1.weight'

@@ -58,6 +58,8 @@ vis_sys: resq 1
 vis_hcnt: resq 1
 vis_p1: resq 1
 vis_p2: resq 1
+vis_fc1t: resq 1
+vis_fc1b: resq 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

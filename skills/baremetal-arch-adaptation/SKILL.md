@@ -280,3 +280,30 @@ Techniques that cracked it:
   LayerNorm (mean/var + affine). Budget a small elementwise kernel
   (bias add / LN) before porting blocks; do not try to fold biases
   into weights (breaks Q8 scales and the reference check).
+
+- **Wrapper state-reset traps in multi-region mode (P2c)**: HAL entry
+  wrappers that reload a cached base pointer (`[weights]=[wts_base]`)
+  silently undo per-context swaps. Symptom: first token after a
+  cross-arch switch is the argmax sentinel (garbage logits).
+  Audit every wrapper that touches global weight/state bases when
+  adding per-context regions; select by `ctx_active`, not by a
+  boot-time snapshot.
+- **Loader-context CE is ~1000x slower than engine-context CE
+  (P2c, measured)**: staging 16 MiB chunks via `m2_dma_copy` from
+  `ga102_run` took ~19 s/chunk (0.84 MB/s) vs GB/s for the identical
+  loop in `device_init`. Do bulk copies in engine context; the
+  loader phase is for allocation/streaming only.
+- **Post-EBS firmware is unreachable (P2c)**: with the loader's
+  private CR3, DXE driver code (BlockIO) is unmapped — calling it
+  from the engine faults on instruction fetch. BS is also dead
+  (loader itself calls ExitBootServices). Design runtime services
+  as MMIO/own drivers from the start; do not plan on firmware calls
+  after the jump to the engine.
+- **PA > 4 GB high dwords (P2c)**: loader BSS lives at VA ~0x1_82xxxxx;
+  every DMA descriptor (AHCI CLB/FB/CTBA/PRDT in the parked attempt)
+  needs the high dword written. Truncation presents as a hang with
+  no error bits set — check the >4 GB case first when DMA stalls.
+- **emit_serial_only clobbers RAX (P2c)**: debug prints inserted
+  between a call's return-value test and its store corrupted the
+  stored pointer (0x42='B' in ABAR low byte). Test/store first,
+  print second, in bring-up code.

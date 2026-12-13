@@ -258,3 +258,42 @@ fold. Coherent sysmem buffers (flags 2|8|16, as used for dec_pool)
 let the CPU fill/read activations without a DMA readback path.
 Template ISO stays text-dual (~2.7 GB); the vision blob rides in
 test ISOs only until the docling endpoint lands.
+
+### P2c — VRAM-resident blobs (zero-RAM-live design, measured)
+
+Designs evaluated with measurements on RTX 3090 / QEMU q35:
+
+| Design | Runtime RAM referenced | Arch-switch cost | Boot cost |
+|---|---|---|---|
+| RAM-resident (P2b) | full blobs: 1.95+0.83 GB (+0.48 vis) | CE upload 0.83 GB ≈ 0.2–0.4 s | stream ISO→RAM only |
+| ISO on-demand (AHCI driver in loader) | ~48 MB windows+stage | re-read GBs from ISO per switch (seconds) | no staging |
+| **VRAM-resident (shipped)** | **headers only (~15 MB total); staging pages idle** | **pointer swap ≈ 0 ms (chat dt 0.1 s incl. decode)** | ISO→RAM stream + CE staging 2.8 GB (~1–3 s) |
+
+Measured on hardware: HEALTH_READY 46 s from launch (same class as
+RAM-resident boot); ep-b first chat after cross-arch switch
+dt=0.1 s (was 0.2–0.4 s incl. DMA upload); alternating ep-b/ep-a/ep-b
+correct. Vision patch GEMM re-verified from the staged VRAM region
+(VP bits identical to the RAM-resident run).
+
+Why not ISO on-demand: post-EBS firmware BlockIO is unreachable from
+the engine under the loader's private CR3 (DXE driver pages unmapped
+→ fetch #PF), legacy IDE ports float (q35 uses AHCI), and a minimal
+AHCI MMIO driver in the loader never completed a command in QEMU
+(polls timed out with PxCI pending despite correct CLB/FB/PRDT
+programming incl. >4 GB PA high dwords) — parked as unresolved.
+CE staging from loader context measured 0.84 MB/s (19 s per 16 MB
+chunk) vs GB/s from engine context, so staging runs in the engine
+(device_init/probe/vision first-use), reusing the proven upload loops.
+
+Current accounting honesty: loader still allocates full-size staging
+buffers via BS in the payload phase; after CE staging they are idle
+(not referenced by the engine beyond the header windows at their
+start). Returning those pages to a reusable pool (BS is dead
+post-EBS; loader bump-pool reclaim is the follow-up) is future work;
+live referenced blob RAM is already ~0.
+
+Bug found by hardware bisect: `bm_llm_prefill/greedy_head/
+decode_step` wrappers forced `[weights]=[wts_base]` on entry —
+correct only in single-region mode; in VRAM mode they must select
+`ctx_wts[ctx_active]`. Symptom was argmax sentinel 0x7fffffff
+(NaN/garbage logits from reading the wrong arch's weights).

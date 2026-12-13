@@ -60,6 +60,8 @@ device_init:
     mov esi,2|16                     ; 16 MiB BAR window, then VRAM-to-VRAM DMA
     call alloc_checked
     mov [stage],rax
+    cmp byte [vram_blob],0
+    jne .dev_vram
     mov rdi,[data_bytes]
     xor esi,esi
     call alloc_checked
@@ -67,16 +69,47 @@ device_init:
     mov [wts_base],rax
     mov [ctx_wts_base+0],rax
     mov r12,rax
+    jmp .dev_ram_up
+.dev_vram:
+    mov rdi,[data_bytes]
+    xor esi,esi
+    call alloc_checked
+    mov [weights],rax
+    mov [wts_base],rax
+    mov [ctx_wts_base+0],rax
+    mov [ctx_wts],rax
+    mov r12,rax
+    jmp .dev_ram_up
+.dev_ram_up:
+    mov rax,[data_base]
+    sub rax,[file_base]
+    mov [blob_hdr],rax
+    cmp byte [blob_mode],0
+    jne .upload_boot
     mov r13,[data_base]
+    jmp .upload_r14
+.upload_boot:
+    mov r13,rax
+.upload_r14:
     mov r14,[data_bytes]
 .upload:
     mov r15d,16<<20
     cmp r14,r15
     cmovb r15,r14
+    cmp byte [blob_mode],0
+    jne .upload_rd
     mov rdi,[stage]
     mov rsi,r13
     mov rdx,r15
     call stream_to_gpu
+    jmp .upload_dma
+.upload_rd:
+    xor edi,edi
+    mov rsi,r13
+    mov rdx,[stage]
+    mov rcx,r15
+    call bm_blob_read
+.upload_dma:
     mov rdi,r12
     mov rsi,[stage]
     mov rdx,r15
@@ -87,9 +120,16 @@ device_init:
     jnz .upload
     ; gpu-mux P2a: remember per-slot weights RAM sources for in-place
     ; DMA swap at ctx switch (second VRAM region broke compute reads).
+    cmp byte [vram_blob],0
+    jne .dev_skipwts0
     mov rax,[data_base]
     mov [ctx_wts+0],rax
+.dev_skipwts0:
     mov qword [ctx_wts_loaded],0
+    cmp byte [vram_blob],0
+    jne .wts2_done
+    cmp byte [blob_mode],0
+    jne .wts2_done
     cmp byte [is_qwen4],0
     jne .wts2_done
     mov rax,[bm_env_ptr]

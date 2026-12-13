@@ -39,6 +39,12 @@ is_vision: resb 1
 vis_w_va: resq 1
 vis_x_va: resq 1
 vis_y_va: resq 1
+vis_reg_base: resq 1
+vis_patch_off: resq 1
+blob_mode: resb 1
+blob_win: resq 1
+vram_blob: resb 1
+blob_hdr: resq 4
 alignb 8
 ple_file_base: resq 1
 ple_file_end: resq 1

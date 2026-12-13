@@ -865,6 +865,10 @@ bm_ctx_upload_wts2:
     mov ebp,edi
     cmp [ctx_wts_loaded],rbp
     je .up_present
+    cmp byte [vram_blob],0
+    jne .up_vram
+    cmp byte [blob_mode],0
+    jne .up_blob
     mov r13,[ctx_wts+rbp*8]
     test r13,r13
     jz .up_none
@@ -889,6 +893,55 @@ bm_ctx_upload_wts2:
     sub r14,r15
     jnz .up_loop
     mov [ctx_wts_loaded],rbp
+    jmp .up_present
+.up_blob:
+    cmp byte [is_qwen4],0
+    jne .up_none
+    mov r12,[weights]
+    mov r13,[blob_hdr]
+    cmp ebp,1
+    jne .up_b0
+    mov r13,[blob_hdr+16]
+.up_b0:
+    mov r14,[data_bytes]
+.up_bloop:
+    mov r15d,16<<20
+    cmp r14,r15
+    cmovb r15,r14
+    xor edi,edi
+    cmp ebp,1
+    jne .up_bid
+    mov edi,2
+.up_bid:
+    mov rsi,r13
+    mov rdx,[stage]
+    mov rcx,r15
+    call bm_blob_read
+    mov rdi,r12
+    mov rsi,[stage]
+    mov rdx,r15
+    call gpu_dma_copy
+    add r12,r15
+    add r13,r15
+    sub r14,r15
+    jnz .up_bloop
+    mov [ctx_wts_loaded],rbp
+    jmp .up_present
+.up_vram:
+    cmp byte [is_qwen4],0
+    jne .up_none
+    mov rax,[ctx_wts+rbp*8]
+    test rax,rax
+    jz .up_none
+    mov [weights],rax
+    mov [ctx_wts_loaded],rbp
+    push rax
+    mov al,0x57
+    call bm_emit_ser
+    pop rax
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
 .up_present:
     mov eax,1
     pop rbp
@@ -927,6 +980,8 @@ bm_ctx_switch:
     cmp byte [ctx_arch],r8b
     je .ctxsw_arch_done
     push r8
+    cmp byte [blob_mode],0
+    jne .ctxsw_blob_src
     cmp r8d,1
     jne .ctxsw_use_prim
     mov rax,[bm_env_ptr]
@@ -943,12 +998,57 @@ bm_ctx_switch:
     mov [file_base],rax
     mov rax,[prim_file_end]
     mov [file_end],rax
+    jmp .ctxsw_parsed_src
+.ctxsw_blob_src:
+    mov edi,r8d
+    cmp edi,1
+    jne .ctxsw_b0
+    mov edi,2
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+248]
+    jmp .ctxsw_bsz
+.ctxsw_b0:
+    xor edi,edi
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+8]
+.ctxsw_bsz:
+    xor esi,esi
+    mov rdx,[blob_win]
+    cmp rcx,33554432
+    jbe .ctxsw_bszang
+    mov ecx,33554432
+.ctxsw_bszang:
+    call bm_blob_read
+    mov rax,[blob_win]
+    mov [file_base],rax
+    cmp r8d,1
+    jne .ctxsw_bend0
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+248]
+    jmp .ctxsw_bend
+.ctxsw_bend0:
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+8]
+.ctxsw_bend:
+    add rax,[blob_win]
+    mov [file_end],rax
 .ctxsw_parsed_src:
     call gg_parse_at
     call graph_init
     call tokenizer_init
     call tok_tr_refresh
     call bm_extract_gguf_meta
+    cmp byte [blob_mode],0
+    je .ctxsw_nohdr
+    mov rax,[data_base]
+    sub rax,[blob_win]
+    cmp r8d,1
+    jne .ctxsw_hdr0
+    mov [blob_hdr+16],rax
+    jmp .ctxsw_nohdr
+.ctxsw_hdr0:
+    mov [blob_hdr],rax
+.ctxsw_nohdr:
     pop r8
     mov [ctx_arch],r8b
     mov qword [ctx_wts_loaded],2

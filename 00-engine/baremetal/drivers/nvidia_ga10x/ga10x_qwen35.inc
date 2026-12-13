@@ -288,6 +288,15 @@ load_qwen35_payloads:
     ret
 
 ; ----------------------------------------------------------------------------
+; bm_blob_read(rdi=blob_id, rsi=offset_in_blob, rdx=dst_ram, rcx=len) -> rax
+;   0 = ok, 1 = error. IDs: 0 primary, 1 PLE, 2 wts2, 3 vision.
+;   Reads from the ISO via BlockIO (handles captured at superblock scan;
+;   this loader never calls ExitBootServices). Preserves callee-saved.
+;   Head/tail partial blocks go through q35_bio_bounce; bulk is direct.
+; ----------------------------------------------------------------------------
+
+
+; ----------------------------------------------------------------------------
 ; bm_gpu_alloc(rdi=size, rsi=flags) -> rax=gpu_va (0 on failure)
 ;   flags & 2 (GPU_ALLOC_CPU): identity-mapped coherent sysmem (<40-bit VA==PA)
 ;   else:                      sub-2 MiB bump allocator backed by 2 MiB GDDR6X!

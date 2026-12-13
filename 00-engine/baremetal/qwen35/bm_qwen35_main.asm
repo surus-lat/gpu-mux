@@ -86,6 +86,11 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define ENV_PLE_SIZE        232
 %define ENV_VIS_BASE        256
 %define ENV_VIS_SIZE        264
+%define ENV_BLOB_READ       272
+%define ENV_BLOB0_VRAM    280
+%define ENV_BLOB1_VRAM    288
+%define ENV_VIS_VRAM      296
+%define BLOB_WINDOW_BYTES   (32*1024*1024)
 
 ; Shared HUD metrics struct offsets (matches ui/tui_hud.inc)
 %define HM_CTX_POS          0
@@ -169,8 +174,70 @@ bm_qwen35_entry:
 
     lea rdi,[k_bm_open]
     call sys_write_str
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_GGUF_BASE],0
+    je .gg_novram
+    mov byte [vram_blob],1
+.gg_novram:
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_BLOB_READ],0
+    je .gg_ram
+    mov byte [blob_mode],1
+    mov rdi,BLOB_WINDOW_BYTES
+    mov esi,2|8|16
+    call alloc_checked
+    mov [blob_win],rax
+    xor edi,edi
+    xor esi,esi
+    mov rdx,[blob_win]
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+ENV_GGUF_SIZE]
+    cmp rcx,BLOB_WINDOW_BYTES
+    jbe .gg_rsz
+    mov ecx,BLOB_WINDOW_BYTES
+.gg_rsz:
+    call bm_blob_read
+    mov [vis_y_va],rax
+    mov rax,[blob_win]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_GGUF_SIZE]
+    add rax,[blob_win]
+    mov [file_end],rax
+    cmp byte [blob_mode],0
+    je .gg_done
+    push rbx
+    push rcx
+    push rsi
+    push r12
+    mov al,87
+    call bm_emit_ser
+    mov eax,[vis_y_va]
+    call eng_hex32
+    mov rsi,[blob_win]
+    lea r12,[k_vis_win_offsets]
+    xor ecx,ecx
+.gg_wlp:
+    cmp ecx,5
+    jae .gg_wdone
+    mov eax,[r12+rcx*4]
+    mov eax,[rsi+rax]
+    call eng_hex32
+    inc ecx
+    jmp .gg_wlp
+.gg_wdone:
+    mov al,10
+    call bm_emit_ser
+    pop r12
+    pop rsi
+    pop rcx
+    pop rbx
+    call gg_parse_at
+    jmp .gg_done
+.gg_ram:
     lea rdi,[k_dummy_path]
     call gg_open
+.gg_done:
     mov rax,[file_base]
     mov [prim_file_base],rax
     mov rax,[file_end]
@@ -278,14 +345,24 @@ bm_tr_cont:
 
     ; P2b: probe secondary-arch blob (env+240) once at init. Parse it to
     ; learn its arch flags + data_base, then restore primary metadata.
+    cmp byte [blob_mode],0
+    jne .probe_blob_gate
     mov rax,[bm_env_ptr]
     cmp qword [rax+240],0
     je .no_arch2
+    jmp .probe_go
+.probe_blob_gate:
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+248],0
+    je .no_arch2
+.probe_go:
     mov byte [arch2_present],1
     mov al,[is_granite]
     mov [prim_is_granite],al
     mov al,[is_qwen4]
     mov [prim_is_qwen4],al
+    cmp byte [blob_mode],0
+    jne .probe_blob_src
     mov rax,[bm_env_ptr]
     mov rax,[rax+240]
     mov [file_base],rax
@@ -294,10 +371,80 @@ bm_tr_cont:
     mov rcx,[file_base]
     add rax,rcx
     mov [file_end],rax
+    jmp .probe_parsed
+.probe_blob_src:
+    mov edi,2
+    xor esi,esi
+    mov rdx,[blob_win]
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+248]
+    cmp rcx,BLOB_WINDOW_BYTES
+    jbe .probe_bsz
+    mov ecx,BLOB_WINDOW_BYTES
+.probe_bsz:
+    call bm_blob_read
+    mov rax,[blob_win]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+248]
+    add rax,[blob_win]
+    mov [file_end],rax
+.probe_parsed:
     call gg_parse_at
     call graph_init
     mov rax,[data_base]
+    cmp byte [vram_blob],0
+    jne .probe_nostore
     mov [ctx_wts+8],rax
+.probe_nostore:
+    sub rax,[blob_win]
+    mov [blob_hdr+16],rax
+    cmp byte [vram_blob],0
+    je .probe_nostage
+    mov rdi,[data_bytes]
+    xor esi,esi
+    call alloc_checked
+    mov [ctx_wts+8],rax
+    mov r12,rax
+    mov r13,[data_base]
+    mov r14,[data_bytes]
+.probe_uplp:
+    mov r15d,16<<20
+    cmp r14,r15
+    cmovb r15,r14
+    mov rdi,[stage]
+    mov rsi,r13
+    mov rdx,r15
+    call stream_to_gpu
+    mov rdi,r12
+    mov rsi,[stage]
+    mov rdx,r15
+    call gpu_dma_copy
+    add r12,r15
+    add r13,r15
+    sub r14,r15
+    jnz .probe_uplp
+    mov rdi,[stage]
+    mov rsi,[ctx_wts+8]
+    mov rdx,16
+    call gpu_dma_copy
+    sfence
+    mov al,0x53
+    call bm_emit_ser
+    mov rax,[data_base]
+    mov eax,[rax]
+    call eng_hex32
+    mov rsi,[stage]
+    mov eax,[rsi]
+    call eng_hex32
+    mov eax,[rsi+4]
+    call eng_hex32
+    mov rax,[data_base]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.probe_nostage:
     mov al,[is_granite]
     cmp al,[prim_is_granite]
     jne .arch2_diff
@@ -309,10 +456,31 @@ bm_tr_cont:
 .arch2_diff:
     mov byte [arch2_same],0
 .arch2_restore:
+    cmp byte [blob_mode],0
+    jne .restore_blob
     mov rax,[prim_file_base]
     mov [file_base],rax
     mov rax,[prim_file_end]
     mov [file_end],rax
+    jmp .restore_parse
+.restore_blob:
+    xor edi,edi
+    xor esi,esi
+    mov rdx,[blob_win]
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+ENV_GGUF_SIZE]
+    cmp rcx,BLOB_WINDOW_BYTES
+    jbe .rsz
+    mov ecx,BLOB_WINDOW_BYTES
+.rsz:
+    call bm_blob_read
+    mov rax,[blob_win]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_GGUF_SIZE]
+    add rax,[blob_win]
+    mov [file_end],rax
+.restore_parse:
     call gg_parse_at
     call graph_init
     call tokenizer_init
@@ -327,13 +495,21 @@ bm_tr_cont:
     ; P3-2b bring-up; replaced by the real docling path later.
     mov rax,[bm_env_ptr]
     cmp qword [rax+ENV_VIS_BASE],0
+    jne .vis_go
+    cmp byte [blob_mode],0
     je .no_vis
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_VIS_SIZE],0
+    je .no_vis
+.vis_go:
     cld
     push rbx
     push r12
     push r13
     push r14
     push r15
+    cmp byte [blob_mode],0
+    jne .vis_blob_src
     mov rax,[bm_env_ptr]
     mov rax,[rax+ENV_VIS_BASE]
     mov [file_base],rax
@@ -342,7 +518,32 @@ bm_tr_cont:
     mov rcx,[file_base]
     add rax,rcx
     mov [file_end],rax
+    jmp .vis_parsed
+.vis_blob_src:
+    mov edi,3
+    xor esi,esi
+    mov rdx,[blob_win]
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+ENV_VIS_SIZE]
+    cmp rcx,BLOB_WINDOW_BYTES
+    jbe .vsz
+    mov ecx,BLOB_WINDOW_BYTES
+.vsz:
+    call bm_blob_read
+    mov rax,[blob_win]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_VIS_SIZE]
+    add rax,[blob_win]
+    mov [file_end],rax
+.vis_parsed:
     call gg_parse_at
+    cmp byte [blob_mode],0
+    je .vis_nothdr
+    mov rax,[data_base]
+    sub rax,[blob_win]
+    mov [blob_hdr+24],rax
+.vis_nothdr:
     xor r12d,r12d
     lea r13,[tensor_index]
 .vis_find:
@@ -361,17 +562,20 @@ bm_tr_cont:
     inc r12
     jmp .vis_find
 .vis_found:
-    mov r14,[r13+tensor.offset]
-    add r14,[data_base]
-    mov r15,[r13+tensor.bytes]
-    mov rdi,r15
+    mov rax,[r13+tensor.offset]
+    mov [vis_patch_off],rax
+    cmp byte [vram_blob],0
+    je .vis_found_ram
+    cmp qword [vis_reg_base],0
+    jne .vis_have_region
+    mov rdi,[data_bytes]
     xor esi,esi
     call alloc_checked
-    mov [vis_w_va],rax
+    mov [vis_reg_base],rax
     mov r12,rax
-    mov r13,r14
-    mov r14,r15
-.vis_uplp:
+    mov r13,[data_base]
+    mov r14,[data_bytes]
+.vis_slp:
     mov r15d,16<<20
     cmp r14,r15
     cmovb r15,r14
@@ -386,7 +590,58 @@ bm_tr_cont:
     add r12,r15
     add r13,r15
     sub r14,r15
+    jnz .vis_slp
+.vis_have_region:
+    mov rax,[vis_reg_base]
+    add rax,[vis_patch_off]
+    mov [vis_w_va],rax
+    jmp .vis_allocxy
+.vis_found_ram:
+    mov r14,[r13+tensor.offset]
+    add r14,[data_base]
+    mov r15,[r13+tensor.bytes]
+    mov rdi,r15
+    xor esi,esi
+    call alloc_checked
+    mov [vis_w_va],rax
+    mov r12,rax
+    cmp byte [blob_mode],0
+    jne .vis_upblob_init
+    mov r13,r14
+    jmp .vis_upr14
+.vis_upblob_init:
+    mov rax,r13
+    sub rax,[blob_win]
+    mov r13,rax
+.vis_upr14:
+    mov r14,r15
+.vis_uplp:
+    mov r15d,16<<20
+    cmp r14,r15
+    cmovb r15,r14
+    cmp byte [blob_mode],0
+    jne .vis_uprd
+    mov rdi,[stage]
+    mov rsi,r13
+    mov rdx,r15
+    call stream_to_gpu
+    jmp .vis_updma
+.vis_uprd:
+    mov edi,3
+    mov rsi,r13
+    mov rdx,[stage]
+    mov rcx,r15
+    call bm_blob_read
+.vis_updma:
+    mov rdi,r12
+    mov rsi,[stage]
+    mov rdx,r15
+    call gpu_dma_copy
+    add r12,r15
+    add r13,r15
+    sub r14,r15
     jnz .vis_uplp
+.vis_allocxy:
     mov rdi,1024*768*4
     mov esi,2|8|16
     call alloc_checked
@@ -462,10 +717,31 @@ bm_tr_cont:
     mov al,10
     call bm_emit_ser
 .vis_restore:
+    cmp byte [blob_mode],0
+    jne .vis_restore_blob
     mov rax,[prim_file_base]
     mov [file_base],rax
     mov rax,[prim_file_end]
     mov [file_end],rax
+    jmp .vis_restore_parse
+.vis_restore_blob:
+    xor edi,edi
+    xor esi,esi
+    mov rdx,[blob_win]
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+ENV_GGUF_SIZE]
+    cmp rcx,BLOB_WINDOW_BYTES
+    jbe .vrsz
+    mov ecx,BLOB_WINDOW_BYTES
+.vrsz:
+    call bm_blob_read
+    mov rax,[blob_win]
+    mov [file_base],rax
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+ENV_GGUF_SIZE]
+    add rax,[blob_win]
+    mov [file_end],rax
+.vis_restore_parse:
     call gg_parse_at
     call graph_init
     call tokenizer_init
@@ -758,7 +1034,14 @@ bm_llm_decode_piece:
 ; void bm_llm_prefill(rdi=ids_ptr, rsi=count)
 bm_llm_prefill:
     push rbx
+    cmp byte [vram_blob],0
+    je .llm_wts_base
+    mov rax,[ctx_active]
+    mov rax,[ctx_wts+rax*8]
+    jmp .llm_wts_set
+.llm_wts_base:
     mov rax,[wts_base]
+.llm_wts_set:
     mov [weights],rax
     push rbp
     push r12
@@ -786,7 +1069,14 @@ bm_llm_prefill:
 ; eax=tok_id bm_llm_greedy_head(void)
 bm_llm_greedy_head:
     push rbx
+    cmp byte [vram_blob],0
+    je .llm_wts_base
+    mov rax,[ctx_active]
+    mov rax,[ctx_wts+rax*8]
+    jmp .llm_wts_set
+.llm_wts_base:
     mov rax,[wts_base]
+.llm_wts_set:
     mov [weights],rax
     push rbp
     push r12
@@ -806,7 +1096,14 @@ bm_llm_greedy_head:
 ; eax=tok_id bm_llm_decode_step(edi=tok_id)
 bm_llm_decode_step:
     push rbx
+    cmp byte [vram_blob],0
+    je .llm_wts_base
+    mov rax,[ctx_active]
+    mov rax,[ctx_wts+rax*8]
+    jmp .llm_wts_set
+.llm_wts_base:
     mov rax,[wts_base]
+.llm_wts_set:
     mov [weights],rax
     push rbp
     push r12
@@ -931,6 +1228,10 @@ gpu_alloc:
 gpu_dma_copy:
     mov rax,[bm_env_ptr]
     jmp [rax+ENV_GPU_DMA_COPY]
+
+bm_blob_read:
+    mov rax,[bm_env_ptr]
+    jmp [rax+ENV_BLOB_READ]
 
 gpu_submit_compute:
     mov rax,[bm_env_ptr]
@@ -1107,6 +1408,7 @@ k_bm_ready:     db '*** BARE-METAL LLM ENGINE READY ON REAL RTX 3090 (ZERO LINUX
 k_vis_patch_name: db 'patch_emb.weight'
 k_vis_lcg_scale: dd 0x38000000
 k_vis_half:      dd 0x3f000000
+k_vis_win_offsets: dd 0,2048,65536,1048576,4194304
 
 section .bss
 bm_env_ptr:     resq 1

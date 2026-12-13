@@ -40,6 +40,7 @@ def main():
     X = np.zeros((1024, 1024), dtype=np.float32)
     X[:, :768] = lcg_matrix()
     x = X[:, :768] @ gg.get("patch_emb.weight")[:, :768].T + gg.get("patch_emb.bias") + gg.get("pos_emb.weight")
+    taps = []
     for layer in range(27):
         p = f"blk.{layer}."
         h = ln(x, gg.get(p + "ln1_w"), gg.get(p + "ln1_b"))
@@ -62,6 +63,8 @@ def main():
         fc1 = h2 @ gg.get(p + "fc1.weight")[:, :1152].T + gg.get(p + "fc1.bias")
         g = gelu_tanh(fc1)
         x = x + g @ gg.get(p + "fc2.weight")[:, :4304].T + gg.get(p + "fc2.bias")
+        if layer in (8, 16, 24):
+            taps.append(x.copy())
     final = ln(x, gg.get("post_ln_w"), gg.get("post_ln_b"))
     print("0" + hx(final[0]))
     hs = ln(final, gg.get("conn.ln_in_w"), gg.get("conn.ln_in_b"))
@@ -80,9 +83,18 @@ def main():
     print("6" + hx(fin_t[0]))
     print("7" + hx(fin_t[255]))
     hs_e = gelu_erf(hs_ln)
-    fin_e = ln(hs_e @ gg.get("conn.fc2.weight").T, gg.get("conn.ln_out_w"), gg.get("conn.ln_out_b"))
+    print("4e" + hx(hs_e[0]))
+    fc2_e = hs_e @ gg.get("conn.fc2.weight").T
+    print("5e" + hx(fc2_e[0]))
+    fin_e = ln(fc2_e, gg.get("conn.ln_out_w"), gg.get("conn.ln_out_b"))
     print("6e" + hx(fin_e[0]))
     print("7e" + hx(fin_e[255]))
+    for m in range(3):
+        t = pixel_shuffle(taps[m])
+        t = ln(t, gg.get(f"ds.{m}.ln_w"), gg.get(f"ds.{m}.ln_b"))
+        t = gelu_erf(t @ gg.get(f"ds.{m}.l1.weight")[:, :4608].T + gg.get(f"ds.{m}.l1.bias"))
+        t = t @ gg.get(f"ds.{m}.l2.weight").T + gg.get(f"ds.{m}.l2.bias")
+        print("opq"[m] + hx(t[0]))
 
 
 if __name__ == "__main__":

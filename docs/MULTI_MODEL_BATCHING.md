@@ -297,3 +297,31 @@ decode_step` wrappers forced `[weights]=[wts_base]` on entry —
 correct only in single-region mode; in VRAM mode they must select
 `ctx_wts[ctx_active]`. Symptom was argmax sentinel 0x7fffffff
 (NaN/garbage logits from reading the wrong arch's weights).
+
+### P3-2b slice 2 — ViT elementwise kernels + encoder layer0 front (verified)
+
+New SM86 kernels (warp-per-row, cloned from the `k_norm` pattern):
+`k_vit_ln` (LayerNorm with affine, two-pass mean/var), `k_vit_bias`
+(y = x*scale + bias[col]), `k_vit_add`, `k_vit_gelu` (tanh approx via
+EX2/RCP), `k_vit_softmax` (in-place row softmax, EX2-based).
+
+Critical find: both Q8 GEMV kernels (`k_gemv_q8_1w` and
+`k_gemv_q8_4w`) silently truncate the K-loop at the last full
+1024-element block boundary effect — measured: K=1152 computes with
+effective K=1024 (host comparison confirmed bit-exact against the
+truncated product). Decoder shapes (2048/8192/5120...) are all
+1024-multiples so text decode never noticed. Fix is converter-side:
+pad every ViT GEMM weight's K dim to a multiple of 1024 (zero blocks;
+hidden 2048 stride for activations, zero-filled), which is also
+256-safe. Patch-embed K=768→1024 likewise. Vision GGUF regenerated:
+765 MB.
+
+Verified on RTX 3090 (LCG input, dumps vs host reference):
+patch GEMM (VP), patch-bias + pos-add, LN1 full-width (dumps at
+cols 0/1024/1144 all match), Q projection+bias — Q row0 matches the
+f64 host reference to f32 ULP. Remaining for P3: attention
+(scores via GEMV-f32 needs per-head repack to padded-96 layout +
+softmax kernel + AV), out-proj/MLP/residuals for all 27 layers,
+connector (pixel-shuffle + projection + pos2d + deepstack mergers),
+DeepStack injection into the text decoder, image input plumbing
+(base64 image_url + PPM/PNG decode) and the docling endpoint.

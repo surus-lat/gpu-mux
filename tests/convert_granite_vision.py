@@ -147,7 +147,7 @@ def main():
     for name, kind, hf in plan:
         shp = rows_cols(kind, hf)
         if kind == "q8_mat":
-            pcols = ((shp[1] + 31) // 32) * 32
+            pcols = ((shp[1] + 1023) // 1024) * 1024
             nbytes = shp[0] * (pcols // 32) * 34
         else:
             nbytes = int(np.prod(shp)) * 4
@@ -184,7 +184,7 @@ def main():
         w.write_header(len(plan), meta)
         for (name, kind, hf), (shp, nbytes), o in zip(plan, sizes, offsets):
             if kind == "q8_mat":
-                pcols = ((shp[1] + 31) // 32) * 32
+                pcols = ((shp[1] + 1023) // 1024) * 1024
                 w.tensor_info(name, [pcols, shp[0]], GGUF_Q8_0, o)
             else:
                 w.tensor_info(name, list(shp)[::-1], GGUF_F32, o)
@@ -197,7 +197,7 @@ def main():
                 if m.ndim == 4:
                     m = m.reshape(m.shape[0], -1)
                 m = np.ascontiguousarray(m, dtype=np.float32)
-                pcols = ((m.shape[1] + 31) // 32) * 32
+                pcols = ((m.shape[1] + 1023) // 1024) * 1024
                 if pcols != m.shape[1]:  # Q8_0 block pad (e.g. 4304 -> 4352)
                     m = np.pad(m, ((0, 0), (0, pcols - m.shape[1])))
                 data = quantize_q8_0_rows(m)

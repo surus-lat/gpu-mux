@@ -38,7 +38,8 @@ def main():
     gg = GGUFProv(gguf_path, None)
     W = gg.get("patch_emb.weight")  # [1152, 768] dequantized, GGUF Q8_0
     print("W shape", W.shape, "maxabs", float(np.abs(W).max()))
-    X = lcg_matrix()
+    X = np.zeros((1024, 1024), dtype=np.float32)
+    X[:, :768] = lcg_matrix()
     y0 = W.astype(np.float64) @ X[0].astype(np.float64)
     hexbits = "".join("%08x" % struct.unpack("<I", struct.pack("<f", np.float32(v)))[0]
                       for v in y0[:8])

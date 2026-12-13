@@ -918,4 +918,219 @@ global k_quant_q8_1_vec,k_matvec_q6_k_q8_1
 KERNEL k_profile_marker
     FINISH
 %endif
+; ============================================================================
+; ViT kernels for Granite-Docling vision tower (P3-2b).
+; Warp-per-row elementwise/norm kernels following the k_norm pattern.
+; Grid: grid_x=1 (32 threads), grid_y=rows. Strides in elements.
+; k_vit_ln:    args 0=x 1=w 2=b 3=y | 4=width 5=in_stride 6=out_stride
+;              7=eps(bits) 8=inv_width(bits)     y = LN(x)*w+b
+; k_vit_bias:  args 0=x 1=bias 2=y  | 3=width 4=in_stride 5=out_stride
+;              6=scale(bits)                        y = x*scale+bias[col]
+; k_vit_add:   args 0=x 1=a 2=y     | 3=width 4=in_stride 5=a_stride
+;              6=out_stride                       y = x+a (same shape)
+; k_vit_gelu:  args 0=x 1=y         | 2=width 3=in_stride 4=out_stride
+;              y = GELU-tanh(x)
+; k_vit_softmax: args 0=x(in-place) | 1=width 2=stride
+;              row softmax (3 passes: max, exp+sum, scale)
+; ============================================================================
+KERNEL k_vit_ln
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    PTR R8,2
+    PTR R10,3
+    ARG32 R12,4
+    ARG32 R14,5
+    ARG32 R16,6
+    ARG32 R18,7
+    ARG32 R20,8
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_IMAD_R R22,R2,R16,R0,ALU
+    ADDR R10,R10,R22,4
+    ADDR R6,R6,R0,4
+    ADDR R8,R8,R0,4
+    S_MOV_I R24,0,ALU
+    S_MOV_I R26,0,ALU
+    S_MOV_I R22,0,ALU
+.ln_sum:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FADD_R R24,R30,R24,ALU
+    S_FFMA_R R26,R30,R30,R26,ALU
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .ln_sum,PRED_P0
+    REDUCE R24,R21,S_FADD_R
+    REDUCE R26,R21,S_FADD_R
+    S_FMUL_R R24,R24,R20,ALU
+    S_FMUL_R R26,R26,R20,ALU
+    S_MOV_R R30,R24,ALU
+    S_FMUL_R R30,R30,R30,ALU
+    S_FMUL_I R30,R30,0xBF800000,ALU
+    S_FADD_R R26,R26,R30,ALU
+    S_FADD_R R26,R26,R18,ALU
+    XU MUFU_RSQ,R26,R26
+    S_FMUL_I R24,R24,0xBF800000,ALU
+    S_MOV_I R22,0,ALU
+.ln_apply:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FADD_R R30,R30,R24,ALU
+    S_FMUL_R R30,R30,R26,ALU
+    ADDR R28,R6,R22,4
+    LOAD R32,R28,0
+    S_FMUL_R R30,R30,R32,ALU
+    ADDR R28,R8,R22,4
+    LOAD R32,R28,0
+    S_FADD_R R30,R30,R32,ALU
+    ADDR R28,R10,R22,4
+    PUT R28,0,R30
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .ln_apply,PRED_P0
+    FINISH
+
+KERNEL k_vit_bias
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    PTR R8,2
+    ARG32 R12,3
+    ARG32 R14,4
+    ARG32 R16,5
+    ARG32 R18,6
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_IMAD_R R22,R2,R16,R0,ALU
+    ADDR R8,R8,R22,4
+    ADDR R6,R6,R0,4
+    S_MOV_I R22,0,ALU
+.bs_lp:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    ADDR R28,R6,R22,4
+    LOAD R32,R28,0
+    S_FFMA_R R30,R30,R18,R32,ALU
+    ADDR R28,R8,R22,4
+    PUT R28,0,R30
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .bs_lp,PRED_P0
+    FINISH
+
+KERNEL k_vit_add
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    PTR R8,2
+    ARG32 R12,3
+    ARG32 R14,4
+    ARG32 R16,5
+    ARG32 R18,6
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_IMAD_R R22,R2,R16,R0,ALU
+    ADDR R6,R6,R22,4
+    S_IMAD_R R22,R2,R18,R0,ALU
+    ADDR R8,R8,R22,4
+    S_MOV_I R22,0,ALU
+.ad_lp:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    ADDR R28,R6,R22,4
+    LOAD R32,R28,0
+    S_FADD_R R30,R30,R32,ALU
+    ADDR R28,R8,R22,4
+    PUT R28,0,R30
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .ad_lp,PRED_P0
+    FINISH
+
+KERNEL k_vit_gelu
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    ARG32 R12,2
+    ARG32 R14,3
+    ARG32 R16,4
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_IMAD_R R22,R2,R16,R0,ALU
+    ADDR R6,R6,R22,4
+    S_MOV_I R22,0,ALU
+.gl_lp:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FMUL_R R32,R30,R30,ALU
+    S_FMUL_R R32,R32,R30,ALU
+    S_FMUL_I R32,R32,0x3D372713,ALU
+    S_FADD_R R32,R32,R30,ALU
+    S_FMUL_I R32,R32,0x3F4C422A,ALU
+    S_FADD_R R32,R32,R32,ALU
+    S_FMUL_I R32,R32,0x3FB8AA3B,ALU
+    XU MUFU_EX2,R32,R32
+    S_FADD_I R32,R32,0x3F800000,ALU
+    XU MUFU_RCP,R32,R32
+    S_FMUL_I R32,R32,0xC0000000,ALU
+    S_FADD_I R32,R32,0x3F800000,ALU
+    S_FADD_I R32,R32,0x3F800000,ALU
+    S_FMUL_R R32,R32,R30,ALU
+    S_FMUL_I R32,R32,0x3F000000,ALU
+    ADDR R28,R6,R22,4
+    PUT R28,0,R32
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .gl_lp,PRED_P0
+    FINISH
+
+KERNEL k_vit_softmax
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    ARG32 R12,1
+    ARG32 R14,2
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_MOV_I R24,0xFF800000,ALU
+    S_MOV_I R22,0,ALU
+.sm_max:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FMAX_R R24,R30,R24,ALU
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .sm_max,PRED_P0
+    REDUCE R24,R21,S_FMAX_R
+    S_MOV_I R26,0,ALU
+    S_MOV_I R22,0,ALU
+.sm_exp:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FADD_R R30,R30,R24,ALU
+    S_FMUL_I R30,R30,0x3FB8AA3B,ALU
+    XU MUFU_EX2,R30,R30
+    PUT R28,0,R30
+    S_FADD_R R26,R30,R26,ALU
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .sm_exp,PRED_P0
+    REDUCE R26,R21,S_FADD_R
+    XU MUFU_RCP,R26,R26
+    S_MOV_I R22,0,ALU
+.sm_scale:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FMUL_R R30,R30,R26,ALU
+    PUT R28,0,R30
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .sm_scale,PRED_P0
+    FINISH
+
 sass_end:

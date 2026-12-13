@@ -307,3 +307,20 @@ Techniques that cracked it:
   between a call's return-value test and its store corrupted the
   stored pointer (0x42='B' in ABAR low byte). Test/store first,
   print second, in bring-up code.
+
+- **GEMV K-tail truncation (P3-2b)**: `k_gemv_q8_1w` and
+  `k_gemv_q8_4w` both drop the K tail beyond the last full block:
+  measured K=1152 computes as K=1024 (bit-exact vs host truncated
+  product), while K=768 (exact 3x256) is exact. Text shapes are all
+  1024-multiples so decode never noticed. Fix at conversion time:
+  pad GEMM K dims to a multiple of 1024 with zero blocks and pad
+  activation strides to match (zero-filled). Do NOT patch the proven
+  decoder kernels for this until a tail-safe variant is budgeted.
+- **Row-stride units**: GEMV `row_stride` arg is BYTES per weight row
+  ((K/32)*34 for Q8_0). A wrong stride (2176 vs 1088) presents as
+  output row i = correct row 2i — check element mapping against
+  host row-by-row before suspecting the kernel math.
+- **Warp-per-row kernel pattern**: one warp per row, lanes stride
+  the row, REDUCE (butterfly) for sum/max. Works for arbitrary
+  widths (1152 = 36 iterations). Two REDUCEs in sequence are safe
+  (macro only touches value+scratch regs).

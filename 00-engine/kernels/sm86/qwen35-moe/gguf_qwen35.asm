@@ -41,6 +41,13 @@ vis_x_va: resq 1
 vis_y_va: resq 1
 vis_reg_base: resq 1
 vis_patch_off: resq 1
+vis_xb: resq 1
+vis_lnb: resq 1
+vis_qb: resq 1
+vis_kb: resq 1
+vis_vb: resq 1
+vis_zero: resq 1
+vis_tva: resq 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

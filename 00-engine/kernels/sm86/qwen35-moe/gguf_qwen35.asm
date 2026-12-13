@@ -48,6 +48,16 @@ vis_kb: resq 1
 vis_vb: resq 1
 vis_zero: resq 1
 vis_tva: resq 1
+vis_qh: resq 1
+vis_kh: resq 1
+vis_vt: resq 1
+vis_scores: resq 1
+vis_attnp: resq 1
+vis_attnpad: resq 1
+vis_sys: resq 1
+vis_hcnt: resq 1
+vis_p1: resq 1
+vis_p2: resq 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

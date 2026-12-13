@@ -350,3 +350,19 @@ Techniques that cracked it:
   length; `blk.0.fc1.weight` is 16 chars, `blk.0.fc1.bias` 14 (count
   them, don't eyeball). A wrong length returns null and the GEMV
   silently reads garbage weights — dumps go huge/NaN, not crashy.
+- **Padded-column scratch hygiene (multi-layer loops)**: repack
+  buffers padded to width 96 but written only to column 72 carry
+  STALE data in the padding when the staging buffer (e.g. `vis_sys`)
+  is reused across layers — layer 0 passes only because fresh
+  sysmem pages are zero. Symptom arrives one layer late, downstream
+  of correct-looking dumps. Rule: zero the staging buffer before
+  every repack whose consumer GEMV reads the padded width, or zero
+  the padding columns explicitly. Same class as the `vis_zero`
+  sizing rule: any buffer a kernel reads beyond the valid region
+  must be zero by construction, every iteration.
+- **Softmax max sign**: `exp(x + max)` instead of `exp(x - max)` is
+  silently correct (common factor cancels in normalization) until
+  `x + max > ~88` overflows f32 and the whole row goes NaN — a
+  data-dependent cliff layers away from the cause. When a softmax
+  works for small scores and NaNs for large ones, check the sign of
+  the max term first.

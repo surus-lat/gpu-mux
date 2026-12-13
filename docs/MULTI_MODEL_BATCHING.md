@@ -362,3 +362,28 @@ finite (fc2's zero-padded weight columns neutralize them). (2) The
 largest zero-fill width (5120 floats). Dual template restored and
 re-verified (ep-b '42' dt=0.1s, sha256 b21adf51...). Next: loop the
 encoder layer x27 (parameterize layer index), connector, DeepStack.
+
+### P3-2b full encoder x27 — VERIFIED on RTX 3090 (2026-12-13, commit f07beaf)
+
+The layer body (LN1/QKV/attention/LN2/MLP) is unrolled x27 by
+`tests/gen_vision_unroll.py` (per-layer tensor-name strings
+`blk.N.*`, local labels suffixed per copy, allocations hoisted once
+before layer 0, tap dumps after layers 8/16/24 and final). All 27
+layers execute in Ring-0; tap outputs (layers 8/16/24) and the
+layer-26 output match the host reference
+(`tests/ref_vision_27layer.py`) to a few f32 ULP. Two bugs surfaced
+only beyond layer 0 and are fixed in-tree:
+(1) Q/K repack buffers are width-96 padded but the CPU repack writes
+only 72 columns per row — the CE copy transfers the whole buffer
+from the shared `vis_sys` scratch, whose padding columns hold stale
+data from previous layers (layer 0 was saved only because fresh
+sysmem pages are zero). Fix: zero `vis_sys` before each Q/K repack.
+(2) `k_vit_softmax` added the row max instead of subtracting it:
+softmax is invariant to the common factor until `exp(x+max)`
+overflows to Inf at x+max > ~88 (layer 2 scores reach 58+58) and
+everything becomes NaN. Fix: negate the max after REDUCE.
+Dual template restored and re-verified (ep-b '42' dt=0.1s,
+sha256 8f391955...). Next: connector (post_ln -> pixel-shuffle ->
+projection -> +2D pos -> gelu-erf/ln_mid/fc2/ln_out), DeepStack
+mergers from taps 8/16/24, injection into the text decoder, and the
+image endpoint.

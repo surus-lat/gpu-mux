@@ -387,3 +387,25 @@ sha256 8f391955...). Next: connector (post_ln -> pixel-shuffle ->
 projection -> +2D pos -> gelu-erf/ln_mid/fc2/ln_out), DeepStack
 mergers from taps 8/16/24, injection into the text decoder, and the
 image endpoint.
+
+### P3-2b connector — VERIFIED on RTX 3090 (2026-12-13, commit d9ca4d2)
+
+post_ln -> ln_in -> pixel_shuffle(2) -> projection (4608->2048,
+K padded 5120) -> +pos2d -> ln_mid -> GELU -> fc2 -> ln_out runs
+in Ring-0; stage dumps 0..7 (incl. token 0 and token 255 of the 256
+image features) match `tests/ref_vision_connector.py` to a few f32
+ULP. The engine currently uses GELU-tanh where the model uses
+GELU-erf; measured final-token difference vs the erf path is
+~1e-4 relative (ref lines 6e/7e) — an exact erf kernel is the
+follow-up before DeepStack injection precision matters. Bugs found
+and fixed along the way: pixel-shuffle chunk copy was 144 qwords
+instead of 576 (1152 floats = 4608 B); in-place ln_in must pass
+in_stride=2048 (the actual lnb stride), not 1152 — mismatched
+strides silently permute rows by the 1152/2048 factor; the LN
+kernel's slot8 arg is 1/width (0x3a638e39 is 1/1152 — ln_mid/ln_out
+at width 2048 need 0x3a000000); `conn.pos2d` is 10 chars, not 11.
+Dual template restored and re-verified (ep-b '42' dt=0.1s,
+sha256 808ea482...). Next: GELU-erf kernel, DeepStack mergers from
+taps 8/16/24 (need tap outputs saved — currently only dumped),
+injection into text-decoder layers 0/1/2, image input plumbing and
+the docling endpoint.

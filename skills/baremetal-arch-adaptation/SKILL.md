@@ -366,3 +366,19 @@ Techniques that cracked it:
   data-dependent cliff layers away from the cause. When a softmax
   works for small scores and NaNs for large ones, check the sign of
   the max term first.
+- **LN kernel inv_width arg is width-dependent**: slot8
+  (`args+0x40`) is 1/width, hardcoded 0x3a638e39 (=1/1152) from the
+  encoder launches. Reusing it at width 2048 (ln_mid/ln_out)
+  silently computes wrong mean/var — outputs look plausible but
+  are off by per-element varying ratios. Pass 0x3a000000 (1/2048)
+  for width-2048 launches.
+- **In-place LN with mismatched strides permutes rows**: ln_in
+  in-place on the stride-2048 lnb buffer with in_stride=1152 made
+  the kernel read rows at the wrong stride, permuting tokens by
+  the 1152/2048 factor — symptoms appear downstream (shuffle
+  output wrong from row 1 on, row 0 fine). In-place elementwise
+  kernels still need in_stride == the buffer's actual stride.
+- **qword counts in rep movsq**: a 1152-float chunk is 4608 bytes =
+  576 qwords, not 144 (1152/8). Unit confusion here packs chunks
+  at 1/4 stride and leaves zero/garbage gaps that downstream
+  GEMVs happily sum.

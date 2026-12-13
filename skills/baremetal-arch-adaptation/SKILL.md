@@ -397,3 +397,13 @@ Techniques that cracked it:
   8/16/24; the CE copy to VA 0 hung the guest mid-encoder with
   stage leftovers masquerading as dump data. Hoist all allocs
   before the first producer.
+- **Mid-graph flush + CE overwrite as an injection seam**: the
+  dynamic graph builder already flushes mid-emission for debug
+  dumps (`.ef_dump_sx`); the same seam (flush -> CE copy ->
+  resume emitting) overwrites embedding rows with multimodal
+  features without a custom kernel, and per-layer additive
+  injections are just an extra emitted elementwise kernel
+  restricted to a contiguous row range via pointer offset +
+  grid_y=256. Gate on arch + a flag set only when the vision
+  pipeline has produced features, so text-only ISOs never touch
+  the path.

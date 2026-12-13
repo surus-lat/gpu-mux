@@ -435,3 +435,31 @@ image_token_id positions), real image input (base64 -> PPM/PNG ->
 512px tile -> patchify, replacing the LCG), and the HTTP endpoint.
 Dual template restored and re-verified (ep-b '42' dt=0.1s,
 sha256 5d1dbd12...).
+
+### P3-2b input path + injection hooks (2026-12-13, commit 5c60598)
+
+The LCG diagnostic input is replaced by a procedural-gradient
+512x512 image patchified in-engine (channel-major patch layout,
+(v/255 - 0.5)/0.5 normalization — assumed processor defaults, no
+preprocessor_config.json in the local model dir). VP dump matches
+`tests/ref_vision_patchgrad.py`; the full connector + DeepStack
+dumps 0-7/o/p/q on the gradient path match
+`tests/ref_vision_connector_grad.py` to a few ULP. Connector
+output (scaled x12 to match the converter-folded embedding table)
+is persisted to `vis_imgfeat`, DeepStack outputs to
+`vis_dsout0/1/2` (allocated with the other hoisted buffers). When
+the vision slot is present, `g_img_inject=1` with position 1:
+`emit_forward_layers` flushes after emit_embed and CE-overwrites
+sx rows [pos, pos+256) with the image features, then emits
+`k_vit_add` DeepStack adds after decoder layers 0/1/2 (rows
+[pos, pos+256) only). Verified on a granite+vision ISO: HEALTH,
+ep-b unaffected, ep-a chat shows the same pre-existing ~39 s
+eos-reset as the no-vision baseline (guest stays alive, injection
+executes without crashing) — output-level verification of
+injection is blocked by that granite termination issue, not by
+the hooks. Remaining: HTTP image input (image_url/base64 ->
+PPM/PNG decode -> patchify at request time; vision pipeline is
+currently init-time only), tokenizer production of 256
+image_token positions, and the granite eos/reset fix.
+Dual template restored and re-verified (ep-b '42' dt=0.1s,
+sha256 12d5f1bb...; no vision slot => injection inactive).

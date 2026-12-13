@@ -698,26 +698,42 @@ vis_gate:
     call alloc_checked
     mov [vis_y_va],rax
     mov rbx,[vis_x_va]
-    mov eax,12345
-    mov r12d,1024
-.vis_lcg_row:
-    mov ecx,768
-.vis_lcg:
-    imul eax,eax,1103515245
-    add eax,12345
-    mov edx,eax
-    shr edx,16
-    and edx,32767
+    xor r8d,r8d
+.vp_prow:
+    xor ecx,ecx
+.vp_pk:
+    mov edx,ecx
+    shr edx,8
+    imul edx,edx,85
+    mov eax,ecx
+    shr eax,4
+    and eax,15
+    mov r9d,r8d
+    shr r9d,5
+    shl r9d,4
+    add eax,r9d
+    shl eax,1
+    add edx,eax
+    mov eax,r8d
+    and eax,31
+    shl eax,4
+    mov r9d,ecx
+    and r9d,15
+    add eax,r9d
+    add edx,eax
+    and edx,255
     cvtsi2ss xmm0,edx
-    mulss xmm0,[k_vis_lcg_scale]
-    subss xmm0,[k_vis_half]
+    mulss xmm0,[k_vis_patch_scale]
+    subss xmm0,[k_vis_one]
     movss [rbx],xmm0
     add rbx,4
-    dec ecx
-    jnz .vis_lcg
+    inc ecx
+    cmp ecx,768
+    jb .vp_pk
     add rbx,1024
-    dec r12d
-    jnz .vis_lcg_row
+    inc r8d
+    cmp r8d,1024
+    jb .vp_prow
     sfence
     mov rax,[qmd_pool]
     mov [target_pool],rax
@@ -940,6 +956,22 @@ vis_gate:
     xor esi,esi
     call alloc_checked
     mov [vis_tap2],rax
+    mov rdi,256*2048*4
+    xor esi,esi
+    call alloc_checked
+    mov [vis_imgfeat],rax
+    mov rdi,256*2048*4
+    xor esi,esi
+    call alloc_checked
+    mov [vis_dsout0],rax
+    mov rdi,256*2048*4
+    xor esi,esi
+    call alloc_checked
+    mov [vis_dsout1],rax
+    mov rdi,256*2048*4
+    xor esi,esi
+    call alloc_checked
+    mov [vis_dsout2],rax
     mov rax,[qmd_pool]
     mov [target_pool],rax
     lea rdi,[args]
@@ -41541,6 +41573,40 @@ vis_gate:
 .conn_d7dn:
     mov al,10
     call bm_emit_ser
+    mov rdi,[vis_imgfeat]
+    mov rsi,[vis_qb]
+    mov rdx,256*2048*4
+    call gpu_dma_copy
+    sfence
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,[vis_imgfeat]
+    mov [args+0x00],rax
+    mov rax,[vis_zero]
+    mov [args+0x08],rax
+    mov rax,[vis_imgfeat]
+    mov [args+0x10],rax
+    mov dword [args+0x18],2048
+    mov dword [args+0x20],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x30],0x41400000
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_vit_bias
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    mov byte [g_img_inject],1
+    mov qword [g_img_pos],1
     ; ---- DeepStack merger 0 (tap layer 8) ----
     mov rdi,[stage]
     mov rsi,[vis_tap0]
@@ -41802,6 +41868,11 @@ vis_gate:
     mov esi,1
     call launch_ex
     call flush_graph
+    mov rdi,[vis_dsout0]
+    mov rsi,[vis_qb]
+    mov rdx,256*2048*4
+    call gpu_dma_copy
+    sfence
     mov rdi,[stage]
     mov rsi,[vis_qb]
     mov rdx,32
@@ -42082,6 +42153,11 @@ vis_gate:
     mov esi,1
     call launch_ex
     call flush_graph
+    mov rdi,[vis_dsout1]
+    mov rsi,[vis_qb]
+    mov rdx,256*2048*4
+    call gpu_dma_copy
+    sfence
     mov rdi,[stage]
     mov rsi,[vis_qb]
     mov rdx,32
@@ -42362,6 +42438,11 @@ vis_gate:
     mov esi,1
     call launch_ex
     call flush_graph
+    mov rdi,[vis_dsout2]
+    mov rsi,[vis_qb]
+    mov rdx,256*2048*4
+    call gpu_dma_copy
+    sfence
     mov rdi,[stage]
     mov rsi,[vis_qb]
     mov rdx,32
@@ -43090,6 +43171,8 @@ k_vis_v_b: db 'blk.0.v.bias'
 k_vis_out_w: db 'blk.0.out.weight'
 k_vis_out_b: db 'blk.0.out.bias'
 k_vis_attn_scale: dd 0x3df15bef
+k_vis_patch_scale: dd 0x3c008081
+k_vis_one: dd 0x3f800000
 k_ds0_lnw: db 'ds.0.ln_w'
 k_ds0_lnb: db 'ds.0.ln_b'
 k_ds0_l1w: db 'ds.0.l1.weight'

@@ -63,6 +63,12 @@ vis_fc1b: resq 1
 vis_tap0: resq 1
 vis_tap1: resq 1
 vis_tap2: resq 1
+vis_imgfeat: resq 1
+vis_dsout0: resq 1
+vis_dsout1: resq 1
+vis_dsout2: resq 1
+g_img_pos: resq 1
+g_img_inject: resb 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

@@ -1965,6 +1965,20 @@ emit_forward_layers:
     pop rdi
     call emit_embed
     call .ef_dump_sx
+    cmp byte [is_granite],0
+    je .no_img
+    cmp byte [g_img_inject],0
+    je .no_img
+    call flush_graph
+    mov rdi,[sx]
+    mov rax,[g_img_pos]
+    shl rax,13
+    add rdi,rax
+    mov rsi,[vis_imgfeat]
+    mov rdx,256*2048*4
+    call gpu_dma_copy
+    sfence
+.no_img:
     cmp byte [is_qwen4],0
     je .emb_q35
     ARG64_AT 0x00,[sx]
@@ -1986,6 +2000,32 @@ emit_forward_layers:
     lea r14,[state_ptrs]
 .layer:
     call emit_one_layer
+    cmp r12d,3
+    jae .no_ds
+    cmp byte [is_granite],0
+    je .no_ds
+    cmp byte [g_img_inject],0
+    je .no_ds
+    mov rax,[sx]
+    mov rcx,[g_img_pos]
+    shl rcx,13
+    add rax,rcx
+    mov [args+0x00],rax
+    mov [args+0x10],rax
+    lea rcx,[vis_dsout0]
+    mov rax,[rcx+r12*8]
+    mov [args+0x08],rax
+    mov dword [args+0x18],2048
+    mov dword [args+0x1c],2048
+    mov dword [args+0x20],2048
+    mov dword [args+0x24],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x2c],2048
+    mov dword [args+0x30],2048
+    mov dword [grid_y],256
+    mov dword [grid_z],1
+    OP_EX k_vit_add,1,32,48,1024
+.no_ds:
     inc r12
     add r13,320
     add r14,16

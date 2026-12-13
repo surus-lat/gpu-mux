@@ -333,3 +333,20 @@ Techniques that cracked it:
   GEMV-f32 parallel reduction order differs from host sequential
   sums: expect a few f32 ULP of divergence (rel ~1e-5) vs numpy
   references — judge by relative error, not bit equality.
+- **Elementwise warp-per-row kernels assume width % 32 == 0**: the
+  loop bounds `i < width` but indexes `lane + i`, so a width like
+  4304 (= 32*134 + 16) writes 16 garbage columns past the end of
+  every row. Symptom: dumps fine at cols 0..7, downstream GEMV sums
+  NaN because the padding region holds Inf/garbage instead of zeros.
+  Workaround without touching proven kernels: run the elementwise
+  pass at the next multiple-of-32 width (4352) with bias staged in
+  sysmem plus appended zeros so overshoot reads stay finite, and let
+  the consumer GEMV's zero-padded weight columns neutralize them.
+  A kernel-side fix (predicate the store on `lane+i < width`) is the
+  durable answer when budgeted. Zero-fill scratch buffers must be
+  CPU-zeroed after alloc (bump-pool pages are NOT guaranteed zero
+  beyond the first pages) and sized >= the largest width zero-filled.
+- **Tensor name lengths**: `vis_find_tensor` matches by exact byte
+  length; `blk.0.fc1.weight` is 16 chars, `blk.0.fc1.bias` 14 (count
+  them, don't eyeball). A wrong length returns null and the GEMV
+  silently reads garbage weights — dumps go huge/NaN, not crashy.

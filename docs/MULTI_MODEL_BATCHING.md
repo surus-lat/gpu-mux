@@ -344,3 +344,21 @@ dual text template (granite+qwen, ep-b '42' dt=0.1s) re-verified
 after restoring the template ISO (sha256 2bfd4361...).
 Next: layer-0 back half (LN2/MLP), loop x27 layers, connector,
 DeepStack, image endpoint.
+
+### P3-2b layer0 back half — VERIFIED on RTX 3090 (2026-12-13, commit 006dd60)
+
+LN2 + MLP (fc1 GEMV M=4304/K=2048 -> bias -> GELU-tanh -> fc2 GEMV
+M=1152/K=5120 padded -> bias) + residual, all in Ring-0 SASS. Dumps
+N/F/D/G/E/C/B match `tests/ref_vision_layer0back.py` to a few f32 ULP.
+Layout: fc1 GEMV writes packed [1024][4304]; bias+GELU write into the
+padded-stride-5120 buffer fc2 consumes (zero-filled first). Two traps
+found and fixed: (1) elementwise warp-per-row kernels bound the loop
+by `i < width` but index `lane+i` — width 4304 (not a multiple of 32)
+overshoots 16 columns of garbage into the padding, which fc2 then
+sums into NaNs; workaround runs bias/GELU at width 4352 with the bias
+tensor staged in sysmem plus 48 appended zeros so every read is
+finite (fc2's zero-padded weight columns neutralize them). (2) The
+`vis_zero` scratch must be CPU-zeroed after alloc and sized >= the
+largest zero-fill width (5120 floats). Dual template restored and
+re-verified (ep-b '42' dt=0.1s, sha256 b21adf51...). Next: loop the
+encoder layer x27 (parameterize layer index), connector, DeepStack.

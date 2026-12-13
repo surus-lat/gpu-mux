@@ -409,3 +409,29 @@ sha256 808ea482...). Next: GELU-erf kernel, DeepStack mergers from
 taps 8/16/24 (need tap outputs saved — currently only dumped),
 injection into text-decoder layers 0/1/2, image input plumbing and
 the docling endpoint.
+
+### P3-2b GELU-erf kernel + DeepStack mergers — VERIFIED (2026-12-13, commit 905aa94)
+
+New `k_vit_gelu_erf` (Abramowitz-Stegun 7.1.26 via EX2/RCP,
+bitwise sign extraction) replaces the tanh approximation in the
+connector; dumps 4/5/6/7 now match the erf host path
+(`tests/ref_vision_connector.py` lines 4e/5e/6e/7e) to a few ULP.
+The first version used FSETP/FSEL for the sign: the selected sign
+register read back 0 (gelu degenerates to exactly 0.5*x — the
+signature that exposed it), so the sign is now extracted bitwise
+(LOP3 AND/OR with 0x80000000/0x3f800000). Isolation method that
+worked: temporarily make the kernel store intermediate stages
+(poly*e, then erf_abs) and compare each against f32 simulation.
+DeepStack mergers for taps 8/16/24 now persist the encoder tap
+outputs (CE copy right after each tap dump; buffers allocated with
+the other hoisted allocs — allocating them at connector time left
+the pointers at VA 0 during the encoder taps and hung the CE) and
+run shuffle -> LN(4608) -> l1 -> bias -> GELU-erf -> l2 -> bias in
+Ring-0; outputs o/p/q match the host mergers to a few ULP.
+Remaining for a usable docling endpoint: inject image features +
+DeepStack outputs into text-decoder layers 0/1/2 (needs the text
+prefill path to accept 256 precomputed image tokens at
+image_token_id positions), real image input (base64 -> PPM/PNG ->
+512px tile -> patchify, replacing the LCG), and the HTTP endpoint.
+Dual template restored and re-verified (ep-b '42' dt=0.1s,
+sha256 5d1dbd12...).

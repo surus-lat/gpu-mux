@@ -382,3 +382,18 @@ Techniques that cracked it:
   576 qwords, not 144 (1152/8). Unit confusion here packs chunks
   at 1/4 stride and leaves zero/garbage gaps that downstream
   GEMVs happily sum.
+- **Sign selection via FSETP/FSEL produced 0 in a new kernel**:
+  the FSEL destination read back zero (ctrl/latency encoding trap
+  in this macro system), so gelu degenerated to exactly 0.5*x —
+  recognizable because implied erf came out 0.0000 for every
+  element. Bitwise sign extraction (LOP3_AND 0x80000000 then
+  LOP3_OR 0x3f800000) is robust and predicate-free; prefer it for
+  sign-of-float work in new kernels. Kernel-stage isolation
+  (store poly*e, then erf_abs) pinpointed the failing stage in
+  two boots instead of guessing.
+- **Buffers written by early stages must be allocated before those
+  stages run**: tap-persistence buffers allocated at connector
+  time were still VA 0 when the encoder taps fired at layers
+  8/16/24; the CE copy to VA 0 hung the guest mid-encoder with
+  stage leftovers masquerading as dump data. Hoist all allocs
+  before the first producer.

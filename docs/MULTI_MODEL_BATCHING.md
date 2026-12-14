@@ -463,3 +463,23 @@ currently init-time only), tokenizer production of 256
 image_token positions, and the granite eos/reset fix.
 Dual template restored and re-verified (ep-b '42' dt=0.1s,
 sha256 12d5f1bb...; no vision slot => injection inactive).
+
+### P3-2b vision pipeline callable + PPM input path (2026-12-14, commit 3484a9d)
+
+The whole vision block (parse -> patchify -> encoder x27 ->
+connector -> DeepStack -> persist) is now `vis_pipeline`, a
+callable subroutine: init calls it once (unchanged behavior,
+VP/dump values identical to the pre-refactor gradient boot), and
+request-time code can call it again after supplying a PPM.
+`g_ppm_buf` (800 KB sysmem, allocated on first pipeline entry)
+holds a P6 PPM; `ppm_parse` validates the header and sets
+`g_ppm_data`/`g_ppm_ready`. Patchify reads pixels from the PPM
+when ready (else the procedural gradient). Verified: VP dump
+identical with the PPM path active. Still pending: HTTP
+image_url extraction (base64 decode -> PPM buffer -> call
+vis_pipeline at request time; PPM data URLs only — PNG/JPEG
+decode in Ring-0 is a later slice), tokenizer production of the
+256 image_token positions, and the granite eos/reset fix
+(`docs/issues/granite-eos-reset.md`, GitHub issue pending token).
+Dual template restored and re-verified (ep-b '42' dt=0.1s,
+sha256 8d208fd9...).

@@ -483,3 +483,20 @@ decode in Ring-0 is a later slice), tokenizer production of the
 (`docs/issues/granite-eos-reset.md`, GitHub issue pending token).
 Dual template restored and re-verified (ep-b '42' dt=0.1s,
 sha256 8d208fd9...).
+
+
+### Switch-back + image-trigger closure (2026-12-14, commits ed5ad9d/c007211/0db57f5)
+
+- Granite eos stop fixed (LLM_INFO_TOK_EOS=104; granite eos 100257). See
+  docs/issues/granite-eos-reset.md (resolved).
+- HTTP image trigger verified end-to-end on hardware: image_url data URL
+  (PPM) -> base64 decode -> vis_pipeline rerun -> 256x100337 token synthesis
+  -> granite 200 (dt=6.8s on 64x64 PPM). Output-level image understanding
+  (real document photos, x12 imgfeat scale assumption) still pending a
+  realistic-image test.
+- ep-a-after-ep-b fixed: per-context dec_tot_cnt/dec_fwd_cnt saved/restored
+  in bm_ctx_switch; TCP idle eviction no longer closes the in-flight HTTP
+  connection (http_cur_tcb/http_outer_tcb pinning); bounded semaphore wait.
+  Alternating ep-a/ep-b all 200 at dt<=0.7s. Dual template restored and
+  re-verified (sha256 681cc8a41f45d33cf1e23ec7f053514a6e9cb0fd82db745970da9907ce445037).
+  All git work pushed to origin main (auth restored 2026-12-14).

@@ -27,7 +27,6 @@ data_bytes: resq 1
 is_qwen4: resb 1
 is_granite: resb 1
 gg_eos_id: resd 1
-gg_stage: resb 1
 prim_file_base: resq 1
 prim_file_end: resq 1
 arch2_present: resb 1
@@ -160,7 +159,6 @@ gg_parse_at:
     ja fail_gguf
     mov [meta_count],rax
     mov r14,rax
-    mov byte [gg_stage],1
     lea r15,[metadata]
 .meta:
     test r14,r14
@@ -202,7 +200,6 @@ gg_parse_at:
     add r15,16
     dec r14
     jmp .meta
-    mov byte [gg_stage],2
 .tensors:
     lea r15,[tensor_index]
     mov r14,[tensor_count]
@@ -260,7 +257,6 @@ gg_parse_at:
     add r15,tensor_size
     dec r14
     jnz .tensor
-    mov byte [gg_stage],3
     mov r13,rsi
     lea rdi,[key_alignment]
     call gg_meta
@@ -285,7 +281,6 @@ gg_parse_at:
     mov rax,[file_end]
     sub rax,r13
     jc fail_gguf
-    mov byte [gg_stage],4
     mov [data_bytes],rax
     lea r15,[tensor_index]
     mov r14,[tensor_count]
@@ -297,7 +292,6 @@ gg_parse_at:
     jb fail_gguf
     add r15,tensor_size
     dec r14
-    mov byte [gg_stage],5
     jnz .span
     lea rdi,[key_arch]
     call gg_meta
@@ -344,7 +338,6 @@ gg_parse_at:
     jne .eos_done
     mov eax,[rax+4]
     mov [gg_eos_id],eax
-    mov byte [gg_stage],6
 .eos_done:
     ret
 ; Create a row-contiguous sub-tensor descriptor in extra_tensors[].
@@ -612,9 +605,5 @@ gg_lookup:
     cmove rax,[r8+8]
     ret
 fail_gguf:
-    movzx eax,byte [gg_stage]
-    call eng_hex32
-    mov al,'F'
-    call bm_emit_ser
     lea rdi,[bad_gguf]
     jmp fatal

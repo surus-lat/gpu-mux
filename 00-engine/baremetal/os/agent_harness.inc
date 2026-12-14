@@ -2698,13 +2698,7 @@ agent_run_steps:
     mov [q35_hud_metrics+HM_PEAK_TPS10],r14
 .hud_ref:
     mov edi,3
-    push rdi
-    lea rdi,[k_hndbgH1]
-    call hndbg_puts
-    pop rdi
     call tui_hud_refresh
-    lea rdi,[k_hndbgH2]
-    call hndbg_puts
 
     add rsp,64
     pop r15
@@ -3021,8 +3015,6 @@ agent_http_generate:
     mov r8d,[rsp+16]
     mov r9d,1                           ; is_http = 1
     call agent_run_steps
-    lea rdi,[k_hndbgGR]
-    call hndbg_puts
 
     ; Populate HTTP out_stats
     mov rbx,[rsp+8]

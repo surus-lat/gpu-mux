@@ -1377,10 +1377,6 @@ http_handle_chat:
     inc r9
     jmp .img_find
 .img_found:
-    mov eax,1
-    lea rdi,[k_hndbgT]
-    call hndbg_puts
-    call hndbg_hex32
     lea rsi,[r14+r9]
     mov r8,r15
     sub r8,r9
@@ -1393,10 +1389,6 @@ http_handle_chat:
     dec r8
     jmp .img_comma
 .img_b64:
-    mov eax,2
-    lea rdi,[k_hndbgT]
-    call hndbg_puts
-    call hndbg_hex32
     inc rsi
     dec r8
     mov r10,rsi
@@ -1417,10 +1409,6 @@ http_handle_chat:
     mov r8,rdx
     mov rdi,[q35_env+296]
     call b64_decode
-    mov eax,3
-    lea rdi,[k_hndbgT]
-    call hndbg_puts
-    call hndbg_hex32
     mov qword [q35_env+288],1
     mov byte [g_http_image],1
     mov qword [g_http_imgpos],0
@@ -1551,12 +1539,6 @@ http_handle_chat:
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_cmpl_0a]
     call http_buf_puts
-    push rdi
-    mov eax,1
-    lea rdi,[k_hndbgJ]
-    call hndbg_puts
-    call hndbg_hex32
-    pop rdi
 %ifdef QWEN35_ENGINE
     mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
     test rsi,rsi
@@ -1567,21 +1549,9 @@ http_handle_chat:
     call http_buf_puts
     lea rsi,[k_cmpl_0b]
     call http_buf_puts
-    push rdi
-    mov eax,2
-    lea rdi,[k_hndbgJ]
-    call hndbg_puts
-    call hndbg_hex32
-    pop rdi
     lea rsi,[http_gen_buf]
     mov edx,[http_gen_len]
     call json_escape_append
-    push rdi
-    mov eax,3
-    lea rdi,[k_hndbgJ]
-    call hndbg_puts
-    call hndbg_hex32
-    pop rdi
     lea rsi,[k_cmpl_1]
     call http_buf_puts
     lea rsi,[k_fin_stop]
@@ -1590,12 +1560,6 @@ http_handle_chat:
     lea rsi,[k_fin_length]
 .fr_ok:
     call http_buf_puts
-    push rdi
-    mov eax,4
-    lea rdi,[k_hndbgJ]
-    call hndbg_puts
-    call hndbg_hex32
-    pop rdi
     lea rsi,[k_cmpl_2]
     call http_buf_puts
     mov rax,[http_gen_stats+HSTAT_PROMPT_TOKS]
@@ -1611,12 +1575,6 @@ http_handle_chat:
     call http_buf_u64
     lea rsi,[k_cmpl_5]
     call http_buf_puts
-    push rdi
-    mov eax,5
-    lea rdi,[k_hndbgJ]
-    call hndbg_puts
-    call hndbg_hex32
-    pop rdi
 
     lea rcx,[http_resp_buf]
     mov r8,rdi
@@ -1836,6 +1794,8 @@ http_nested_begin:
     push r13
     push r14
     push r15
+    mov rax,[http_cur_tcb]
+    mov [http_outer_tcb],rax
     lea rbx,[nested_scalars]
     mov eax,[http_gen_len]
     mov [rbx+0],rax
@@ -1908,6 +1868,9 @@ http_nested_end:
     push r13
     push r14
     push r15
+    mov rax,[http_outer_tcb]
+    mov [http_cur_tcb],rax
+    mov qword [http_outer_tcb],0
     lea rdi,[agent_tok_ids]
     lea rsi,[nested_save_tokids]
     mov ecx,16384
@@ -2238,6 +2201,7 @@ http_try_handle:
     sub rsp,80
     ; Method and path slices, body length, header end offset, formatted Host.
     mov rbx,rdi
+    mov [http_cur_tcb],rbx
     mov r12,[rbx+TCB_RX_PTR]
     mov r13d,[rbx+TCB_RX_LEN]
     cmp r13d,TCP_RX_BUF_CAP

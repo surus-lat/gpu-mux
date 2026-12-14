@@ -258,6 +258,10 @@ tcp_alloc_conn:
 .lp3:
     cmp byte [rbx+TCB_STATE],TCP_ESTABLISHED
     jne .nxt3
+    cmp rbx,[http_cur_tcb]
+    je .nxt3
+    cmp rbx,[http_outer_tcb]
+    je .nxt3
     cmp dword [rbx+TCB_RX_LEN],0
     jne .nxt3
     cmp dword [rbx+TCB_TX_UNACKED],0
@@ -330,6 +334,11 @@ tcp_alloc_conn:
 ; tcp_close_slot(rdi=tcb)
 ; ----------------------------------------------------------------------------
 tcp_close_slot:
+.cl_noprint:
+    cmp rdi,[http_cur_tcb]
+    jne .cl_keep
+    mov qword [http_cur_tcb],0
+.cl_keep:
     mov byte [rdi+TCB_STATE],TCP_CLOSED
     mov byte [rdi+TCB_FLAGS],0
     mov dword [rdi+TCB_RX_LEN],0
@@ -918,6 +927,10 @@ net_tcp_tick:
 .lp:
     movzx eax,byte [rbx+TCB_STATE]
     cmp eax,TCP_CLOSED
+    je .nxt
+    cmp rbx,[http_cur_tcb]
+    je .nxt
+    cmp rbx,[http_outer_tcb]
     je .nxt
 
     ; Retransmit unacked TX data if stuck >250ms

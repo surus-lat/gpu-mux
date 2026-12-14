@@ -527,6 +527,8 @@ g_http_nested:      resb 1
 g_http_image:       resb 1
 g_http_imgpos:      resq 1
 g_http_imgpos_valid: resb 1
+http_cur_tcb:       resq 1
+http_outer_tcb:     resq 1
 g_wts2_present:     resb 1
 g_http_defer_close: resb 1
 resb 7

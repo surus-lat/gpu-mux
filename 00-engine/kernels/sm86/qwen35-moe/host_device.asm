@@ -513,7 +513,19 @@ submit_decode_and_wait:
     mov rdi,[ctrl]
     add rdi,0x2000
     mov rsi,[sequence]
-    call gpu_wait_u64
+    push rcx
+    xor ecx,ecx
+.tw_lp:
+    cmp qword [rdi],rsi
+    jae .tw_ok
+    pause
+    inc ecx
+    cmp ecx,3000000
+    jb .tw_lp
+    jmp .tw_done
+.tw_ok:
+.tw_done:
+    pop rcx
     pop rbx
     ret
 

@@ -66,6 +66,8 @@ ctx_active:  resq 1
 ; rebuild cost showed up as a ~3x wall-time hit on the outer chat,
 ; window 16). Slot pools are built once, lazily, on first switch.
 ctx_pools:     resq 2
+ctx_totcnt:    resq 2
+ctx_fwdcnt:    resq 2
 ctx_wts:       resq 2
 ctx_wts_base:  resq 2
 wts_base:      resq 1
@@ -1091,6 +1093,10 @@ bm_ctx_switch:
     mov [ctx_declong+rax],cl
     movzx ecx,byte [dec_linked]
     mov [ctx_declinked+rax],cl
+    mov rcx,[dec_tot_cnt]
+    mov [ctx_totcnt+rax*8],rcx
+    mov rcx,[dec_fwd_cnt]
+    mov [ctx_fwdcnt+rax*8],rcx
     ; Swap position + state pointer sets (as before)
     mov rax,[position]
     mov rcx,[ctx_pos2]
@@ -1123,6 +1129,10 @@ bm_ctx_switch:
     mov [ctx_declong+rax],cl
     movzx ecx,byte [dec_linked]
     mov [ctx_declinked+rax],cl
+    mov rcx,[dec_tot_cnt]
+    mov [ctx_totcnt+rax*8],rcx
+    mov rcx,[dec_fwd_cnt]
+    mov [ctx_fwdcnt+rax*8],rcx
     jmp .ctxsw_done
 .ctxsw_havepool:
     mov rax,[ctx_pools+r8*8]
@@ -1131,6 +1141,10 @@ bm_ctx_switch:
     mov [dec_long],al
     movzx eax,byte [ctx_declinked+r8]
     mov [dec_linked],al
+    mov rcx,[ctx_totcnt+r8*8]
+    mov [dec_tot_cnt],rcx
+    mov rcx,[ctx_fwdcnt+r8*8]
+    mov [dec_fwd_cnt],rcx
     mov byte [dec_inv_all],1
 .ctxsw_done:
     pop r15

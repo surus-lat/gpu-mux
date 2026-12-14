@@ -85,10 +85,6 @@ k_hndbgS2: db 'FINALL ',0
 k_hndbgS3: db 'GENRET fin=',0
 k_hndbgS4: db 'JSONB ',0
 k_hndbgS5: db 'SEND ',0
-k_hndbgH1: db 'HUD1 ',0
-k_hndbgH2: db 'HUD2 ',0
-k_hndbgGR: db 'GENRET ',0
-k_hndbgJ: db 'JSONSTAGE ',0
 k_hndbgE:        db " eos=",0
 k_hndbgF:        db " imend=",0
 k_hd1:           db "PRE b2t=",0

@@ -489,7 +489,8 @@ bm_tr_cont:
 .no_arch2:
 ; vis_find_tensor(rsi=name, rcx=len) -> rax=tensor ptr or 0.
 ; Preserves rbx,rbp,r12-r15. Searches tensor_index by length-prefixed name.
-    jmp vis_gate
+    call vis_pipeline
+    jmp vis_after_pipeline
 vis_find_tensor:
     push rbx
     push r12
@@ -532,7 +533,75 @@ vis_find_tensor:
     pop rbx
     ret
 
-vis_gate:
+; ppm_parse(rsi=buf): if P6 header valid, set [g_ppm_data] + [g_ppm_ready]=1.
+ppm_parse:
+    push rbx
+    push r12
+    mov rbx,rsi
+    cmp byte [rbx],0x50
+    jne .ppm_ret
+    cmp byte [rbx+1],0x36
+    jne .ppm_ret
+    lea rsi,[rbx+2]
+    xor r12d,r12d
+.ppm_loop:
+.ppm_skip:
+    mov al,[rsi]
+    cmp al,35
+    je .ppm_cmt
+    cmp al,32
+    je .ppm_skinc
+    cmp al,10
+    je .ppm_skinc
+    cmp al,13
+    je .ppm_skinc
+    cmp al,9
+    je .ppm_skinc
+    jmp .ppm_num
+.ppm_skinc:
+    inc rsi
+    jmp .ppm_skip
+.ppm_cmt:
+    inc rsi
+    cmp byte [rsi],10
+    jne .ppm_cmt
+    jmp .ppm_skinc
+.ppm_num:
+    xor eax,eax
+.ppm_dig:
+    movzx edx,byte [rsi]
+    sub edx,0x30
+    cmp edx,9
+    ja .ppm_numdone
+    imul eax,eax,10
+    add eax,edx
+    inc rsi
+    jmp .ppm_dig
+.ppm_numdone:
+    inc r12d
+    cmp r12d,3
+    jb .ppm_loop
+    mov al,[rsi]
+    cmp al,13
+    jne .ppm_nocr
+    inc rsi
+    mov al,[rsi]
+.ppm_nocr:
+    cmp al,10
+    je .ppm_cr
+    cmp al,32
+    jne .ppm_ok
+.ppm_cr:
+    inc rsi
+.ppm_ok:
+    mov [g_ppm_data],rsi
+    mov byte [g_ppm_ready],1
+.ppm_ret:
+    pop r12
+    pop rbx
+    ret
+
+vis_pipeline:
     ; P3-2b slice: vision patch-embed GEMM smoke test (env+256 gated).
     ; Parses the vision GGUF from the 4th superblock slot, uploads
     ; patch_emb.weight to VRAM, fills a deterministic LCG patch matrix
@@ -544,10 +613,10 @@ vis_gate:
     cmp qword [rax+ENV_VIS_BASE],0
     jne .vis_go
     cmp byte [blob_mode],0
-    je .no_vis
+    je vis_pipe_ret
     mov rax,[bm_env_ptr]
     cmp qword [rax+ENV_VIS_SIZE],0
-    je .no_vis
+    je vis_pipe_ret
 .vis_go:
     cld
     push rbx
@@ -555,6 +624,46 @@ vis_gate:
     push r13
     push r14
     push r15
+    cmp qword [g_ppm_buf],0
+    jne .ppm_have
+    mov rdi,800000
+    mov esi,2|8|16
+    call alloc_checked
+    mov [g_ppm_buf],rax
+    cmp byte [g_ppm_ready],0
+    jne .ppm_have
+    mov rdi,[g_ppm_buf]
+    lea rsi,[k_ppm_hdr]
+    mov ecx,15
+    rep movsb
+    xor r8d,r8d
+.ppm_gy:
+    xor r9d,r9d
+.ppm_gx:
+    xor r10d,r10d
+.ppm_c:
+    mov eax,r9d
+    mov edx,r8d
+    add edx,edx
+    add eax,edx
+    mov edx,r10d
+    imul edx,edx,85
+    add eax,edx
+    and eax,255
+    mov [rdi],al
+    inc rdi
+    inc r10d
+    cmp r10d,3
+    jb .ppm_c
+    inc r9d
+    cmp r9d,512
+    jb .ppm_gx
+    inc r8d
+    cmp r8d,512
+    jb .ppm_gy
+    mov rsi,[g_ppm_buf]
+    call ppm_parse
+.ppm_have:
     cmp byte [blob_mode],0
     jne .vis_blob_src
     mov rax,[bm_env_ptr]
@@ -704,7 +813,6 @@ vis_gate:
 .vp_pk:
     mov edx,ecx
     shr edx,8
-    imul edx,edx,85
     mov eax,ecx
     shr eax,4
     and eax,15
@@ -712,16 +820,28 @@ vis_gate:
     shr r9d,5
     shl r9d,4
     add eax,r9d
-    shl eax,1
-    add edx,eax
-    mov eax,r8d
-    and eax,31
-    shl eax,4
     mov r9d,ecx
     and r9d,15
-    add eax,r9d
+    mov esi,r8d
+    and esi,31
+    shl esi,4
+    add esi,r9d
+    cmp byte [g_ppm_ready],0
+    jne .vp_buf
+    imul edx,edx,85
+    lea eax,[rax+rax]
     add edx,eax
+    add edx,esi
     and edx,255
+    jmp .vp_val
+.vp_buf:
+    shl eax,9
+    add eax,esi
+    lea eax,[rax+rax*2]
+    add eax,edx
+    mov edx,[g_ppm_data]
+    movzx edx,byte [rdx+rax]
+.vp_val:
     cvtsi2ss xmm0,edx
     mulss xmm0,[k_vis_patch_scale]
     subss xmm0,[k_vis_one]
@@ -42503,7 +42623,10 @@ vis_gate:
     pop r13
     pop r12
     pop rbx
-.no_vis:
+    ret
+vis_pipe_ret:
+    ret
+vis_after_pipeline:
     ; Populate shared HUD metrics struct (exact geometry + VRAM breakdown + 64K ctx)
     mov rbx,[bm_env_ptr]
     mov rbx,[rbx+ENV_HUD_METRICS]
@@ -43171,6 +43294,7 @@ k_vis_v_b: db 'blk.0.v.bias'
 k_vis_out_w: db 'blk.0.out.weight'
 k_vis_out_b: db 'blk.0.out.bias'
 k_vis_attn_scale: dd 0x3df15bef
+k_ppm_hdr: db 'P6',10,'512 512',10,'255',10
 k_vis_patch_scale: dd 0x3c008081
 k_vis_one: dd 0x3f800000
 k_ds0_lnw: db 'ds.0.ln_w'

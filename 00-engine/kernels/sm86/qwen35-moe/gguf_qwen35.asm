@@ -69,6 +69,9 @@ vis_dsout1: resq 1
 vis_dsout2: resq 1
 g_img_pos: resq 1
 g_img_inject: resb 1
+g_ppm_buf: resq 1
+g_ppm_data: resq 1
+g_ppm_ready: resb 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

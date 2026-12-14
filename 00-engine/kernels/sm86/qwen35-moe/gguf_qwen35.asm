@@ -37,6 +37,7 @@ prim_is_qwen4: resb 1
 imma_buf: resq 1
 imma_buf_sz: resq 1
 is_vision: resb 1
+is_cohere: resb 1
 vis_w_va: resq 1
 vis_x_va: resq 1
 vis_y_va: resq 1
@@ -77,6 +78,19 @@ blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1
 blob_hdr: resq 4
+coh_fb_ptr: resq 1
+coh_win_ptr: resq 1
+coh_tw_ptr: resq 1
+coh_sig: resd 16000
+coh_re: resd 512
+coh_im: resd 512
+coh_pow: resd 257
+coh_mel: resd 101*128
+coh_mean: resd 128
+coh_var: resd 128
+coh_tmp: resd 1
+coh_frm: resd 1
+alignb 8
 alignb 8
 ple_file_base: resq 1
 ple_file_end: resq 1
@@ -99,6 +113,7 @@ arch_moe: db 'qwen35moe',0
 arch_vision: db 'granite_vision',0
 arch_qwen4: db 'qwen4exp',0
 arch_granite: db 'granite',0
+arch_cohere: db 'cohere_asr_v2',0
 ple_tensor_name: db 'per_layer_token_embd.weight',0
 bad_gguf: db 'Invalid or unsupported GGUF header, tensor layout or architecture',10,0
 section .text
@@ -303,6 +318,7 @@ gg_parse_at:
     mov byte [is_qwen4],0
     mov byte [is_granite],0
     mov byte [is_vision],0
+    mov byte [is_cohere],0
     mov qword [extra_tensor_count],0
     lea rdi,[arch_dense]
     call gg_equal
@@ -316,6 +332,9 @@ gg_parse_at:
     lea rdi,[arch_vision]
     call gg_equal
     je .vis_ok
+    lea rdi,[arch_cohere]
+    call gg_equal
+    je .coh_ok
     lea rdi,[arch_granite]
     call gg_equal
     jne fail_gguf
@@ -328,6 +347,11 @@ gg_parse_at:
     jmp .ok
 .vis_ok:
     mov byte [is_vision],1
+    jmp .ok
+.coh_ok:
+    mov byte [is_cohere],1
+    mov byte [use_imma],0
+    mov byte [kv_half],0
 .ok:
     ; GGUF eos id for the decode stop check; absent/non-u32 stays 0.
     lea rdi,[key_eos]

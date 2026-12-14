@@ -240,6 +240,8 @@ bm_qwen35_entry:
     lea rdi,[k_dummy_path]
     call gg_open
 .gg_done:
+    cmp byte [is_cohere],1
+    je cohere_entry
     mov rax,[file_base]
     mov [prim_file_base],rax
     mov rax,[file_end]
@@ -42630,6 +42632,420 @@ vis_pipeline:
     pop r12
     pop rbx
     ret
+
+; ============================================================================
+; Cohere Transcribe 2.0 frontend test (P4 slice 2): synthetic signal ->
+; preemphasis -> STFT(512,hann400 centered, hop160) -> power -> mel fb ->
+; log -> per-bin normalize. Dumps mel rows 0/50 (M0/M50 + 8x hex32) then halts.
+; Reference: tests/ref_cohere_hw.py (identical signal + math).
+; ============================================================================
+section .rodata
+align 4
+k_coh_2cos: dd 0x3ffc3020
+k_coh_sin1: dd 0x3e300e2f
+k_coh_s03: dd 0x3e99999a
+k_coh_s02: dd 0x3e4ccccd
+k_coh_preemph: dd 0x3f7851ec
+k_coh_eps: dd 0x3727c5ac
+k_coh_guard: dd 0x33800000
+k_coh_inv100: dd 0x3c23d70a
+k_coh_inv99: dd 0x3c257eb5
+k_coh_inv16384: dd 0x38800000
+k_coh_one: dd 0x3f800000
+k_coh_fb_name: db 'mel_fb',0
+k_coh_win_name: db 'mel_window',0
+k_coh_tw_name: db 'fft_tw',0
+section .text
+cohere_entry:
+    cld
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    ; resolve tensor data pointers (RAM-mode file_base)
+    lea rdi,[k_coh_fb_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_fb_ptr],rax
+    lea rdi,[k_coh_win_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_win_ptr],rax
+    lea rdi,[k_coh_tw_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_tw_ptr],rax
+    mov al,'F'
+    call bm_emit_ser
+    mov rax,[coh_fb_ptr]
+    mov eax,[rax]
+    call eng_hex32
+    mov rax,[coh_fb_ptr]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,'V'
+    call bm_emit_ser
+    mov rax,[coh_win_ptr]
+    mov eax,[rax]
+    call eng_hex32
+    mov rax,[coh_win_ptr]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,'T'
+    call bm_emit_ser
+    mov rax,[coh_tw_ptr]
+    mov eax,[rax]
+    call eng_hex32
+    mov rax,[coh_tw_ptr]
+    mov eax,[rax+4]
+    call eng_hex32
+    mov rax,[coh_tw_ptr]
+    mov eax,[rax+8]
+    call eng_hex32
+    ; ---- signal gen: LCG + sine recurrence (f32, matches ref exactly) ----
+    lea r15,[coh_sig]
+    mov eax,0x12345678
+    xorps xmm1,xmm1
+    xorps xmm2,xmm2
+    xorps xmm3,xmm3
+    movss xmm3,[k_coh_sin1]
+    movss xmm4,[k_coh_s03]
+    movss xmm5,[k_coh_s02]
+    movss xmm6,[k_coh_inv16384]
+    movss xmm7,[k_coh_one]
+    movss xmm0,[k_coh_2cos]
+    xor r13d,r13d
+.coh_gen_lp:
+    cmp r13d,0
+    je .coh_gen_mix
+    cmp r13d,1
+    je .coh_gen_s1
+    movaps xmm14,xmm2
+    mulss xmm14,xmm0
+    subss xmm14,xmm1
+    movaps xmm1,xmm2
+    movaps xmm2,xmm14
+    jmp .coh_gen_mix
+.coh_gen_s1:
+    movaps xmm1,xmm2
+    movaps xmm2,xmm3
+.coh_gen_mix:
+    imul eax,1664525
+    add eax,1013904223
+    mov edx,eax
+    shr edx,16
+    and edx,0x7fff
+    cvtsi2ss xmm8,edx
+    mulss xmm8,xmm6
+    subss xmm8,xmm7
+    movaps xmm9,xmm2
+    mulss xmm9,xmm4
+    mulss xmm8,xmm5
+    addss xmm9,xmm8
+    movss [r15+r13*4],xmm9
+    inc r13d
+    cmp r13d,16000
+    jb .coh_gen_lp
+    ; ---- preemphasis backward: sig[n] -= 0.97*sig[n-1] ----
+    mov ecx,15999
+.coh_pe_lp:
+    movss xmm0,[r15+rcx*4]
+    movss xmm1,[r15+rcx*4-4]
+    mulss xmm1,[k_coh_preemph]
+    subss xmm0,xmm1
+    movss [r15+rcx*4],xmm0
+    dec ecx
+    jnz .coh_pe_lp
+    ; ---- frames: FFT + power + mel ----
+    mov dword [coh_frm],0
+.coh_frame_lp:
+    cld
+    lea rdi,[coh_re]
+    xor eax,eax
+    mov ecx,1024
+    rep stosd
+    mov eax,[coh_frm]
+    imul eax,160
+    mov r12d,eax            ; frame start (padded coords offset -256 applied per sample)
+    xor ecx,ecx             ; i
+.coh_ld_lp:
+    cmp ecx,512
+    jae .coh_fft
+    mov eax,r12d
+    add eax,ecx
+    sub eax,256
+    xorps xmm0,xmm0
+    cmp eax,0
+    jl .coh_ld_st
+    cmp eax,16000
+    jae .coh_ld_st
+    movss xmm0,[r15+rax*4]
+    cmp ecx,56
+    jb .coh_ld_st
+    cmp ecx,456
+    jae .coh_ld_st
+    mov edx,ecx
+    sub edx,56
+    mov rax,[coh_win_ptr]
+    mulss xmm0,[rax+rdx*4]
+.coh_ld_st:
+    movss [coh_re+rcx*4],xmm0
+    inc ecx
+    jmp .coh_ld_lp
+.coh_fft:
+    ; bit-reversal permutation (9-bit)
+    xor ebx,ebx
+.coh_br_lp:
+    mov r8d,ebx
+    xor edx,edx
+    mov r9d,9
+.coh_br_bit:
+    shl edx,1
+    mov r10d,r8d
+    and r10d,1
+    add edx,r10d
+    shr r8d,1
+    dec r9d
+    jnz .coh_br_bit
+    cmp ebx,edx
+    jae .coh_br_nx
+    movss xmm0,[coh_re+rbx*4]
+    movss xmm1,[coh_re+rdx*4]
+    movss [coh_re+rbx*4],xmm1
+    movss [coh_re+rdx*4],xmm0
+    movss xmm0,[coh_im+rbx*4]
+    movss xmm1,[coh_im+rdx*4]
+    movss [coh_im+rbx*4],xmm1
+    movss [coh_im+rdx*4],xmm0
+.coh_br_nx:
+    inc ebx
+    cmp ebx,512
+    jb .coh_br_lp
+    ; stages len=2..512
+    mov r13d,2
+.coh_stg_lp:
+    cmp r13d,512
+    ja .coh_pow
+    mov r9d,r13d
+    shr r9d,1               ; half
+    mov eax,512
+    xor edx,edx
+    div r13d                ; eax = step
+    mov r10d,eax
+    xor r14d,r14d           ; base
+.coh_base_lp:
+    xor r11d,r11d           ; k
+.coh_k_lp:
+    cmp r11d,r9d
+    jae .coh_base_nx
+    mov eax,r11d
+    imul eax,r10d
+    shl eax,3               ; tw index *8 bytes (interleaved cos,sin f32 pairs: k*step*2 floats *4)
+    mov edx,eax
+    mov rax,[coh_tw_ptr]
+    movss xmm12,[rax+rdx]
+    movss xmm13,[rax+rdx+4]
+    mov eax,r14d
+    add eax,r11d            ; a
+    mov edx,eax
+    add edx,r9d             ; b
+    movss xmm3,[coh_re+rax*4]
+    movss xmm4,[coh_im+rax*4]
+    movss xmm5,[coh_re+rdx*4]
+    movss xmm6,[coh_im+rdx*4]
+    movaps xmm7,xmm5
+    mulss xmm7,xmm12
+    movaps xmm8,xmm6
+    mulss xmm8,xmm13
+    subss xmm7,xmm8         ; vr
+    movaps xmm8,xmm5
+    mulss xmm8,xmm13
+    movaps xmm9,xmm6
+    mulss xmm9,xmm12
+    addss xmm8,xmm9         ; vi
+    movss xmm10,xmm3
+    addss xmm10,xmm7
+    movss [coh_re+rax*4],xmm10
+    movss xmm10,xmm4
+    addss xmm10,xmm8
+    movss [coh_im+rax*4],xmm10
+    movss xmm10,xmm3
+    subss xmm10,xmm7
+    movss [coh_re+rdx*4],xmm10
+    movss xmm10,xmm4
+    subss xmm10,xmm8
+    movss [coh_im+rdx*4],xmm10
+    inc r11d
+    jmp .coh_k_lp
+.coh_base_nx:
+    add r14d,r13d
+    cmp r14d,512
+    jb .coh_base_lp
+    shl r13d,1
+    jmp .coh_stg_lp
+.coh_pow:
+    xor ecx,ecx
+.coh_pw_lp:
+    cmp ecx,257
+    jae .coh_mel
+    movss xmm0,[coh_re+rcx*4]
+    movss xmm1,[coh_im+rcx*4]
+    mulss xmm0,xmm0
+    mulss xmm1,xmm1
+    addss xmm0,xmm1
+    movss [coh_pow+rcx*4],xmm0
+    inc ecx
+    jmp .coh_pw_lp
+.coh_mel:
+    xor r13d,r13d
+.coh_mel_lp:
+    cmp r13d,128
+    jae .coh_fr_nx
+    xorps xmm0,xmm0
+    mov edx,r13d
+    imul edx,257*4
+    mov r8,[coh_fb_ptr]
+    add r8,rdx
+    xor ecx,ecx
+.coh_mel_k:
+    cmp ecx,257
+    jae .coh_mel_st
+    movss xmm1,[r8+rcx*4]
+    mulss xmm1,[coh_pow+rcx*4]
+    addss xmm0,xmm1
+    inc ecx
+    jmp .coh_mel_k
+.coh_mel_st:
+    mov eax,[coh_frm]
+    shl eax,7
+    add rax,r13
+    movss [coh_mel+rax*4],xmm0
+    inc r13d
+    jmp .coh_mel_lp
+.coh_fr_nx:
+    inc dword [coh_frm]
+    cmp dword [coh_frm],101
+    jb .coh_frame_lp
+    ; ---- log(x + 2^-24) via x87 fyl2x ----
+    lea r12,[coh_mel]
+    mov ecx,101*128
+.coh_lg_lp:
+    movss xmm0,[r12]
+    addss xmm0,[k_coh_guard]
+    movss [coh_tmp],xmm0
+    fldln2
+    fld dword [coh_tmp]
+    fyl2x
+    fstp dword [r12]
+    add r12,4
+    dec ecx
+    jnz .coh_lg_lp
+    ; ---- per-bin mean/var over valid frames 0..99, store denom ----
+    xor r13d,r13d
+.coh_nm_lp:
+    cmp r13d,128
+    jae .coh_nm_done
+    xorps xmm0,xmm0
+    xor ecx,ecx
+.coh_nm_sum:
+    cmp ecx,100
+    jae .coh_nm_mean
+    mov eax,ecx
+    shl eax,7
+    add rax,r13
+    addss xmm0,[coh_mel+rax*4]
+    inc ecx
+    jmp .coh_nm_sum
+.coh_nm_mean:
+    mulss xmm0,[k_coh_inv100]
+    movss [coh_mean+r13*4],xmm0
+    xorps xmm1,xmm1
+    xor ecx,ecx
+.coh_nm_var:
+    cmp ecx,100
+    jae .coh_nm_vfin
+    mov eax,ecx
+    shl eax,7
+    add rax,r13
+    movss xmm2,[coh_mel+rax*4]
+    subss xmm2,xmm0
+    mulss xmm2,xmm2
+    addss xmm1,xmm2
+    inc ecx
+    jmp .coh_nm_var
+.coh_nm_vfin:
+    mulss xmm1,[k_coh_inv99]
+    sqrtss xmm1,xmm1
+    addss xmm1,[k_coh_eps]
+    movss [coh_var+r13*4],xmm1
+    inc r13d
+    jmp .coh_nm_lp
+.coh_nm_done:
+    ; apply normalize to valid frames; zero frame 100
+    xor r13d,r13d
+.coh_ap_lp:
+    cmp r13d,100
+    jae .coh_ap_z
+    xor ecx,ecx
+.coh_ap_k:
+    cmp ecx,128
+    jae .coh_ap_nx
+    mov eax,r13d
+    shl eax,7
+    add rax,rcx
+    movss xmm0,[coh_mel+rax*4]
+    subss xmm0,[coh_mean+rcx*4]
+    divss xmm0,[coh_var+rcx*4]
+    movss [coh_mel+rax*4],xmm0
+    inc ecx
+    jmp .coh_ap_k
+.coh_ap_nx:
+    inc r13d
+    jmp .coh_ap_lp
+.coh_ap_z:
+    cld
+    lea rdi,[coh_mel+100*128*4]
+    xor eax,eax
+    mov ecx,128
+    rep stosd
+    ; ---- dumps ----
+    mov al,'M'
+    call bm_emit_ser
+    mov al,'0'
+    call bm_emit_ser
+    xor ecx,ecx
+.coh_dp0:
+    cmp ecx,8
+    jae .coh_dp1
+    mov eax,[coh_mel+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .coh_dp0
+.coh_dp1:
+    mov al,'M'
+    call bm_emit_ser
+    mov al,'5'
+    call bm_emit_ser
+    mov al,'0'
+    call bm_emit_ser
+    xor ecx,ecx
+.coh_dp2:
+    cmp ecx,8
+    jae .coh_halt
+    mov eax,6400
+    add rax,rcx
+    mov eax,[coh_mel+rax*4]
+    call eng_hex32
+    inc ecx
+    jmp .coh_dp2
+.coh_halt:
+    hlt
+    jmp .coh_halt
+
 vis_pipe_ret:
     ret
 vis_after_pipeline:

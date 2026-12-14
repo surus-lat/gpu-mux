@@ -123,16 +123,17 @@ def main():
 
     # mel frontend (precomputed in checkpoint)
     add_f32("mel_fb", "preprocessor.featurizer.fb", dims=[257, 128])
+    plan.append(("fft_tw", ("twiddles", None)))
     add_f32("mel_window", "preprocessor.featurizer.window", dims=[400])
 
     # subsampler (pre_encode)
-    add_f32("subsample.conv0.weight", "encoder.pre_encode.conv.0.weight", dims=[3, 3, 1, 256])
+    add_f32("subsample.conv0.weight", "encoder.pre_encode.conv.0.weight", dims=[3, 3, 256])
     add_f32("subsample.conv0.bias", "encoder.pre_encode.conv.0.bias")
-    add_f32("subsample.dw1.weight", "encoder.pre_encode.conv.2.weight", dims=[3, 3, 1, 256])
+    add_f32("subsample.dw1.weight", "encoder.pre_encode.conv.2.weight", dims=[3, 3, 256])
     add_f32("subsample.dw1.bias", "encoder.pre_encode.conv.2.bias")
     add_q8("subsample.pw1.weight", "encoder.pre_encode.conv.3.weight")
     add_f32("subsample.pw1.bias", "encoder.pre_encode.conv.3.bias")
-    add_f32("subsample.dw2.weight", "encoder.pre_encode.conv.5.weight", dims=[3, 3, 1, 256])
+    add_f32("subsample.dw2.weight", "encoder.pre_encode.conv.5.weight", dims=[3, 3, 256])
     add_f32("subsample.dw2.bias", "encoder.pre_encode.conv.5.bias")
     add_q8("subsample.pw2.weight", "encoder.pre_encode.conv.6.weight")
     add_f32("subsample.pw2.bias", "encoder.pre_encode.conv.6.bias")
@@ -220,6 +221,8 @@ def main():
                 dims = list(reversed(shape))
             nbytes = int(np.prod(shape)) * 4
             entries.append([name, dims, GGUF_F32, nbytes, spec])
+        elif kind == "twiddles":
+            entries.append([name, [512], GGUF_F32, 512 * 4, spec])
         elif kind in ("dwfold", "dwfold_b"):
             p = spec[1]
             if kind == "dwfold":
@@ -236,6 +239,13 @@ def main():
             return quantize_q8_0_rows(m.reshape(m.shape[0], -1))
         if kind == "f32":
             return f32(spec[1]).astype("<f4").tobytes()
+        if kind == "twiddles":
+            import math
+            tw = np.empty(512, dtype=np.float32)
+            for k in range(256):
+                a = -2.0 * math.pi * k / 512.0
+                tw[k*2] = math.cos(a); tw[k*2+1] = math.sin(a)
+            return tw.astype("<f4").tobytes()
         if kind in ("dwfold", "dwfold_b"):
             p = spec[1]
             w = f32(f"{p}.conv.depthwise_conv.weight")[:, 0, :]  # [1280,9]

@@ -100,27 +100,31 @@ QWEN35 = ArchDescriptor(
     hf_to_engine_map={"layer": _qwen35_map},
 )
 
-# STUBs for future archs (schema-complete but not loadable)
+# Cohere Transcribe 2.0 (P4): converter ready (tests/convert_cohere_asr.py,
+# verified facts from HF config.json 2026-12-14); engine kernels pending.
+# Descriptor fields describe the ENCODER; decoder geometry (hidden 1024,
+# 8 layers, 8/4 heads x128, inter 3072, vocab 16384 tied) lives in the
+# cohere.dec_* GGUF metadata keys, not in this single-arch schema.
 COHERE_ASR_V2 = ArchDescriptor(
     arch_id="cohere_asr_v2",
     version="1.0",
-    loadable=False,  # descriptor stub only
+    loadable=False,  # converter ready; engine (frontend+conformer) pending
     hidden_size=1280,  # encoder
-    intermediate_size=5120,
+    intermediate_size=3840,
     num_hidden_layers=48,  # encoder conformer
-    num_attention_heads=20,
-    num_key_value_heads=20,
-    head_dim=64,
-    rope_theta=1e6,
-    rms_norm_eps=1e-5,
-    vocab_size=51200,  # decoder vocab
+    num_attention_heads=8,
+    num_key_value_heads=8,
+    head_dim=160,
+    rope_theta=10000.0,
+    rms_norm_eps=2.44140625e-10,
+    vocab_size=16384,  # decoder vocab (tied embeddings)
     layer_kind_rule="dense",
     attention_kind=AttentionKind.PLAIN,
-    has_qk_norm=False,
-    tokenizer_model="sentencepiece",
-    bos_token_id=0,
-    eos_token_id=1,
-    tie_word_embeddings=False,
+    has_qk_norm=True,
+    tokenizer_model="bpe",
+    bos_token_id=4,
+    eos_token_id=3,
+    tie_word_embeddings=True,
     hf_to_engine_map={},
 )
 

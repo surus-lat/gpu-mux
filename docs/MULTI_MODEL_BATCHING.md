@@ -500,3 +500,22 @@ sha256 8d208fd9...).
   Alternating ep-a/ep-b all 200 at dt<=0.7s. Dual template restored and
   re-verified (sha256 681cc8a41f45d33cf1e23ec7f053514a6e9cb0fd82db745970da9907ce445037).
   All git work pushed to origin main (auth restored 2026-12-14).
+
+### P4 slice 1: Cohere Transcribe 2.0 conversion + reference (2026-12-14)
+
+- Facts verified from HF (config.json/processor_config.json, model
+  e7a14c47): cohere_asr_v2, 2.147B params BF16, encoder conformer 48L
+  h1280 8x160 inter3840 (conv9 depthwise, BN, qk-norm, RoPE th=1e4,
+  subsampling x8), decoder 8L h1024 8/4x128 inter3072 cross-attn,
+  vocab 16384 tied, eps 2.44e-10. Frontend: 16k, n_fft512 win400
+  hop160 preemphasis 0.97, slaney mel FB (precomputed tensor in ckpt).
+- tests/convert_cohere_asr.py: streaming BF16 -> GGUF Q8_0 (1554 tensors,
+  2.27 GB), BN folded into depthwise conv, mel_fb/mel_window embedded,
+  aux_ctc skipped. tests/validate_cohere_gguf.py: dequant mean rel ~0.6%,
+  BN fold bit-exact, mel_fb identical. gguf_compat cohere descriptor
+  corrected to measured facts.
+- tests/ref_cohere_frontend.py: numpy log-mel + subsampler + encoder
+  block0 on a real HF test wav (25.7s), SRC-vs-GGUF maxrel 0.57% /
+  0.38% — converter semantics validated. Engine slices next:
+  Ring-0 frontend (FFT/mel), subsampler+conformer kernels, decoder
+  cross-attn, POST /v1/audio/transcriptions.

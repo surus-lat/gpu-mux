@@ -2258,7 +2258,7 @@ agent_run_steps:
     mov esi,eax
 .pf_call:
     mov r13d,esi
-    mov rax,[q35_env]
+    lea rax,[q35_env]
     xor ecx,ecx
     cmp byte [g_http_imgpos_valid],0
     je .pf_imgwrite

@@ -680,6 +680,26 @@ vis_pipeline:
     mov rax,[prim_file_base]
     mov eax,[rax]
     call eng_hex32
+    mov al,'C'
+    call bm_emit_ser
+    push r12
+    push r13
+    push rcx
+    mov r12,[prim_file_base]
+    xor ecx,ecx
+    xor r13d,r13d
+.ckl1:
+    cmp ecx,16384
+    jae .ckd1
+    xor r13d,[r12+rcx*4]
+    inc ecx
+    jmp .ckl1
+.ckd1:
+    mov rax,r13
+    call eng_hex32
+    pop rcx
+    pop r13
+    pop r12
     cmp byte [blob_mode],0
     jne .vis_blob_src
     mov rax,[bm_env_ptr]
@@ -42628,6 +42648,26 @@ vis_pipeline:
     call bm_emit_ser
     mov rax,[prim_file_end]
     call eng_hex32
+    mov al,'C'
+    call bm_emit_ser
+    push r12
+    push r13
+    push rcx
+    mov r12,[prim_file_base]
+    xor ecx,ecx
+    xor r13d,r13d
+.ckl2:
+    cmp ecx,16384
+    jae .ckd2
+    xor r13d,[r12+rcx*4]
+    inc ecx
+    jmp .ckl2
+.ckd2:
+    mov rax,r13
+    call eng_hex32
+    pop rcx
+    pop r13
+    pop r12
     mov rax,[bm_env_ptr]
     cmp qword [rax+ENV_BLOB_READ],0
     jne .vis_restore_blob
@@ -42663,7 +42703,12 @@ vis_pipeline:
     add rax,[blob_win]
     mov [file_end],rax
 .vis_restore_parse:
+    mov byte [gg_stage],0
     call gg_parse_at
+    mov al,'S'
+    call bm_emit_ser
+    movzx eax,byte [gg_stage]
+    call eng_hex32
     call graph_init
     call tokenizer_init
     call tok_tr_refresh
@@ -42979,6 +43024,65 @@ bm_llm_prefill:
     push rbp
     mov al,'T'
     call bm_emit_ser
+    mov al,'C'
+    call bm_emit_ser
+    push r12
+    push r13
+    push rcx
+    mov r12,[prim_file_base]
+    xor ecx,ecx
+    xor r13d,r13d
+.ckl3:
+    cmp ecx,16384
+    jae .ckd3
+    xor r13d,[r12+rcx*4]
+    inc ecx
+    jmp .ckl3
+.ckd3:
+    mov rax,r13
+    call eng_hex32
+    pop rcx
+    pop r13
+    pop r12
+    mov al,'Y'
+    call bm_emit_ser
+    mov rax,[bm_env_ptr]
+    mov rax,[rax+296]
+    call eng_hex32
+    mov al,'B'
+    call bm_emit_ser
+    mov rax,[g_ppm_buf]
+    call eng_hex32
+    mov al,'D'
+    call bm_emit_ser
+    mov rax,[prim_file_base]
+    mov eax,[rax+24]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax+28]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax+32]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax+36]
+    call eng_hex32
+    mov al,'G'
+    call bm_emit_ser
+    push r12
+    push rcx
+    mov r12,[prim_file_base]
+    xor ecx,ecx
+.gloop:
+    cmp ecx,128
+    jae .gdone
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .gloop
+.gdone:
+    pop rcx
+    pop r12
     mov rsi,[g_ppm_buf]
     call ppm_parse
     mov al,'U'

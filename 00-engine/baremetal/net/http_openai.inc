@@ -1218,6 +1218,76 @@ http_log_chat_done:
     ret
 
 ; ----------------------------------------------------------------------------
+; b64_decode(rsi=src, r8=len, rdi=dst) -> rax = bytes written. Skips
+; whitespace/punctuation, stops at '=' padding. Preserves rbx, r11.
+b64_decode:
+    push rbx
+    push r11
+    mov r11,rdi
+    xor eax,eax
+    xor r9d,r9d
+.b64_lp:
+    test r8,r8
+    jz .b64_done
+    movzx ebx,byte [rsi]
+    inc rsi
+    dec r8
+    cmp bl,0x3d
+    je .b64_done
+    cmp bl,0x20
+    jb .b64_lp
+    cmp bl,0x41
+    jb .b64_num
+    cmp bl,0x5b
+    jb .b64_up
+    cmp bl,0x61
+    jb .b64_lp
+    cmp bl,0x7b
+    jb .b64_lo
+    jmp .b64_lp
+.b64_up:
+    sub bl,0x41
+    jmp .b64_acc
+.b64_lo:
+    sub bl,0x47
+    jmp .b64_acc
+.b64_num:
+    cmp bl,0x2b
+    je .b64_62
+    cmp bl,0x2f
+    je .b64_63
+    cmp bl,0x30
+    jb .b64_lp
+    cmp bl,0x3a
+    jae .b64_lp
+    sub bl,0x30
+    add bl,52
+    jmp .b64_acc
+.b64_62:
+    mov bl,62
+    jmp .b64_acc
+.b64_63:
+    mov bl,63
+.b64_acc:
+    shl eax,6
+    or eax,ebx
+    add r9d,6
+    cmp r9d,8
+    jb .b64_lp
+    sub r9d,8
+    mov edx,eax
+    mov ecx,r9d
+    shr edx,cl
+    mov [rdi],dl
+    inc rdi
+    jmp .b64_lp
+.b64_done:
+    mov rax,rdi
+    sub rax,r11
+    pop r11
+    pop rbx
+    ret
+
 ; http_handle_chat(rdi=tcb, rsi=body_ptr, edx=body_len)
 ; Executes real bare-metal Qwen3.5 inference for POST /v1/chat/completions!
 ; ----------------------------------------------------------------------------
@@ -1289,6 +1359,73 @@ http_handle_chat:
     jmp .done
 
 .json_ok:
+    cld
+    cmp byte [g_http_nested],0
+    jne .img_skip
+    mov rax,[q35_env+296]
+    test rax,rax
+    je .img_skip
+    xor r9d,r9d
+.img_find:
+    cmp r9,r15
+    jae .img_skip
+    lea rsi,[k_image_url]
+    lea rdi,[r14+r9]
+    mov ecx,9
+    repe cmpsb
+    je .img_found
+    inc r9
+    jmp .img_find
+.img_found:
+    mov eax,1
+    lea rdi,[k_hndbgT]
+    call hndbg_puts
+    call hndbg_hex32
+    lea rsi,[r14+r9]
+    mov r8,r15
+    sub r8,r9
+.img_comma:
+    test r8,r8
+    jz .img_skip
+    cmp byte [rsi],0x2c
+    je .img_b64
+    inc rsi
+    dec r8
+    jmp .img_comma
+.img_b64:
+    mov eax,2
+    lea rdi,[k_hndbgT]
+    call hndbg_puts
+    call hndbg_hex32
+    inc rsi
+    dec r8
+    mov r10,rsi
+    mov r9,rsi
+    xor edx,edx
+    mov rcx,r8
+.img_qscan:
+    test rcx,rcx
+    jz .img_have
+    cmp byte [r9],0x22
+    je .img_have
+    inc r9
+    inc rdx
+    dec rcx
+    jmp .img_qscan
+.img_have:
+    mov rsi,r10
+    mov r8,rdx
+    mov rdi,[q35_env+296]
+    call b64_decode
+    mov eax,3
+    lea rdi,[k_hndbgT]
+    call hndbg_puts
+    call hndbg_hex32
+    mov qword [q35_env+288],1
+    mov byte [g_http_image],1
+    mov qword [g_http_imgpos],0
+    mov byte [g_http_imgpos_valid],0
+.img_skip:
     mov byte [net_in_infer],1
     ; Claim this TCB: nested dispatch from generation callbacks (net_poll
     ; between tokens) must never re-enter http_try_handle on it.
@@ -1414,6 +1551,12 @@ http_handle_chat:
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_cmpl_0a]
     call http_buf_puts
+    push rdi
+    mov eax,1
+    lea rdi,[k_hndbgJ]
+    call hndbg_puts
+    call hndbg_hex32
+    pop rdi
 %ifdef QWEN35_ENGINE
     mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
     test rsi,rsi
@@ -1424,9 +1567,21 @@ http_handle_chat:
     call http_buf_puts
     lea rsi,[k_cmpl_0b]
     call http_buf_puts
+    push rdi
+    mov eax,2
+    lea rdi,[k_hndbgJ]
+    call hndbg_puts
+    call hndbg_hex32
+    pop rdi
     lea rsi,[http_gen_buf]
     mov edx,[http_gen_len]
     call json_escape_append
+    push rdi
+    mov eax,3
+    lea rdi,[k_hndbgJ]
+    call hndbg_puts
+    call hndbg_hex32
+    pop rdi
     lea rsi,[k_cmpl_1]
     call http_buf_puts
     lea rsi,[k_fin_stop]
@@ -1435,6 +1590,12 @@ http_handle_chat:
     lea rsi,[k_fin_length]
 .fr_ok:
     call http_buf_puts
+    push rdi
+    mov eax,4
+    lea rdi,[k_hndbgJ]
+    call hndbg_puts
+    call hndbg_hex32
+    pop rdi
     lea rsi,[k_cmpl_2]
     call http_buf_puts
     mov rax,[http_gen_stats+HSTAT_PROMPT_TOKS]
@@ -1450,6 +1611,12 @@ http_handle_chat:
     call http_buf_u64
     lea rsi,[k_cmpl_5]
     call http_buf_puts
+    push rdi
+    mov eax,5
+    lea rdi,[k_hndbgJ]
+    call hndbg_puts
+    call hndbg_hex32
+    pop rdi
 
     lea rcx,[http_resp_buf]
     mov r8,rdi

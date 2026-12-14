@@ -26,6 +26,7 @@ data_base: resq 1
 data_bytes: resq 1
 is_qwen4: resb 1
 is_granite: resb 1
+gg_eos_id: resd 1
 prim_file_base: resq 1
 prim_file_end: resq 1
 arch2_present: resb 1
@@ -92,6 +93,7 @@ packing: dw 1,4, 1,2, 32,18, 32,20, 0,0, 0,0, 32,22, 32,24, 32,34, 32,36
          dw 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 1,2
 key_alignment: db 'general.alignment',0
 key_arch: db 'general.architecture',0
+key_eos: db 'tokenizer.ggml.eos_token_id',0
 arch_dense: db 'qwen35',0
 arch_moe: db 'qwen35moe',0
 arch_vision: db 'granite_vision',0
@@ -327,6 +329,16 @@ gg_parse_at:
 .vis_ok:
     mov byte [is_vision],1
 .ok:
+    ; GGUF eos id for the decode stop check; absent/non-u32 stays 0.
+    lea rdi,[key_eos]
+    call gg_meta
+    test rax,rax
+    jz .eos_done
+    cmp dword [rax],4
+    jne .eos_done
+    mov eax,[rax+4]
+    mov [gg_eos_id],eax
+.eos_done:
     ret
 ; Create a row-contiguous sub-tensor descriptor in extra_tensors[].
 ; RDI = src tensor*, ESI = first row, EDX = row count -> RAX = new tensor*

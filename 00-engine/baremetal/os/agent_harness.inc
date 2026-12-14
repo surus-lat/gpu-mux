@@ -2258,6 +2258,15 @@ agent_run_steps:
     mov esi,eax
 .pf_call:
     mov r13d,esi
+    mov rax,[q35_env]
+    xor ecx,ecx
+    cmp byte [g_http_imgpos_valid],0
+    je .pf_imgwrite
+    mov rcx,[g_http_imgpos]
+    mov byte [g_http_imgpos_valid],0
+.pf_imgwrite:
+    mov [rax+280],rcx
+.pf_noimgpos:
     mov rdi,[rsp+56]
     call llm_hal_prefill
     mov eax,r13d
@@ -2308,6 +2317,30 @@ agent_run_steps:
 .dec_lp:
     cmp r13d,[llm_info_cur+LLM_INFO_TOK_IM_END]
     je .step_eos
+    mov eax,[llm_info_cur+LLM_INFO_TOK_EOS]
+    test eax,eax
+    jz .dec_eos0
+    cmp r13d,eax
+    je .step_eos
+.dec_eos0:
+    cmp byte [ag_dbg_eos],0
+    je .dec_nodbg
+    mov rax,[rsp+32]
+    cmp rax,4096
+    jae .dec_nodbg
+    lea rdi,[k_hndbgD]
+    call hndbg_puts
+    mov eax,r13d
+    call hndbg_hex32
+    lea rdi,[k_hndbgE]
+    call hndbg_puts
+    mov eax,[llm_info_cur+LLM_INFO_TOK_EOS]
+    call hndbg_hex32
+    lea rdi,[k_hndbgF]
+    call hndbg_puts
+    mov eax,[llm_info_cur+LLM_INFO_TOK_IM_END]
+    call hndbg_hex32
+.dec_nodbg:
 
     ; In TUI mode: cleanly close visible violet [THINK] block on </think> token!
     cmp dword [rsp+40],0
@@ -2665,7 +2698,13 @@ agent_run_steps:
     mov [q35_hud_metrics+HM_PEAK_TPS10],r14
 .hud_ref:
     mov edi,3
+    push rdi
+    lea rdi,[k_hndbgH1]
+    call hndbg_puts
+    pop rdi
     call tui_hud_refresh
+    lea rdi,[k_hndbgH2]
+    call hndbg_puts
 
     add rsp,64
     pop r15
@@ -2982,6 +3021,8 @@ agent_http_generate:
     mov r8d,[rsp+16]
     mov r9d,1                           ; is_http = 1
     call agent_run_steps
+    lea rdi,[k_hndbgGR]
+    call hndbg_puts
 
     ; Populate HTTP out_stats
     mov rbx,[rsp+8]

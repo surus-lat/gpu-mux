@@ -60,6 +60,7 @@ k_p_root:        db `/`,0
 k_p_index:       db `/index.html`,0
 k_p_health:      db `/health`,0
 k_p_models:      db `/v1/models`,0
+k_image_url: db 'image_url'
 k_p_chat:        db `/v1/chat/completions`,0
 k_hndbgG:        db "GEN len=",0
 k_hndbgT:        db " tok=",0
@@ -78,6 +79,18 @@ k_hdN:           db " NW=",0
 k_hdM:           db " SNV=",0
 k_hdD2:          db " D2=",0
 k_hndbgH:        db "HEAD tok=",0
+k_hndbgD:        db "EOSDBG tok=",0
+k_hndbgS: db 'STEP_EOS ',0
+k_hndbgS2: db 'FINALL ',0
+k_hndbgS3: db 'GENRET fin=',0
+k_hndbgS4: db 'JSONB ',0
+k_hndbgS5: db 'SEND ',0
+k_hndbgH1: db 'HUD1 ',0
+k_hndbgH2: db 'HUD2 ',0
+k_hndbgGR: db 'GENRET ',0
+k_hndbgJ: db 'JSONSTAGE ',0
+k_hndbgE:        db " eos=",0
+k_hndbgF:        db " imend=",0
 k_hd1:           db "PRE b2t=",0
 k_hd2:           db " ht=",0
 k_hd3:           db " mk=",0

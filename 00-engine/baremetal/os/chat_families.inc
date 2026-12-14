@@ -286,6 +286,26 @@ chat_fam_emit_turn:
     call chat_enc_zstr
     mov rsi,rax
 
+    cmp byte [g_http_image],0
+    je .no_imgtok
+    cmp ebx,1
+    jne .no_imgtok
+    test dword [r12+CF_FLAGS],CF_FLAG_IM_TOKS
+    jz .no_imgtok
+    mov rax,rsi
+    sub rax,rbp
+    shr rax,2
+    mov [g_http_imgpos],rax
+    mov byte [g_http_imgpos_valid],1
+    mov byte [g_http_image],0
+    mov r10d,256
+.imgtok_lp:
+    mov edi,100337
+    call chat_push_tok
+    mov rsi,rax
+    dec r10d
+    jnz .imgtok_lp
+.no_imgtok:
     ; 3. Message body bytes (encoded via llm_hal_encode)
     test r14,r14
     jz .end_turn

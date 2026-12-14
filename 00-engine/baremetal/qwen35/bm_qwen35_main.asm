@@ -137,6 +137,7 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define LLM_INFO_KV_MB          88
 %define LLM_INFO_TOK_TR_OPEN    96
 %define LLM_INFO_TOK_TR_CLOSE   100
+%define LLM_INFO_TOK_EOS       104
 
 global bm_qwen35_entry
 global sys_write_all
@@ -630,6 +631,8 @@ vis_pipeline:
     mov esi,2|8|16
     call alloc_checked
     mov [g_ppm_buf],rax
+    mov rcx,[bm_env_ptr]
+    mov [rcx+296],rax
     cmp byte [g_ppm_ready],0
     jne .ppm_have
     mov rdi,[g_ppm_buf]
@@ -664,6 +667,19 @@ vis_pipeline:
     mov rsi,[g_ppm_buf]
     call ppm_parse
 .ppm_have:
+    mov al,'V'
+    call bm_emit_ser
+    mov al,'M'
+    call bm_emit_ser
+    movzx eax,byte [blob_mode]
+    call eng_hex32
+    mov al,'P'
+    call bm_emit_ser
+    mov rax,[prim_file_base]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax]
+    call eng_hex32
     cmp byte [blob_mode],0
     jne .vis_blob_src
     mov rax,[bm_env_ptr]
@@ -1027,6 +1043,8 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
+    cmp qword [vis_qh],0
+    jne .hoisted_done
     cld
     mov rdi,16*1024*96*4
     xor esi,esi
@@ -1092,6 +1110,7 @@ vis_pipeline:
     xor esi,esi
     call alloc_checked
     mov [vis_dsout2],rax
+.hoisted_done:
     mov rax,[qmd_pool]
     mov [target_pool],rax
     lea rdi,[args]
@@ -41726,7 +41745,6 @@ vis_pipeline:
     call launch_ex
     call flush_graph
     mov byte [g_img_inject],1
-    mov qword [g_img_pos],1
     ; ---- DeepStack merger 0 (tap layer 8) ----
     mov rdi,[stage]
     mov rsi,[vis_tap0]
@@ -42589,7 +42607,29 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .vis_restore:
-    cmp byte [blob_mode],0
+    mov al,'M'
+    call bm_emit_ser
+    movzx eax,byte [blob_mode]
+    call eng_hex32
+    mov al,'P'
+    call bm_emit_ser
+    mov rax,[prim_file_base]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax+8]
+    call eng_hex32
+    mov rax,[prim_file_base]
+    mov eax,[rax+16]
+    call eng_hex32
+    mov al,'E'
+    call bm_emit_ser
+    mov rax,[prim_file_end]
+    call eng_hex32
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_BLOB_READ],0
     jne .vis_restore_blob
     mov rax,[prim_file_base]
     mov [file_base],rax
@@ -42607,6 +42647,15 @@ vis_pipeline:
     mov ecx,BLOB_WINDOW_BYTES
 .vrsz:
     call bm_blob_read
+    push rax
+    mov al,'R'
+    call bm_emit_ser
+    pop rax
+    call eng_hex32
+    mov al,'G'
+    call bm_emit_ser
+    mov rax,[blob_win]
+    call eng_hex32
     mov rax,[blob_win]
     mov [file_base],rax
     mov rax,[bm_env_ptr]
@@ -42908,6 +42957,39 @@ bm_llm_decode_piece:
 
 ; void bm_llm_prefill(rdi=ids_ptr, rsi=count)
 bm_llm_prefill:
+    cmp byte [is_granite],0
+    je .trig_no
+    mov rax,[bm_env_ptr]
+    mov rcx,[rax+280]
+    test rcx,rcx
+    jnz .trig_posset
+    mov byte [g_img_inject],0
+    jmp .trig_chk
+.trig_posset:
+    mov [g_img_pos],rcx
+    mov byte [g_img_inject],1
+.trig_chk:
+    cmp qword [rax+288],0
+    je .trig_no
+    mov qword [rax+288],0
+    cmp qword [g_ppm_buf],0
+    je .trig_no
+    push rdi
+    push rsi
+    push rbp
+    mov al,'T'
+    call bm_emit_ser
+    mov rsi,[g_ppm_buf]
+    call ppm_parse
+    mov al,'U'
+    call bm_emit_ser
+    call vis_pipeline
+    mov al,'W'
+    call bm_emit_ser
+    pop rbp
+    pop rsi
+    pop rdi
+.trig_no:
     push rbx
     cmp byte [vram_blob],0
     je .llm_wts_base
@@ -43063,6 +43145,8 @@ bm_llm_get_info:
     mov [rdi+LLM_INFO_TOK_TR_OPEN],eax
     mov eax,[bm_tok_tr_close]
     mov [rdi+LLM_INFO_TOK_TR_CLOSE],eax
+    mov eax,[tok_eos]
+    mov [rdi+LLM_INFO_TOK_EOS],eax
     ret
 
 bm_prefill_ids:

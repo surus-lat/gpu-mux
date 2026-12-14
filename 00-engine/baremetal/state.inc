@@ -431,6 +431,7 @@ agent_effort:       resb 1
 ag_in_think:        resb 1
 ag_coding_shown:    resb 1
 ag_step_http:       resb 1
+ag_dbg_eos:         resb 1
 agent_http_tools:   resb 1
 wm_str_buf:         resb 128
 agent_fam_ptr:      resq 1
@@ -523,6 +524,9 @@ g_http_gen_active: resb 1
 resb 3
 ; --- P1 nested ctx1 admission save area (http_nested_begin/end) ---
 g_http_nested:      resb 1
+g_http_image:       resb 1
+g_http_imgpos:      resq 1
+g_http_imgpos_valid: resb 1
 g_wts2_present:     resb 1
 g_http_defer_close: resb 1
 resb 7

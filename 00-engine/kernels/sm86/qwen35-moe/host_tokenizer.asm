@@ -31,6 +31,7 @@ vsize: resq 1
 token_types: resq 1
 tok_start: resd 1
 tok_end: resd 1
+tok_eos: resd 1
 tok_think: resd 1
 tok_think_end: resd 1
 section .text
@@ -245,6 +246,8 @@ tokenizer_init:
     SPECIAL_ID im_end,10,tok_end
     SPECIAL_ID think,7,tok_think
     SPECIAL_ID think_end,8,tok_think_end
+    mov eax,[gg_eos_id]
+    mov [tok_eos],eax
     ret
 string_array:
     test rax,rax

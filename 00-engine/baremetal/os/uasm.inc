@@ -1162,20 +1162,11 @@ emit_modrm_rm:
     movsx   r8d, byte [r13 + O_INDEX]   ; index (-1 or 0..15)
     mov     r9,  [r13 + O_IMM]          ; disp
 
-    ; Special case: [disp32] without base or index
+    ; With no base the SIB uses mod=00 and a mandatory disp32.
     cmp     ebx, -1
     jne     .has_base
-    ; ModRM: mod=00, reg, rm=4 (SIB); SIB: ss=0, idx=4(none), base=5(disp32)
-    mov     eax, r12d
-    shl     eax, 3
-    or      eax, 4
-    mov     edi, eax
-    call    emit_u8
-    mov     edi, 0x25
-    call    emit_u8
-    mov     edi, r9d
-    call    emit_u32
-    jmp     .done
+    xor     r10d, r10d
+    jmp     .emit_sib
 
 .has_base:
     ; Determine mod (0=no disp, 1=disp8, 2=disp32)
@@ -1259,13 +1250,19 @@ emit_modrm_rm:
 .idx_ok:
     shl     eax, 3
     or      ecx, eax
+    mov     eax, 5                      ; no base with mod=00
+    cmp     ebx, -1
+    je      .sib_base_ok
     mov     eax, ebx
     and     eax, 7
+.sib_base_ok:
     or      ecx, eax
     mov     edi, ecx
     call    emit_u8
 
 .emit_disp:
+    cmp     ebx, -1
+    je      .do_d32
     cmp     r10d, 1
     je      .do_d8
     cmp     r10d, 2

@@ -317,6 +317,7 @@ wm_chat_replay:
 wm_draw_focus_borders:
     push rbx
     push r12
+    push r14
 
     ; First clear outer 2px border rings cleanly with TH_BG_CANVAS so switching
     ; from 2px -> 1px never leaves stale bright pixels!
@@ -389,6 +390,7 @@ wm_draw_focus_borders:
 
     call wm_draw_chat_mode_chip
 
+    pop r14
     pop r12
     pop rbx
     ret
@@ -1013,6 +1015,7 @@ wm_launcher_nth_slot:
 ; ----------------------------------------------------------------------------
 wm_render_right_pane:
     push rbx
+    push r14
     call wm_draw_right_header
     mov al,[wm_right_mode]
     cmp al,WM_MODE_HUD
@@ -1138,6 +1141,7 @@ wm_render_right_pane:
     call wm_draw_apps_launcher
 
 .done:
+    pop r14
     pop rbx
     ret
 
@@ -1181,6 +1185,7 @@ wm_redraw_all:
     push rbx
     cmp byte [draw_enabled],0
     je .ret
+    call gpu_restore_bar1_fb
     ; 1. Full canvas background
     xor edi,edi
     xor esi,esi

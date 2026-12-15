@@ -42656,6 +42656,10 @@ k_coh_one: dd 0x3f800000
 k_coh_half: dd 0x3f000000
 k_coh_negone: dd 0xbf800000
 k_coh_128f: dd 0x43000000
+k_coh_inv64: dd 0x3c800000
+k_coh_scale128: dd 0x3db504f3
+k_coh_2m24: dd 0x33800000
+k_coh_signmask: dd 0x80000000
 k_coh_ln2f: dd 0x3f317218
 k_coh_log2e: dd 0x3fb8aa3b
 k_coh_inv80: dd 0x3c4ccccd
@@ -42746,6 +42750,25 @@ k_coh_encfnw: db 'enc.final_norm.weight',0
 k_coh_bridgew: db 'dec.bridge.weight',0
 k_coh_ckw0: db 'dec.0.cross_attn.k.weight',0
 k_coh_cknw0: db 'dec.0.cross_attn.k_norm.weight',0
+k_suf_dec_selfnorm: db '.self_norm.weight',0
+k_suf_dec_sq: db '.self_attn.q.weight',0
+k_suf_dec_sk: db '.self_attn.k.weight',0
+k_suf_dec_sv: db '.self_attn.v.weight',0
+k_suf_dec_so: db '.self_attn.o.weight',0
+k_suf_dec_sqnorm: db '.self_attn.q_norm.weight',0
+k_suf_dec_sknorm: db '.self_attn.k_norm.weight',0
+k_suf_dec_crossnorm: db '.cross_norm.weight',0
+k_suf_dec_cq: db '.cross_attn.q.weight',0
+k_suf_dec_ck: db '.cross_attn.k.weight',0
+k_suf_dec_cv: db '.cross_attn.v.weight',0
+k_suf_dec_co: db '.cross_attn.o.weight',0
+k_suf_dec_cqnorm: db '.cross_attn.q_norm.weight',0
+k_suf_dec_cknorm: db '.cross_attn.k_norm.weight',0
+k_suf_dec_ffnnorm: db '.ffn_norm.weight',0
+k_suf_dec_fgate: db '.ffn.gate.weight',0
+k_suf_dec_fup: db '.ffn.up.weight',0
+k_suf_dec_fdown: db '.ffn.down.weight',0
+k_coh_embw: db 'token_embd.weight',0
 section .text
 cohere_entry:
     cld
@@ -43873,7 +43896,7 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_encproj_ptr],rax
-    mov rdi,13*1024*4
+    mov rdi,8*13*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ck_ptr],rax
@@ -43949,6 +43972,149 @@ cohere_entry:
     inc ecx
     jmp .ss_dCK
 .ss_dCK_done:
+    ; ================= decoder D2: cross-KV precompute + layer0 pos0 =================
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dec_x_ptr],rax
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dx_ptr],rax
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dq_ptr],rax
+    mov rdi,512*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dk_ptr],rax
+    mov rdi,512*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dv_ptr],rax
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_datt_ptr],rax
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dout_ptr],rax
+    mov rdi,3072*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dgate_ptr],rax
+    mov rdi,3072*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dup_ptr],rax
+    mov rdi,8*13*1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_xv_ptr],rax
+    mov rdi,8*256*512*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sk_ptr],rax
+    mov rdi,8*256*512*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sv_ptr],rax
+    lea rdi,[k_coh_embw]
+    call coh_ram_ptr
+    mov [coh_emb_ram],rax
+    ; cross KV precompute all layers
+    mov dword [coh_dec_j],0
+.ss_xkv_lp:
+    lea rsi,[k_suf_dec_ck]
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_encproj_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_ck_ptr]
+    mov ecx,[coh_dec_j]
+    imul ecx,53248
+    add rax,rcx
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gkorig],1024
+    mov dword [coh_gbatch],13
+    call coh_gemv_splitk
+    lea rsi,[k_suf_dec_cknorm]
+    call coh_ram_dec
+    mov rsi,rax
+    mov rdi,[coh_ck_ptr]
+    mov ecx,[coh_dec_j]
+    imul ecx,53248
+    add rdi,rcx
+    call coh_qknorm128
+    lea rsi,[k_suf_dec_cv]
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_encproj_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_xv_ptr]
+    mov ecx,[coh_dec_j]
+    imul ecx,53248
+    add rax,rcx
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gkorig],1024
+    mov dword [coh_gbatch],13
+    call coh_gemv_splitk
+    inc dword [coh_dec_j]
+    cmp dword [coh_dec_j],8
+    jb .ss_xkv_lp
+    ; dump CV xv layer0 frame0
+    mov al,'C'
+    call bm_emit_ser
+    mov al,'V'
+    call bm_emit_ser
+    mov r12,[coh_xv_ptr]
+    xor ecx,ecx
+.ss_dCV:
+    cmp ecx,8
+    jae .ss_dCV_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dCV
+.ss_dCV_done:
+    ; pos0 token 13764 embedding + layer0
+    mov dword [coh_dec_pos],0
+    mov edi,13764
+    call coh_emb_lookup
+    mov al,'E'
+    call bm_emit_ser
+    mov al,'M'
+    call bm_emit_ser
+    mov r12,[coh_dec_x_ptr]
+    xor ecx,ecx
+.ss_dEM:
+    cmp ecx,8
+    jae .ss_dEM_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dEM
+.ss_dEM_done:
+    mov dword [coh_dec_j],0
+    call coh_dec_layer
+    mov al,'L'
+    call bm_emit_ser
+    mov al,'0'
+    call bm_emit_ser
+    mov r12,[coh_dec_x_ptr]
+    xor ecx,ecx
+.ss_dL0:
+    cmp ecx,8
+    jae .ss_dL0_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dL0
+.ss_dL0_done:
 .coh_halt:
     hlt
     jmp .coh_halt
@@ -45796,6 +45962,641 @@ coh_qknorm128:
     pop r14
     pop r13
     pop r12
+    ret
+
+; ---- coh_build_dec_name(rsi=suffix) -> rax=coh_name_buf = "dec."+dec(coh_dec_j)+suffix ----
+coh_build_dec_name:
+    lea rdi,[coh_name_buf]
+    mov dword [rdi],0x2e636564
+    add rdi,4
+    mov eax,[coh_dec_j]
+    xor edx,edx
+    mov ecx,10
+    div ecx
+    test eax,eax
+    jz .bdn_low
+    add al,48
+    mov [rdi],al
+    inc rdi
+.bdn_low:
+    add dl,48
+    mov [rdi],dl
+    inc rdi
+.bdn_cp:
+    mov al,[rsi]
+    mov [rdi],al
+    inc rdi
+    inc rsi
+    test al,al
+    jnz .bdn_cp
+    lea rax,[coh_name_buf]
+    ret
+
+coh_stage_dec_into:
+    call coh_build_dec_name
+    mov rdi,rax
+    jmp coh_stage_into
+
+coh_ram_dec:
+    call coh_build_dec_name
+    mov rdi,rax
+    jmp coh_ram_ptr
+
+; ---- coh_qknorm128_1row(rdi=buf, rsi=w, edx=heads) ----
+coh_qknorm128_1row:
+    push r12
+    push r13
+    push rbx
+    mov r12,rdi
+    mov r13,rsi
+    mov ebx,edx
+    xor r14d,r14d
+.qk1_h:
+    cmp r14d,ebx
+    jae .qk1_done
+    mov eax,r14d
+    shl eax,7
+    shl eax,2
+    lea r15,[r12+rax]
+    xorps xmm0,xmm0
+    xor ecx,ecx
+.qk1_sum:
+    cmp ecx,128
+    jae .qk1_mean
+    movss xmm1,[r15+rcx*4]
+    mulss xmm1,xmm1
+    addss xmm0,xmm1
+    inc ecx
+    jmp .qk1_sum
+.qk1_mean:
+    divss xmm0,[k_coh_128f]
+    addss xmm0,[k_coh_rmseps]
+    sqrtss xmm0,xmm0
+    movss xmm1,[k_coh_one]
+    divss xmm1,xmm0
+    xor ecx,ecx
+.qk1_apply:
+    cmp ecx,128
+    jae .qk1_next_h
+    movss xmm0,[r15+rcx*4]
+    mulss xmm0,xmm1
+    mulss xmm0,[r13+rcx*4]
+    movss [r15+rcx*4],xmm0
+    inc ecx
+    jmp .qk1_apply
+.qk1_next_h:
+    inc r14d
+    jmp .qk1_h
+.qk1_done:
+    pop rbx
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_rope128(rdi=buf, edx=heads): tables for coh_dec_pos, apply in place ----
+coh_rope128:
+    push r12
+    push r13
+    push r15
+    mov r12,rdi
+    mov r13d,edx
+    mov dword [coh_rp_j],0
+.rp128_mk:
+    mov eax,[coh_rp_j]
+    cmp eax,64
+    jae .rp128_prep
+    cvtsi2ss xmm0,eax
+    mulss xmm0,[k_coh_inv64]
+    mulss xmm0,[k_coh_negln10000]
+    mulss xmm0,[k_coh_log2e]
+    call coh_exp2
+    movss [coh_rt_inv],xmm0
+    cvtsi2ss xmm0,[coh_dec_pos]
+    mulss xmm0,[coh_rt_inv]
+    movss [coh_rt_tmp],xmm0
+    fld dword [coh_rt_tmp]
+    fcos
+    fstp dword [coh_rt_val]
+    mov eax,[coh_rp_j]
+    movss xmm0,[coh_rt_val]
+    movss [coh_dcos+rax*4],xmm0
+    fld dword [coh_rt_tmp]
+    fsin
+    fstp dword [coh_rt_val]
+    mov eax,[coh_rp_j]
+    movss xmm0,[coh_rt_val]
+    movss [coh_dsin+rax*4],xmm0
+    inc dword [coh_rp_j]
+    jmp .rp128_mk
+.rp128_prep:
+    xor r14d,r14d
+.rp128_h:
+    cmp r14d,r13d
+    jae .rp128_done
+    mov eax,r14d
+    shl eax,7
+    shl eax,2
+    lea r15,[r12+rax]
+    xor ecx,ecx
+.rp128_j:
+    cmp ecx,64
+    jae .rp128_next_h
+    movss xmm0,[coh_dcos+rcx*4]
+    movss xmm1,[coh_dsin+rcx*4]
+    movss xmm2,[r15+rcx*4]
+    movss xmm3,[r15+rcx*4+256]
+    movaps xmm4,xmm2
+    mulss xmm4,xmm0
+    movaps xmm5,xmm3
+    mulss xmm5,xmm1
+    subss xmm4,xmm5
+    mulss xmm3,xmm0
+    mulss xmm2,xmm1
+    addss xmm3,xmm2
+    movss [r15+rcx*4],xmm4
+    movss [r15+rcx*4+256],xmm3
+    inc ecx
+    jmp .rp128_j
+.rp128_next_h:
+    inc r14d
+    jmp .rp128_h
+.rp128_done:
+    pop r15
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_emb_lookup(edi=token): dequant token_embd row -> coh_dec_x ----
+coh_emb_lookup:
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,[coh_emb_ram]
+    mov eax,edi
+    imul eax,1088
+    add r12,rax
+    mov dword [coh_emb_b],0
+.el_b:
+    mov eax,[coh_emb_b]
+    cmp eax,32
+    jae .el_done
+    imul eax,34
+    lea r14,[r12+rax]
+    movzx eax,word [r14]
+    mov edx,eax
+    mov ecx,eax
+    shr ecx,10
+    and ecx,0x1f
+    test ecx,ecx
+    jnz .el_exp_ok
+    ; f16 subnormal/zero: value = sign * (m/1024) * 2^-14 = sign*m*2^-24
+    mov eax,edx
+    and eax,0x3ff
+    test eax,eax
+    jz .el_zero
+    cvtsi2ss xmm1,eax
+    mulss xmm1,[k_coh_2m24]
+    mov eax,edx
+    shr eax,15
+    and eax,1
+    test eax,eax
+    jz .el_scale_ok
+    xorps xmm1,[k_coh_signmask]
+    jmp .el_scale_ok
+.el_exp_ok:
+    cmp ecx,31
+    jae .el_zero
+    add ecx,112
+    shl ecx,23
+    mov eax,edx
+    and eax,0x3ff
+    shl eax,13
+    or eax,ecx
+    mov ecx,edx
+    shr ecx,15
+    and ecx,1
+    shl ecx,31
+    or eax,ecx
+    movd xmm1,eax
+    jmp .el_scale_ok
+.el_zero:
+    xorps xmm1,xmm1
+.el_scale_ok:
+    mov dword [coh_emb_k],0
+.el_k:
+    mov ecx,[coh_emb_k]
+    cmp ecx,32
+    jae .el_next_b
+    mov edx,ecx
+    add edx,2
+    movsx eax,byte [r14+rdx]
+    cvtsi2ss xmm0,eax
+    mulss xmm0,xmm1
+    mov eax,[coh_emb_b]
+    shl eax,5
+    add eax,ecx
+    mov r13,[coh_dec_x_ptr]
+    movss [r13+rax*4],xmm0
+    inc dword [coh_emb_k]
+    jmp .el_k
+.el_next_b:
+    inc dword [coh_emb_b]
+    jmp .el_b
+.el_done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_attn_apply: generic single-query attention -> coh_datt ----
+; globals: coh_att_srcK/coh_att_srcV (layer base ptrs), coh_att_ns,
+; coh_att_kvstride (elems per position), coh_att_grp (1=GQA2, 2=full)
+coh_attn_apply:
+    push r12
+    push r13
+    push r14
+    mov rdi,[coh_datt_ptr]
+    xor eax,eax
+    mov ecx,1024
+    cld
+    rep stosd
+    mov dword [coh_da_h],0
+.aa_h:
+    mov eax,[coh_da_h]
+    cmp eax,8
+    jae .aa_done
+    mov eax,[coh_da_h]
+    cmp dword [coh_att_grp],1
+    jne .aa_kvh_h
+    shr eax,1
+.aa_kvh_h:
+    mov [coh_da_kvh],eax
+    mov dword [coh_da_s],0
+.aa_s:
+    mov eax,[coh_da_s]
+    cmp eax,[coh_att_ns]
+    jae .aa_softmax
+    xorps xmm0,xmm0
+    mov dword [coh_da_d],0
+.aa_d:
+    mov eax,[coh_da_d]
+    cmp eax,128
+    jae .aa_dotdone
+    mov eax,[coh_da_h]
+    shl eax,7
+    add eax,[coh_da_d]
+    mov r12,[coh_dq_ptr]
+    movss xmm1,[r12+rax*4]
+    mov eax,[coh_da_s]
+    imul eax,[coh_att_kvstride]
+    mov edx,[coh_da_kvh]
+    shl edx,7
+    add eax,edx
+    add eax,[coh_da_d]
+    mov r13,[coh_att_srcK]
+    mulss xmm1,[r13+rax*4]
+    addss xmm0,xmm1
+    inc dword [coh_da_d]
+    jmp .aa_d
+.aa_dotdone:
+    mulss xmm0,[k_coh_scale128]
+    mov eax,[coh_da_s]
+    movss [coh_pscores+rax*4],xmm0
+    inc dword [coh_da_s]
+    jmp .aa_s
+.aa_softmax:
+    movss xmm1,[k_coh_neginf]
+    xor ecx,ecx
+.aa_max_lp:
+    cmp ecx,[coh_att_ns]
+    jae .aa_max_done
+    movss xmm0,[coh_pscores+rcx*4]
+    maxss xmm1,xmm0
+    inc ecx
+    jmp .aa_max_lp
+.aa_max_done:
+    movss [coh_at_max],xmm1
+    xorps xmm0,xmm0
+    movss [coh_at_sum],xmm0
+    mov dword [coh_da_s],0
+.aa_exp_lp:
+    mov eax,[coh_da_s]
+    cmp eax,[coh_att_ns]
+    jae .aa_norm
+    movss xmm0,[coh_pscores+rax*4]
+    subss xmm0,[coh_at_max]
+    call coh_exp_f32
+    mov eax,[coh_da_s]
+    movss [coh_pscores+rax*4],xmm0
+    addss xmm0,[coh_at_sum]
+    movss [coh_at_sum],xmm0
+    inc dword [coh_da_s]
+    jmp .aa_exp_lp
+.aa_norm:
+    mov dword [coh_da_s],0
+.aa_norm_lp:
+    mov eax,[coh_da_s]
+    cmp eax,[coh_att_ns]
+    jae .aa_accum
+    movss xmm0,[coh_pscores+rax*4]
+    divss xmm0,[coh_at_sum]
+    mov eax,[coh_da_s]
+    movss [coh_pscores+rax*4],xmm0
+    inc dword [coh_da_s]
+    jmp .aa_norm_lp
+.aa_accum:
+    mov dword [coh_da_s],0
+.aa_acc_s:
+    mov eax,[coh_da_s]
+    cmp eax,[coh_att_ns]
+    jae .aa_next_h
+    mov dword [coh_da_d],0
+.aa_acc_d:
+    mov eax,[coh_da_d]
+    cmp eax,128
+    jae .aa_acc_next_s
+    mov eax,[coh_da_h]
+    shl eax,7
+    add eax,[coh_da_d]
+    mov r12,[coh_datt_ptr]
+    mov r14d,eax
+    mov eax,[coh_da_s]
+    imul eax,[coh_att_kvstride]
+    mov edx,[coh_da_kvh]
+    shl edx,7
+    add eax,edx
+    add eax,[coh_da_d]
+    mov r13,[coh_att_srcV]
+    movss xmm0,[r13+rax*4]
+    mov eax,[coh_da_s]
+    mulss xmm0,[coh_pscores+rax*4]
+    addss xmm0,[r12+r14*4]
+    movss [r12+r14*4],xmm0
+    inc dword [coh_da_d]
+    jmp .aa_acc_d
+.aa_acc_next_s:
+    inc dword [coh_da_s]
+    jmp .aa_acc_s
+.aa_next_h:
+    inc dword [coh_da_h]
+    jmp .aa_h
+.aa_done:
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_dec_resid: coh_dec_x += coh_dout (1024) ----
+coh_dec_resid:
+    mov r12,[coh_dec_x_ptr]
+    mov r13,[coh_dout_ptr]
+    mov ecx,1024
+.dr_lp:
+    movss xmm0,[r12]
+    addss xmm0,[r13]
+    movss [r12],xmm0
+    add r12,4
+    add r13,4
+    dec ecx
+    jnz .dr_lp
+    ret
+
+; ---- coh_dec_gemv1: stage dec suffix (rsi) -> GEMV dx->gyptr ----
+; args: rsi=suffix, rdx=gy ptr, ecx=M, r8d=Korig ; clobbers most
+coh_dec_gemv1:
+    push r12
+    push r13
+    mov r12,rdx
+    mov r13,rsi
+    mov [coh_dg_m],ecx
+    mov [coh_dg_k],r8d
+    mov rsi,r13
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gx],rax
+    mov [coh_gy],r12
+    mov eax,[coh_dg_m]
+    mov [coh_gm],eax
+    mov eax,[coh_dg_k]
+    mov [coh_gkorig],eax
+    mov dword [coh_gbatch],1
+    pop r13
+    pop r12
+    call coh_gemv_splitk
+    ret
+
+; ---- coh_dec_layer: one token through decoder layer coh_dec_j at coh_dec_pos ----
+coh_dec_layer:
+    ; rmsnorm self_norm -> dx
+    mov rax,[coh_dec_x_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gy],rax
+    lea rsi,[k_suf_dec_selfnorm]
+    call coh_ram_dec
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],1
+    mov dword [coh_bcols],1024
+    call coh_rmsnorm
+    ; q/k/v GEMV batch1
+    lea rsi,[k_suf_dec_sq]
+    mov rdx,[coh_dq_ptr]
+    mov ecx,1024
+    mov r8d,1024
+    call coh_dec_gemv1
+    lea rsi,[k_suf_dec_sk]
+    mov rdx,[coh_dk_ptr]
+    mov ecx,512
+    mov r8d,1024
+    call coh_dec_gemv1
+    lea rsi,[k_suf_dec_sv]
+    mov rdx,[coh_dv_ptr]
+    mov ecx,512
+    mov r8d,1024
+    call coh_dec_gemv1
+    ; qk norm128
+    lea rsi,[k_suf_dec_sqnorm]
+    call coh_ram_dec
+    mov rsi,rax
+    mov rdi,[coh_dq_ptr]
+    mov edx,8
+    call coh_qknorm128_1row
+    lea rsi,[k_suf_dec_sknorm]
+    call coh_ram_dec
+    mov rsi,rax
+    mov rdi,[coh_dk_ptr]
+    mov edx,4
+    call coh_qknorm128_1row
+    ; rope
+    mov rdi,[coh_dq_ptr]
+    mov edx,8
+    call coh_rope128
+    mov rdi,[coh_dk_ptr]
+    mov edx,4
+    call coh_rope128
+    ; append k/v to self cache at pos
+    mov eax,[coh_dec_j]
+    shl eax,17
+    mov edx,[coh_dec_pos]
+    shl edx,9
+    add eax,edx
+    shl eax,2
+    mov r12,[coh_sk_ptr]
+    add r12,rax
+    mov rsi,[coh_dk_ptr]
+    mov rdi,r12
+    mov ecx,512
+    cld
+    rep movsd
+    mov eax,[coh_dec_j]
+    shl eax,17
+    mov edx,[coh_dec_pos]
+    shl edx,9
+    add eax,edx
+    shl eax,2
+    mov r12,[coh_sv_ptr]
+    add r12,rax
+    mov rsi,[coh_dv_ptr]
+    mov rdi,r12
+    mov ecx,512
+    cld
+    rep movsd
+    ; self attention generic
+    mov eax,[coh_dec_j]
+    shl eax,19
+    mov r12,[coh_sk_ptr]
+    add r12,rax
+    mov [coh_att_srcK],r12
+    mov eax,[coh_dec_j]
+    shl eax,19
+    mov r12,[coh_sv_ptr]
+    add r12,rax
+    mov [coh_att_srcV],r12
+    mov eax,[coh_dec_pos]
+    inc eax
+    mov [coh_att_ns],eax
+    mov dword [coh_att_kvstride],512
+    mov dword [coh_att_grp],1
+    call coh_attn_apply
+    ; o GEMV -> dout (input att: temporarily point gx via stage path)
+    lea rsi,[k_suf_dec_so]
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_datt_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dout_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gkorig],1024
+    mov dword [coh_gbatch],1
+    call coh_gemv_splitk
+    call coh_dec_resid
+    ; rmsnorm cross_norm -> dx
+    mov rax,[coh_dec_x_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gy],rax
+    lea rsi,[k_suf_dec_crossnorm]
+    call coh_ram_dec
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],1
+    mov dword [coh_bcols],1024
+    call coh_rmsnorm
+    ; cross q GEMV
+    lea rsi,[k_suf_dec_cq]
+    mov rdx,[coh_dq_ptr]
+    mov ecx,1024
+    mov r8d,1024
+    call coh_dec_gemv1
+    lea rsi,[k_suf_dec_cqnorm]
+    call coh_ram_dec
+    mov rsi,rax
+    mov rdi,[coh_dq_ptr]
+    mov edx,8
+    call coh_qknorm128_1row
+    ; cross attention generic over 13 frames
+    mov eax,[coh_dec_j]
+    imul eax,53248
+    mov r12,[coh_ck_ptr]
+    add r12,rax
+    mov [coh_att_srcK],r12
+    mov eax,[coh_dec_j]
+    imul eax,53248
+    mov r12,[coh_xv_ptr]
+    add r12,rax
+    mov [coh_att_srcV],r12
+    mov dword [coh_att_ns],13
+    mov dword [coh_att_kvstride],1024
+    mov dword [coh_att_grp],2
+    call coh_attn_apply
+    lea rsi,[k_suf_dec_co]
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_datt_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dout_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gkorig],1024
+    mov dword [coh_gbatch],1
+    call coh_gemv_splitk
+    call coh_dec_resid
+    ; rmsnorm ffn_norm -> dx
+    mov rax,[coh_dec_x_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gy],rax
+    lea rsi,[k_suf_dec_ffnnorm]
+    call coh_ram_dec
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],1
+    mov dword [coh_bcols],1024
+    call coh_rmsnorm
+    ; gate/up GEMV
+    lea rsi,[k_suf_dec_fgate]
+    mov rdx,[coh_dgate_ptr]
+    mov ecx,3072
+    mov r8d,1024
+    call coh_dec_gemv1
+    lea rsi,[k_suf_dec_fup]
+    mov rdx,[coh_dup_ptr]
+    mov ecx,3072
+    mov r8d,1024
+    call coh_dec_gemv1
+    ; silu gate in-place GPU
+    mov rdi,[coh_dgate_ptr]
+    mov esi,3072
+    mov edx,3072
+    mov ecx,1
+    call coh_silu_launch
+    ; gate *= up
+    mov r12,[coh_dgate_ptr]
+    mov r13,[coh_dup_ptr]
+    mov ecx,3072
+.dl_mul_lp:
+    movss xmm0,[r12]
+    mulss xmm0,[r13]
+    movss [r12],xmm0
+    add r12,4
+    add r13,4
+    dec ecx
+    jnz .dl_mul_lp
+    ; down GEMV K3072 gate -> dout
+    lea rsi,[k_suf_dec_fdown]
+    call coh_stage_dec_into
+    mov [coh_gw],rax
+    mov rax,[coh_dgate_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dout_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gkorig],3072
+    mov dword [coh_gbatch],1
+    call coh_gemv_splitk
+    call coh_dec_resid
     ret
 
 vis_pipe_ret:

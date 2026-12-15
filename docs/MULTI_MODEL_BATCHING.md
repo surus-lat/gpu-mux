@@ -569,3 +569,22 @@ client, sass_emu) ports after P4 closes, per steering.
   `sb_plan`-driven round loop issuing one batched decode step for all
   active sequences of a model, prefill chunks interleaved. Two-model
   concurrency stays honest time-slicing at graph granularity.
+
+### P1 status update — seq attention + QK/KV kernels emu-verified (`cef753a`, this commit)
+
+- `k_attn128_seq`/`k_attn256_seq`: per-seq {kv_off_elems, start_pos}
+  seqtab (slot 9); sass_emu 2-seq maxdiff 6e-8.
+- `k_qk_rope_kv_seq` (+ half/norm variants): QK_NORM_ROPE_KV macro got
+  param %4; seq mode loads seqtab (slot 13, cbuf 0x1c8) entry per
+  CTAID_Y row, writes K/V cache at kv_off_elems + pos_s*kvwidth.
+  sass_emu: Q 2.4e-7 / K 1.2e-7 / V exact (2 seqs, starts 5/2,
+  arbitrary per-row cos/sin). Note slot map: eps/inv_hdim share
+  slot 12 (low/high halves), seqtab is slot 13.
+- Remaining for batched granite decode: emitter seq-mode (embed row
+  ids, compute_rope_angles_seq from seqtab positions, .fa_qk_rope use
+  _seq kernels + ARG64 slot13, .fa_vector granite use k_attn128_seq +
+  ARG64 slot9, per-row argmax/head), 2-seq KV arena layout
+  [seq][pos][kvwidth], scheduler round loop. Qwen35 gated/recurrent
+  variants after granite.
+- Parallel line: long-audio (hours) delegated (chat_4cc92d06, Qwen4,
+  branch feat/cohere-longaudio in sandbox worktree gpu-mux-longaudio-work).

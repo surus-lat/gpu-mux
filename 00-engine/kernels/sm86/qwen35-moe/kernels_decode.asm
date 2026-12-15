@@ -2711,13 +2711,18 @@ KERNEL k_rmsnorm_swiglu_heads
 ;     c0[0x1c0] f32 eps
 ;     c0[0x1c4] f32 inv_hdim       (1.0 / hdim)
 ; ============================================================================
-%macro QK_NORM_ROPE_KV 3
+%macro QK_NORM_ROPE_KV 3-4 0
 KERNEL %1
     S_S2R               R0, SR_TID_X, CTRL_WR(0, 1)     ; tid (0..127)
     S_S2R               R1, SR_CTAID_X, CTRL_WR(1, 1)   ; head slot
     S_S2R               R2, SR_CTAID_Y, CTRL_WR(2, 1)   ; b (0..T-1)
+%if %4
+    S_MOV_C0            R4,  0x1c8, CTRL_ALU(1)         ; seqtab_va (slot 13)
+    S_MOV_C0            R5,  0x1cc, CTRL_ALU(1)
+%else
     S_MOV_C0            R4,  0x1a8, CTRL_ALU(1)         ; state_va
     S_MOV_C0            R5,  0x1ac, CTRL_ALU(1)
+%endif
     S_MOV_C0            R10, 0x1b0, CTRL_ALU(1)         ; nhead
     S_MOV_C0            R11, 0x1b4, CTRL_ALU(1)         ; nkv
     S_MOV_C0            R12, 0x1b8, CTRL_ALU(1)         ; hdim (128 or 256)
@@ -2725,7 +2730,13 @@ KERNEL %1
     S_MOV_C0            R14, 0x1c0, CTRL_ALU(1)         ; eps
     S_MOV_C0            R15, 0x1c4, CTRL_ALU(4)         ; inv_hdim
 
+%if %4
+    S_IMAD_WIDE_U32_I   R4, R2, 16, R4, CTRL_ALU(1)    ; entry = seqtab + b*16
+    S_LDG_E             R3, R4, 4, CTRL_WR_RD_WAIT(3, 5, 0, 1) ; start_pos_s (bar 3)
+    S_LDG_E             R22, R4, 0, CTRL_WR_RD_WAIT(3, 5, 0, 1) ; kv_off_elems
+%else
     S_LDG_E             R3, R4, 4, CTRL_WR_RD_WAIT(3, 5, 0, 1) ; start_pos (bar 3, rd=bar 5)
+%endif
 
     ; P4 = (hdim == 256)
     S_ISETP_U32_I       CMP_EQ, P4, R12, 256, CTRL_ALU(1)
@@ -2765,8 +2776,14 @@ KERNEL %1
     S_IMAD_R            R19, R2, R17, RZ, CTRL_ALU(6)   ; b * kvwidth
     S_IMAD_R            R19, R18, R12, R19, CTRL_ALU(6) ; + kh * hdim
     S_IMAD_WIDE_U32_I   R4, R19, 4, R4, CTRL_ALU(1)     ; in_head_ptr
+%if %4
+    S_IADD3_R           R20, R3, RZ, RZ, CTRL_WAIT(8, 6)    ; start_pos_s (wait bar 3)
+    S_IMAD_R            R20, R20, R17, RZ, CTRL_ALU(6)  ; pos_s*kvwidth
+    S_IADD3_R           R20, R20, R22, RZ, CTRL_ALU(6) ; + kv_off_elems
+%else
     S_IADD3_R           R20, R3, R2, RZ, CTRL_WAIT(8, 6) ; start_pos + b (wait bar 3)
     S_IMAD_R            R20, R20, R17, RZ, CTRL_ALU(6)  ; (start_pos+b)*kvwidth
+%endif
     S_IMAD_R            R20, R18, R12, R20, CTRL_ALU(6) ; + kh * hdim
     S_IMAD_WIDE_U32_I   R6, R20, %2, R6, CTRL_ALU(2)     ; out_head_ptr
 
@@ -2897,8 +2914,14 @@ KERNEL %1
     S_IMAD_R            R19, R18, R12, R19, CTRL_ALU(6)
     S_IADD3_R           R19, R19, R0, RZ, CTRL_ALU(6)
     S_IMAD_WIDE_U32_I   R4, R19, 4, R4, CTRL_ALU(1)
+%if %4
+    S_IADD3_R           R20, R3, RZ, RZ, CTRL_WAIT(8, 6)    ; start_pos_s (wait bar 3)
+    S_IMAD_R            R20, R20, R17, RZ, CTRL_ALU(6)
+    S_IADD3_R           R20, R20, R22, RZ, CTRL_ALU(6) ; + kv_off_elems
+%else
     S_IADD3_R           R20, R3, R2, RZ, CTRL_WAIT(8, 6) ; start_pos + b (wait bar 3)
     S_IMAD_R            R20, R20, R17, RZ, CTRL_ALU(6)
+%endif
     S_IMAD_R            R20, R18, R12, R20, CTRL_ALU(6)
     S_IADD3_R           R20, R20, R0, RZ, CTRL_ALU(6)
     S_IMAD_WIDE_U32_I   R6, R20, %2, R6, CTRL_ALU(6)
@@ -2917,6 +2940,10 @@ KERNEL %1
 %endmacro
 QK_NORM_ROPE_KV k_qk_norm_rope_kv, 4, 1
 QK_NORM_ROPE_KV k_qk_norm_rope_kv_half, 2, 1
+QK_NORM_ROPE_KV k_qk_rope_kv_seq, 4, 0, 1
+QK_NORM_ROPE_KV k_qk_rope_kv_half_seq, 2, 0, 1
+QK_NORM_ROPE_KV k_qk_norm_rope_kv_seq, 4, 1, 1
+QK_NORM_ROPE_KV k_qk_norm_rope_kv_half_seq, 2, 1, 1
 QK_NORM_ROPE_KV k_qk_rope_kv, 4, 0
 QK_NORM_ROPE_KV k_qk_rope_kv_half, 2, 0
 

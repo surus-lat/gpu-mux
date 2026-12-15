@@ -165,6 +165,8 @@ coh_at_max: resd 1
 coh_scores: resd 13
 coh_pw_ptr: resq 1
 coh_wbig_ptr: resq 1
+coh_encproj_ptr: resq 1
+coh_ck_ptr: resq 1
 coh_glu_ptr: resq 1
 coh_conv_ptr: resq 1
 coh_dw_ptr: resq 1

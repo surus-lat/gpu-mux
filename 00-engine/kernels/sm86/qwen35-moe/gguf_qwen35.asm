@@ -163,6 +163,17 @@ coh_at_d: resd 1
 coh_at_sum: resd 1
 coh_at_max: resd 1
 coh_scores: resd 13
+coh_pw_ptr: resq 1
+coh_glu_ptr: resq 1
+coh_conv_ptr: resq 1
+coh_dw_ptr: resq 1
+coh_dwb_ptr: resq 1
+coh_gl_t: resd 1
+coh_gl_a: resd 1
+coh_gl_d: resd 1
+coh_dw_t: resd 1
+coh_dw_c: resd 1
+coh_dw_tap: resd 1
 coh_rn_src: resq 1
 coh_ff2_ptr: resq 1
 coh_w_ff1g: resq 1

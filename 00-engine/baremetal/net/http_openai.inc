@@ -1795,21 +1795,14 @@ http_audio_handle:
     mov rdi,rdx
     jmp .au_wloop
 .au_wdata:
-    lea rdi,[k_dbgW1]
-    call hndbg_puts
-    call hndbg_hex32
     mov r9d,eax                         ; declared data size (chunk size from loop top)
-    lea rax,[rdi+8]
+    lea rax,[rdi+8]                     ; NOTE: no debug prints here - rdi is the chunk offset
     cmp rax,r13
     ja .au_bmiss
     mov [rsp+520],rax                   ; data payload offset
     mov rdi,rdx
     jmp .au_wloop
 .au_wdone:
-    lea rdi,[k_dbgW2]
-    call hndbg_puts
-    mov eax,r9d
-    call hndbg_hex32
     test r8d,r8d
     jz .au_bmiss
     test r9d,r9d

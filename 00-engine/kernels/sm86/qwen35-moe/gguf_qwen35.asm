@@ -81,11 +81,11 @@ blob_hdr: resq 4
 coh_fb_ptr: resq 1
 coh_win_ptr: resq 1
 coh_tw_ptr: resq 1
-coh_sig: resd 24000
+coh_sig: resd 40000
 coh_re: resd 512
 coh_im: resd 512
 coh_pow: resd 257
-coh_mel: resd 151*128
+coh_mel: resd 251*128
 coh_mean: resd 128
 coh_var: resd 128
 coh_tmp: resd 1

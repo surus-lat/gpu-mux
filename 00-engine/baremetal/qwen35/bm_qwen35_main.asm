@@ -42837,9 +42837,9 @@ coh_transcribe_entry:
     mov eax,[rax+328]
     cmp eax,1600
     jb .tr_vis
-    cmp eax,24000
+    cmp eax,40000
     jbe .tr_ns_ok
-    mov eax,24000
+    mov eax,40000
 .tr_ns_ok:
     mov [coh_nsamp],eax
     mov dword [coh_from_wav],1
@@ -42879,9 +42879,9 @@ coh_transcribe_entry:
 .wav_data:
     mov eax,[r13+4]
     shr eax,1
-    cmp eax,24000
+    cmp eax,40000
     jbe .wav_ns_ok
-    mov eax,24000
+    mov eax,40000
 .wav_ns_ok:
     mov [coh_nsamp],eax
     mov dword [coh_from_wav],1
@@ -43335,7 +43335,7 @@ coh_transcribe_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufP],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_enc_ptr],rax
@@ -43414,7 +43414,7 @@ coh_transcribe_entry:
     call coh_stage_w
     mov [coh_w_out],rax
     ; audio/text buffers + env publish (first init only)
-    mov rdi,48000
+    mov rdi,80000
     mov esi,2|8|16
     call alloc_checked
     mov [coh_audio_ptr],rax
@@ -43425,7 +43425,7 @@ coh_transcribe_entry:
     mov rcx,[bm_env_ptr]
     mov rax,[coh_audio_ptr]
     mov [rcx+304],rax
-    mov qword [rcx+312],24000
+    mov qword [rcx+312],40000
     lea rax,[coh_transcribe_entry]
     mov [rcx+336],rax
     mov rax,[coh_text_ptr]
@@ -44033,47 +44033,47 @@ coh_transcribe_entry:
     ; ---- encoder: hoisted buffer allocs + 48-layer loop ----
     cmp dword [coh_inited],1
     je .ss_enc_alloc_done
-    mov rdi,438*1024*4
+    mov rdi,64*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_sx_ptr],rax
-    mov rdi,128*3840*4
+    mov rdi,32*3840*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ff2_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_q_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_k_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_v_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_att_ptr],rax
-    mov rdi,128*160*4
+    mov rdi,32*160*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_cos_ptr],rax
-    mov rdi,128*160*4
+    mov rdi,32*160*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_sin_ptr],rax
-    mov rdi,128*2560*4
+    mov rdi,32*2560*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_pw_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_glu_ptr],rax
-    mov rdi,128*1280*4
+    mov rdi,32*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_conv_ptr],rax
@@ -44160,7 +44160,7 @@ coh_transcribe_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_encproj_ptr],rax
-    mov rdi,8*128*1024*4
+    mov rdi,8*32*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ck_ptr],rax
@@ -44278,7 +44278,7 @@ coh_transcribe_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_dup_ptr],rax
-    mov rdi,8*128*1024*4
+    mov rdi,8*32*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_xv_ptr],rax

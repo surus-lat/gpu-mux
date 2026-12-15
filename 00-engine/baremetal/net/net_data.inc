@@ -203,6 +203,8 @@ k_filename_len   equ 9
 k_hdAU:          db "AU ",0
 k_dbgW1:      db "W1 ",0
 k_dbgW2:      db "W2 ",0
+k_dbgLP:      db "LP ",0
+k_dbgBM:      db "BM ",0
 k_hdAUsp:        db " ",0
 k_p_tts:         db `/v1/audio/speech`,0
 k_p_images:      db `/v1/images/generations`,0

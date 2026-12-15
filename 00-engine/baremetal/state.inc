@@ -296,7 +296,18 @@ bm_sys_cur:     resq 1
 bm_sys_end:     resq 1
 bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
-q35_env:        resq 38
+q35_env:        resq 40
+; --- q35_env extended 2026-12-15 (Agent C, feat/cohere-audioep): resq 38->40.
+; Existing slots (verified in use): +0..+264 loader boot-time setup
+; (ga10x_qwen35.inc), +280 image position (agent_harness.inc), +288 PPM
+; trigger flag and +296 PPM image buffer VA (http_openai.inc image_url path).
+; New audio-endpoint contract (loader <-> engine, engine publishes on top):
+;   +304 ENV_AUDIO_PTR  audio PCM16 buffer VA, engine publishes at
+;                       cohere_entry init (0 = engine not ready)
+;   +312 ENV_AUDIO_CAP  audio buffer capacity in SAMPLES (engine-published)
+;   +320 ENV_AUDIO_TRIG loader writes 1 after copying samples (request trigger)
+;   +328 ENV_AUDIO_CNT  sample count copied by the loader (engine consumes)
+; Loader rule: VA==0 or samples>cap -> 503; else copy, trig=1, cnt=samples.
 ; --- llm.asm Split-Pane TUI & Live nvtop GPU HUD State ---
 vp_x0:          resd 1
 vp_x1:          resd 1
@@ -565,6 +576,9 @@ http_x_endpoint_ptr: resq 1
 http_x_endpoint_len: resd 1
 http_x_sha_ptr:     resq 1
 http_x_sha_len:     resd 1
+; --- P4 audio endpoint (Agent C): multipart boundary token scratch ---
+http_aud_bptr:     resq 1
+http_aud_blen:     resq 1
 adm_ctx_max:        resq 1
 adm_quota_bytes:    resq 1
 adm_found:          resd 8

@@ -195,6 +195,13 @@ k_p_admin_eps_pre: db `/admin/endpoints/`,0
 k_p_weights:     db `/weights`,0
 k_p_embeddings:  db `/v1/embeddings`,0
 k_p_asr:         db `/v1/audio/transcriptions`,0
+; --- P4 audio endpoint (Agent C): multipart parse tokens + serial dump tags ---
+k_boundary:      db "boundary=",0
+k_boundary_len   equ $ - k_boundary
+k_filename:      db "filename=",0
+k_filename_len   equ $ - k_filename
+k_hdAU:          db "AU ",0
+k_hdAUsp:        db " ",0
 k_p_tts:         db `/v1/audio/speech`,0
 k_p_images:      db `/v1/images/generations`,0
 k_p_ocr:         db `/v1/ocr`,0
@@ -219,6 +226,10 @@ K_ERR_BADQUOTA_LEN equ ($ - k_err_badquota)
 k_err_nomodel:   db `{"error":{"message":"model_not_found","type":"model_not_found"}}`
 K_ERR_NOMODEL_LEN equ ($ - k_err_nomodel)
 k_err_loading:   db `{"error":{"message":"slot_loading","type":"server_error"}}`
+k_err_aud:       db `{"error":{"message":"Audio request must be multipart WAV, PCM16 mono 16 kHz","type":"invalid_request_error"}}`
+K_ERR_AUD_LEN    equ ($ - k_err_aud)
+k_err_audy:      db `{"error":{"message":"audio engine not ready","type":"server_error"}}`
+K_ERR_AUDY_LEN   equ ($ - k_err_audy)
 K_ERR_LOADING_LEN equ ($ - k_err_loading)
 k_err_modality:  db `{"error":{"message":"modality_not_bound","type":"server_error"}}`
 K_ERR_MODALITY_LEN equ ($ - k_err_modality)

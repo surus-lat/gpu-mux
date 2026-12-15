@@ -1606,6 +1606,285 @@ http_handle_chat:
     pop rbx
     ret
 
+; ----------------------------------------------------------------------------
+; http_audio_handle(rdi=tcb, rsi=body, edx=len)
+; POST /v1/audio/transcriptions - OpenAI-compatible multipart WAV upload.
+;
+; ENV CONTRACT (q35_env in state.inc, loader <-> engine, 8-byte slots):
+;   +304 ENV_AUDIO_PTR  audio PCM16 buffer VA - published by the engine at
+;                       cohere_entry init (0 = engine not ready).
+;   +312 ENV_AUDIO_CAP  audio buffer capacity in SAMPLES (engine-published).
+;   +320 ENV_AUDIO_TRIG trigger: loader writes 1 after copying samples.
+;   +328 ENV_AUDIO_CNT  sample count copied (engine consumes + clears).
+;   Loader rule: VA==0 or samples>cap -> 503. Else copy PCM16 samples to
+;   [env+304], set [env+320]=1, [env+328]=count. The HTTP response stays
+;   503 JSON ("audio engine not ready") until the engine consumes the
+;   trigger - this slice delivers parse + trigger + serial dump only.
+;   Slot resolution is deferred with engine consumption: the audio route is
+;   pinned to the cohere endpoint until multi-slot binding lands.
+;
+; Parsing mirrors tests/test_audio_parse.py (host-side mirror): boundary=
+; token out of raw headers (stop at CR/LF/space/quote/semicolon), file part
+; found by filename= then CRLFCRLF header end, binary data up to the next
+; \r\n--boundary delimiter bounded by body end; WAV walk over fmt/data
+; chunks (LIST/fact and odd sizes skipped by even-size padding).
+;
+; Body cap note: requests live in the 24 KiB per-connection RX buffer
+; (TCP_RX_BUF_CAP = 24576, net/tcp_layout.inc); larger Content-Lengths are
+; rejected with 413 upstream BEFORE this handler runs, so a WAV reaching
+; here is <= ~24 KiB (under a second of 16 kHz PCM16 mono). Longer audio
+; needs an RX cap bump (engine-side / agent-A territory).
+; ----------------------------------------------------------------------------
+http_audio_handle:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,544                         ; [rsp] = expected closing delimiter
+    cld                                 ; DF not guaranteed on handler entry
+
+    ; --- boundary= token out of the raw Content-Type header ---
+    lea r13,[r14-9]                     ; last valid boundary= start (9 bytes)
+    mov rdi,r12                         ; r12 = rx base, headers are [r12,r14)
+.au_bscan:
+    cmp rdi,r13
+    ja .au_bmiss
+    lea rsi,[k_boundary]
+    xor eax,eax
+.au_bcmp:
+    movzx edx,byte [rdi+rax]
+    cmp dl,[rsi+rax]
+    jne .au_bnext
+    inc eax
+    cmp eax,k_boundary_len
+    jb .au_bcmp
+    lea rdi,[rdi+k_boundary_len]        ; token start
+    mov rsi,rdi
+.au_tscan:
+    cmp rsi,r14
+    jae .au_tend
+    movzx eax,byte [rsi]
+    cmp al,13                           ; CR
+    je .au_tend
+    cmp al,10                           ; LF
+    je .au_tend
+    cmp al,32                           ; space
+    je .au_tend
+    cmp al,34                           ; quote
+    je .au_tend
+    cmp al,59                           ; semicolon terminates the value
+    je .au_tend
+    inc rsi
+    jmp .au_tscan
+.au_tend:
+    sub rsi,rdi
+    jz .au_bmiss                        ; empty boundary token
+    mov [http_aud_bptr],rdi
+    mov [http_aud_blen],rsi
+
+    ; --- file part: filename= -> CRLFCRLF -> data until \r\n--boundary ---
+    cmp r15,9
+    jb .au_bmiss
+    lea r13,[r14+r15-9]
+    mov rdi,r14
+.au_fscan:
+    cmp rdi,r13
+    ja .au_bmiss
+    lea rsi,[k_filename]
+    xor eax,eax
+.au_fcmp:
+    movzx edx,byte [rdi+rax]
+    cmp dl,[rsi+rax]
+    jne .au_fnext
+    inc eax
+    cmp eax,k_filename_len
+    jb .au_fcmp
+    lea rdi,[rdi+k_filename_len]
+    mov rsi,rdi
+.au_hend:
+    lea r13,[r14+r15-4]
+    cmp rsi,r13
+    ja .au_bmiss
+    cmp dword [rsi],0x0a0d0a0d          ; CRLFCRLF ends the part headers
+    je .au_hfound
+    inc rsi
+    jmp .au_hend
+.au_hfound:
+    add rsi,4                           ; first byte of the binary part data
+    mov r12,rsi                         ; WAV pointer (rx base no longer needed)
+
+    ; Build the expected closing delimiter "\r\n--" + boundary on the stack.
+    lea rdi,[rsp]
+    mov byte [rdi],13
+    mov byte [rdi+1],10
+    mov word [rdi+2],0x2d2d
+    mov rsi,[http_aud_bptr]
+    mov rcx,[http_aud_blen]
+    rep movsb
+    mov r10,rdi
+    sub r10,rsp                         ; delimiter length = 4 + blen
+    mov rsi,r12
+    lea r13,[r14+r15]
+    sub r13,r10                         ; last valid delimiter start
+.au_dscan:
+    cmp rsi,r13
+    ja .au_bmiss                        ; no closing boundary inside the body
+    mov rdi,rsi
+    xor ecx,ecx
+.au_dcmp:
+    cmp rcx,r10
+    jae .au_dfound
+    movzx eax,byte [rdi+rcx]
+    cmp al,[rsp+rcx]
+    jne .au_dnext
+    inc rcx
+    jmp .au_dcmp
+.au_dnext:
+    inc rsi
+    jmp .au_dscan
+.au_dfound:
+    sub rsi,r12                         ; data length (bounded by body end)
+
+    ; --- WAV walk: RIFF/WAVE + fmt/data chunks ---
+    cmp rsi,12
+    jb .au_bmiss
+    cmp dword [r12],0x46464952          ; RIFF
+    jne .au_bmiss
+    cmp dword [r12+8],0x45564157        ; WAVE
+    jne .au_bmiss
+    mov r13d,esi                        ; part length (r13 = WAV length now)
+    xor r8d,r8d                         ; fmt seen+valid
+    xor r9d,r9d                         ; declared data size
+    mov rdi,12
+.au_wloop:
+    lea rax,[r13-8]
+    cmp rdi,rax
+    ja .au_wdone
+    mov eax,[r12+rdi+4]                 ; chunk size
+    mov edx,edi
+    add edx,8
+    mov ecx,eax
+    and ecx,-2                          ; payload padded to even bytes
+    add edx,ecx
+    cmp dword [r12+rdi],0x20746d66      ; fmt
+    je .au_wfmt
+    cmp dword [r12+rdi],0x61746164      ; data
+    je .au_wdata
+    mov rdi,rdx
+    jmp .au_wloop
+.au_wfmt:
+    cmp eax,16
+    jb .au_bmiss
+    lea rax,[rdi+24]
+    cmp rax,r13
+    ja .au_bmiss                        ; fmt payload must fit in the part
+    movzx eax,word [r12+rdi+8]          ; audioFormat
+    cmp eax,1
+    jne .au_bmiss
+    movzx eax,word [r12+rdi+10]         ; channels
+    cmp eax,1
+    jne .au_bmiss
+    mov eax,[r12+rdi+12]                ; sampleRate
+    cmp eax,16000
+    jne .au_bmiss
+    movzx eax,word [r12+rdi+22]         ; bitsPerSample
+    cmp eax,16
+    jne .au_bmiss
+    or r8d,1
+    mov rdi,rdx
+    jmp .au_wloop
+.au_wdata:
+    lea rax,[rdi+8]
+    cmp rax,r13
+    ja .au_bmiss
+    mov [rsp+520],rax                   ; data payload offset
+    mov r9d,eax                         ; declared data size
+    mov rdi,rdx
+    jmp .au_wloop
+.au_wdone:
+    test r8d,r8d
+    jz .au_bmiss
+    test r9d,r9d
+    jz .au_bmiss
+    mov rsi,r13
+    sub rsi,[rsp+520]                   ; bytes present after data payload
+    cmp r9,rsi
+    cmova r9,rsi                        ; cap declared size at present bytes
+    and r9,-2                           ; whole samples only
+    jz .au_bmiss
+    mov r13,r9                          ; sample bytes (r13 = data length)
+
+    ; --- env contract: buffer VA + capacity; 503 until engine publishes ---
+    shr r9,1                            ; r9 = sample count (bytes/2)
+    mov rax,[q35_env+304]               ; ENV_AUDIO_PTR
+    test rax,rax
+    jz .au_503
+    cmp r9,[q35_env+312]                ; samples vs ENV_AUDIO_CAP
+    ja .au_503
+    cld
+    mov rdi,rax                         ; PCM16 copy into the engine buffer
+    mov rsi,[rsp+520]                   ; part data (payload offset)
+    add rsi,r12                         ; + WAV pointer
+    mov rcx,r9
+    shl rcx,1
+    rep movsb
+    mov qword [q35_env+320],1           ; ENV_AUDIO_TRIG
+    mov [q35_env+328],r9                ; ENV_AUDIO_CNT
+
+    ; --- serial dump: AU <count> <s0> <s1> <s2> <s3> (hndbg_* preserve regs) ---
+    lea rdi,[k_hdAU]
+    call hndbg_puts
+    mov eax,r9d
+    call hndbg_hex32
+    lea rdi,[k_hdAUsp]
+    call hndbg_puts
+    mov rsi,[rsp+520]
+    add rsi,r12
+    xor ecx,ecx
+.au_dump:
+    cmp ecx,4
+    jae .au_dumped
+    movsx eax,word [rsi+rcx*2]          ; sign-extended int16
+    call hndbg_hex32
+    lea rdi,[k_hdAUsp]
+    call hndbg_puts
+    inc ecx
+    jmp .au_dump
+.au_dumped:
+
+    ; --- documented contract: 503 until the engine consumes the trigger ---
+.au_503:
+    mov rdi,rbx
+    lea rsi,[k_http_503]
+    lea rdx,[k_ct_json]
+    lea rcx,[k_err_audy]
+    mov r8d,K_ERR_AUDY_LEN
+    call http_send_simple
+    jmp .au_out
+.au_bmiss:
+    mov rdi,rbx
+    lea rsi,[k_http_400]
+    lea rdx,[k_ct_json]
+    lea rcx,[k_err_aud]
+    mov r8d,K_ERR_AUD_LEN
+    call http_send_simple
+.au_out:
+    add rsp,544
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+.au_bnext:                              ; boundary= mismatch: resync one byte
+    inc rdi
+    jmp .au_bscan
+.au_fnext:                              ; filename= mismatch: resync one byte
+    inc rdi
+    jmp .au_fscan
+
 %include "net/http_admin.inc"
 
 ; ----------------------------------------------------------------------------
@@ -2728,7 +3007,10 @@ http_try_handle:
     call http_slice_eq
     test eax,eax
     jz .chk_tts
-    post_guard_noct http_handle_modality
+.audio_handle:
+    ; P4 (Agent C): multipart WAV upload -> parse + env trigger + dumps;
+    ; response stays 503 until the engine consumes the trigger.
+    post_guard_noct http_audio_handle
 
 .chk_tts:
     mov rdi,[rsp+16]

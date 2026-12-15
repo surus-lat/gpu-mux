@@ -533,3 +533,39 @@ dual template re-verified on merged code (probe_b full pass).
 Next: conformer encoder layers (48) + decoder/cross-attn + HTTP
 /v1/audio/transcriptions. Bloque 2 (UEFI boot/XHCI, SNP net, TCP
 client, sass_emu) ports after P4 closes, per steering.
+
+### P4/D6 status — audio endpoint at 2.5 s + MSEB slice verified (2026-12-15, `0c5685b`)
+
+- Engine audio cap raised 24000 -> 40000 samples (2.5 s @16 kHz);
+  loader TCP RX buffer 24 KiB -> 96 KiB (`TCP_RX_BUF_CAP`); encoder
+  scratch allocs trimmed to Tv=32 to fit the 64 MiB syspool.
+- Root cause of 400s on >0.35 s bodies: debug prints inside the WAV
+  walk (`lea rdi,[k_dbgW1]` in `.au_wdata`, same pattern at loop top)
+  destroyed the chunk-offset register before `lea rax,[rdi+8]`; the
+  bounds compare then compared a string VA against the part length
+  and always missed. Lesson: in Ring-0 handlers, diagnostic prints
+  must push/pop every live register they touch — `hndbg_puts`
+  preserves rdi only relative to its own entry (the string pointer).
+  All handler debug prints stripped.
+- Verified on RTX 3090: `POST /v1/audio/transcriptions` with a slice
+  of `google/mseb_raddict` idx 773 (shortest utterance in the set,
+  16.5 s; slice 0.75-3.25 s, ref text "...Examination: hip
+  ultrasound...") -> `200 dt=9.6s {"text":" Examination."}`
+  (host reference for the slice: " Examination colon hip.").
+  Full-length MSEB utterances still need block-streaming subsampler
+  (Tv cap) — tracked as D7.
+
+### P1 status — GEMV batch=2 emulator-verified; graph `batch` global exists
+
+- `k_gemv_q8_1w` with `grid.y=2` verified in sass_emu vs numpy
+  (synthetic Q8_0 blocks, M=8 K=1024, max diff ~3e-6 both rows;
+  batch=1 row identical). Kernel-side batching needs no new code.
+- The decoder graph emitter (`host_graph.asm`) already carries a
+  `batch` global: RMSNorm/quant/GEMM helpers parameterize grid.y and
+  x/y strides by it (prefill uses batch=seq_len; decode calls with
+  batch=1). So P1 remaining work is (a) per-sequence state structs
+  (KV base, position, recurrent state) replacing single-seq globals,
+  (b) attention/recurrent kernels taking per-seq pointers, (c) an
+  `sb_plan`-driven round loop issuing one batched decode step for all
+  active sequences of a model, prefill chunks interleaved. Two-model
+  concurrency stays honest time-slicing at graph granularity.

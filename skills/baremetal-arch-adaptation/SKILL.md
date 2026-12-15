@@ -473,3 +473,4 @@ Techniques that cracked it:
   tensor instead of computing trig in ASM. log via x87 fyl2x.
 - Encoder RMS eps is 2.44e-10 (tiny): compute variance in f64 on CPU
   paths or accept f32 rounding differences ~1e-6.
+- Debug prints in Ring-0 handlers: `lea rdi,[str]` before a puts-style helper CLOBBERS rdi if rdi is live (chunk offsets, cursors) — the helper only restores rdi to its own entry value (the string). Push/pop live regs around every diagnostic print; a print between a call and its arg save/store can also clobber rax (serial helpers). Cost paid: WAV-walk 400s on >0.35s bodies traced to W1/LP prints (2026-12-15).

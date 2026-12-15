@@ -42769,6 +42769,7 @@ k_suf_dec_fgate: db '.ffn.gate.weight',0
 k_suf_dec_fup: db '.ffn.up.weight',0
 k_suf_dec_fdown: db '.ffn.down.weight',0
 k_coh_embw: db 'token_embd.weight',0
+k_coh_decfnw: db 'dec.final_norm.weight',0
 section .text
 cohere_entry:
     cld
@@ -44021,6 +44022,10 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_sv_ptr],rax
+    mov rdi,1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_dlogits_ptr],rax
     lea rdi,[k_coh_embw]
     call coh_ram_ptr
     mov [coh_emb_ram],rax
@@ -44081,40 +44086,78 @@ cohere_entry:
     inc ecx
     jmp .ss_dCV
 .ss_dCV_done:
-    ; pos0 token 13764 embedding + layer0
+    ; ================= decoder D3: greedy loop =================
+    mov dword [coh_seq+0],13764
+    mov dword [coh_seq+4],7
+    mov dword [coh_seq+8],4
+    mov dword [coh_seq+12],5
+    mov dword [coh_seq+16],221
+    mov dword [coh_seq+20],21
     mov dword [coh_dec_pos],0
-    mov edi,13764
+.ss_dec_lp:
+    mov eax,[coh_dec_pos]
+    mov edi,[coh_seq+rax*4]
     call coh_emb_lookup
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'M'
-    call bm_emit_ser
-    mov r12,[coh_dec_x_ptr]
-    xor ecx,ecx
-.ss_dEM:
-    cmp ecx,8
-    jae .ss_dEM_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dEM
-.ss_dEM_done:
     mov dword [coh_dec_j],0
+.ss_dec_lj:
     call coh_dec_layer
-    mov al,'L'
+    inc dword [coh_dec_j]
+    cmp dword [coh_dec_j],8
+    jb .ss_dec_lj
+    cmp dword [coh_dec_pos],5
+    jb .ss_dec_adv
+    ; final norm -> dx
+    mov rax,[coh_dec_x_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gy],rax
+    lea rdi,[k_coh_decfnw]
+    call coh_ram_ptr
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],1
+    mov dword [coh_bcols],1024
+    call coh_rmsnorm
+    call coh_argmax_blocks
+    mov al,'N'
     call bm_emit_ser
-    mov al,'0'
+    mov al,'T'
     call bm_emit_ser
-    mov r12,[coh_dec_x_ptr]
-    xor ecx,ecx
-.ss_dL0:
-    cmp ecx,8
-    jae .ss_dL0_done
-    mov eax,[r12+rcx*4]
+    mov eax,[coh_dec_pos]
     call eng_hex32
-    inc ecx
-    jmp .ss_dL0
-.ss_dL0_done:
+    mov eax,[coh_amaxid]
+    call eng_hex32
+    mov eax,[coh_dec_pos]
+    inc eax
+    mov edx,[coh_amaxid]
+    mov [coh_seq+rax*4],edx
+    cmp edx,3
+    je .ss_dec_done
+    mov [coh_dec_pos],eax
+    cmp dword [coh_dec_pos],250
+    jae .ss_dec_done
+    jmp .ss_dec_lp
+.ss_dec_adv:
+    inc dword [coh_dec_pos]
+    cmp dword [coh_dec_pos],250
+    jae .ss_dec_done
+    jmp .ss_dec_lp
+.ss_dec_done:
+    mov al,'G'
+    call bm_emit_ser
+    mov al,'N'
+    call bm_emit_ser
+    mov dword [coh_ami],6
+.ss_gn_lp:
+    mov eax,[coh_dec_pos]
+    add eax,2
+    cmp [coh_ami],eax
+    jae .ss_gn_done
+    mov eax,[coh_ami]
+    mov eax,[coh_seq+rax*4]
+    call eng_hex32
+    inc dword [coh_ami]
+    jmp .ss_gn_lp
+.ss_gn_done:
 .coh_halt:
     hlt
     jmp .coh_halt
@@ -46597,6 +46640,66 @@ coh_dec_layer:
     mov dword [coh_gbatch],1
     call coh_gemv_splitk
     call coh_dec_resid
+    ret
+
+; ---- coh_argmax_blocks: dx=final-normed hidden -> coh_amaxid ----
+coh_argmax_blocks:
+    push r12
+    movss xmm0,[k_coh_neginf]
+    movss [coh_amax],xmm0
+    mov dword [coh_amaxid],0
+    mov dword [coh_amb],0
+.amb_lp:
+    mov eax,[coh_amb]
+    cmp eax,16384
+    jae .amb_done
+    mov r12,[coh_emb_ram]
+    imul eax,1088
+    add r12,rax
+    mov rdi,[stage]
+    mov rsi,r12
+    mov rdx,1024*1088
+    call stream_to_gpu
+    mov rdi,[coh_wbig_ptr]
+    mov rsi,[stage]
+    mov rdx,1024*1088
+    call gpu_dma_copy
+    sfence
+    mov rax,[coh_wbig_ptr]
+    mov [coh_gw],rax
+    mov rax,[coh_dx_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_dlogits_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1024
+    mov dword [coh_gk],1024
+    mov dword [coh_gk_stride],0
+    mov dword [coh_gflags],0
+    mov dword [coh_gbatch],1
+    call coh_gemv
+    mov dword [coh_ami],0
+.ami_lp:
+    mov eax,[coh_ami]
+    cmp eax,1024
+    jae .ami_done
+    mov r12,[coh_dlogits_ptr]
+    mov ecx,[coh_ami]
+    movss xmm0,[r12+rcx*4]
+    movss xmm1,[coh_amax]
+    ucomiss xmm0,xmm1
+    jbe .ami_skip
+    movss [coh_amax],xmm0
+    mov eax,[coh_amb]
+    add eax,[coh_ami]
+    mov [coh_amaxid],eax
+.ami_skip:
+    inc dword [coh_ami]
+    jmp .ami_lp
+.ami_done:
+    add dword [coh_amb],1024
+    jmp .amb_lp
+.amb_done:
+    pop r12
     ret
 
 vis_pipe_ret:

@@ -179,6 +179,11 @@ coh_dup_ptr: resq 1
 coh_xv_ptr: resq 1
 coh_sk_ptr: resq 1
 coh_sv_ptr: resq 1
+coh_dlogits_ptr: resq 1
+coh_amax: resd 1
+coh_amaxid: resd 1
+coh_amb: resd 1
+coh_ami: resd 1
 coh_emb_ram: resq 1
 coh_att_srcK: resq 1
 coh_att_srcV: resq 1

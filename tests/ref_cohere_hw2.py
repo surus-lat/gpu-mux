@@ -7,7 +7,7 @@ import mmap, struct
 from pathlib import Path
 import numpy as np
 
-GGUF = Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
+GGUF = Path(__file__).resolve().parents[1] / "00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
 g = open(GGUF, "rb")
 magic, ver, nt, nkv = struct.unpack("<IIQQ", g.read(24))
 def rd_str(f):
@@ -41,6 +41,13 @@ def gq8(name):
     scales = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(dims[1], dims[0]//32)
     q = raw[:, 2:].view(np.int8).astype(np.float32).reshape(dims[1], dims[0]//32, 32)
     return (q * scales[:, :, None]).reshape(dims[1], dims[0])
+
+# GGUF Q8 tensors carry K padded up to a multiple of 1024; matmuls must slice
+# back to the checkpoint's unpadded K (per-tensor map, source shapes).
+_KORIG = {"subsample.pw1.weight": 256, "subsample.pw2.weight": 256,
+          "subsample.out.weight": 4096}
+def gq8k(name):
+    return gq8(name)[:, :_KORIG[name]]
 
 # signal identical to ref_cohere_hw.py
 N = 16000
@@ -106,7 +113,7 @@ for dw_n, pw_n in (("subsample.dw1", "subsample.pw1"), ("subsample.dw2", "subsam
     x = conv2d_s2(x, gf32(f"{dw_n}.weight").reshape(256,1,3,3), gf32(f"{dw_n}.bias"), groups=256)
     vlen = stage_valid(vlen); x[:, vlen:, :] = 0.0
     stage_dumps[dw_n] = x[0,0,:8].copy()
-    pw = gq8(f"{pw_n}.weight")[:, :256]
+    pw = gq8k(f"{pw_n}.weight")
     C, T, F = x.shape
     xx = x.transpose(1,2,0).reshape(T*F, C)
     if dw_n == "subsample.dw1": stage_dumps["T1"] = xx[0,:8].copy()
@@ -116,7 +123,7 @@ for dw_n, pw_n in (("subsample.dw1", "subsample.pw1"), ("subsample.dw2", "subsam
     stage_dumps[pw_n] = xx[0,:8].copy()
     x = xx.reshape(T, F, C).transpose(2,0,1)
 x = x.transpose(1,0,2).reshape(x.shape[1], -1)
-out = x @ gq8("subsample.out.weight").T + gf32("subsample.out.bias")
+out = x @ gq8k("subsample.out.weight").T + gf32("subsample.out.bias")
 def hx(vals): return "".join("%08x" % (int(np.float32(v).view(np.int32)) & 0xffffffff) for v in vals[:8])
 print("Braw", hx(c0_raw))
 print("D1", hx(stage_dumps["subsample.dw1"]))

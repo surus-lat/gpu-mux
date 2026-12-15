@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 SRC = Path.home() / "models/cohere-transcribe-2.0/model.safetensors"
-GGUF = Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
+GGUF = Path(__file__).resolve().parents[1] / "00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
 
 def bf16(raw):
     u = np.frombuffer(raw, dtype="<u2").astype(np.uint32) << 16
@@ -100,9 +100,17 @@ checks = [
 ]
 for gname, sname in checks:
     a = src_f32(sname); b = deq_q8(gname)
+    assert b.shape[0] == a.shape[0], (gname, b.shape, a.shape)
+    korig = a.shape[1]
+    kpad = b.shape[1]
+    assert kpad >= korig and kpad % 1024 == 0, (gname, kpad, korig)
+    if kpad > korig:  # K-padded tensor: compare only the first Korig columns
+        padzero = float(np.max(np.abs(b[:, korig:])))
+        assert padzero == 0.0, (gname, "pad not zero", padzero)
+        b = b[:, :korig]
     mx, mn = relerr(a, b)
-    print(f"{gname}: maxrel={mx:.4f} meanrel={mn:.5f} shape={b.shape}")
-    assert b.shape == a.shape and mn < 0.02, gname
+    print(f"{gname}: maxrel={mx:.4f} meanrel={mn:.5f} shape={b.shape} korig={korig} kpad={kpad}")
+    assert mn < 0.02, gname
 
 # BN fold spot check (exact vs manual fold)
 p = "encoder.layers.0"

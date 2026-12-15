@@ -211,10 +211,13 @@ def main():
             shape = header[src]["shape"]
             flat = [shape[0], int(np.prod(shape[1:]))]
             assert len(shape) == 2 or all(d == 1 for d in shape[2:]), (name, shape)
-            if name in ("subsample.pw1.weight", "subsample.pw2.weight"):
-                flat[1] = 1024  # GEMV kernel processes K in 1024 blocks; zero-pad
-            dims = [flat[1], flat[0]]
-            nbytes = flat[0] * (flat[1] // 32) * 34
+            # k_gemv_q8_1w processes K in 1024-element blocks: pad every GEMM
+            # K dim up to the next multiple of 1024 with zero Q8 blocks
+            # (generic; no name matching). F32 tensors (dwconv/subsample convs)
+            # and embeddings with K already a multiple are untouched.
+            kpad = (flat[1] + 1023) // 1024 * 1024
+            dims = [kpad, flat[0]]
+            nbytes = flat[0] * (kpad // 32) * 34
             entries.append([name, dims, GGUF_Q8, nbytes, spec])
         elif kind == "f32":
             _, src, dims, _tr = spec
@@ -237,9 +240,12 @@ def main():
     def payload_for(spec):
         kind = spec[0]
         if kind == "q8":
-            mm = f32(spec[1]).reshape(f32(spec[1]).shape[0], -1)
-            if mm.shape[1] < 1024 and (spec[1].endswith("conv.3.weight") or spec[1].endswith("conv.6.weight")):
-                mm = np.pad(mm, ((0, 0), (0, 1024 - mm.shape[1])))
+            w = f32(spec[1])
+            mm = w.reshape(w.shape[0], -1)
+            k = mm.shape[1]
+            kpad = (k + 1023) // 1024 * 1024
+            if kpad != k:
+                mm = np.pad(mm, ((0, 0), (0, kpad - k)))  # zero cols -> zero Q8 blocks
             return quantize_q8_0_rows(mm)
         if kind == "f32":
             return f32(spec[1]).astype("<f4").tobytes()

@@ -16,7 +16,7 @@ import numpy as np
 
 SRC = Path.home() / "models/cohere-transcribe-2.0/model.safetensors"
 WAV = Path.home() / "models/cohere-transcribe-2.0/en_test.wav"
-GGUF = Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
+GGUF = Path(__file__).resolve().parents[1] / "00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
 
 def bf16(raw):
     u = np.frombuffer(raw, dtype="<u2").astype(np.uint32) << 16
@@ -175,10 +175,20 @@ def get_src(name):
     v = src(m[name])
     return v.reshape(v.shape[0], -1) if v.ndim > 2 and name.startswith("subsample.pw") else v
 
+# GGUF Q8 tensors carry K padded up to a multiple of 1024; slice every gq8
+# matmul weight back to the checkpoint's unpadded K (read from source shapes).
+_SUB_SRC = {"subsample.pw1.weight": "encoder.pre_encode.conv.3.weight",
+            "subsample.pw2.weight": "encoder.pre_encode.conv.6.weight",
+            "subsample.out.weight": "encoder.pre_encode.out.weight"}
+def gq8k(name):
+    m = gq8(name)
+    k = int(np.prod(header[_SUB_SRC[name]]["shape"][1:]))
+    assert m.shape[1] >= k, (name, m.shape, k)
+    return m[:, :k]
+
 def get_gguf(name):
     if (name.startswith("subsample.pw") and name.endswith(".weight")) or name == "subsample.out.weight":
-        m = gq8(name)
-        return m[:, :256] if name.startswith("subsample.pw") else m
+        return gq8k(name)
     if name in ("subsample.conv0.weight", "subsample.dw1.weight", "subsample.dw2.weight"):
         return gf32(name).reshape(256, 1, 3, 3)
     return gf32(name)
@@ -305,9 +315,32 @@ def get_src_enc(name):
     return v
 
 _Q8_SUFFIXES = ("ff1.gate.weight", "ff1.up.weight", "ff1.down.weight", "ff2.gate.weight", "ff2.up.weight", "ff2.down.weight", "attn.q.weight", "attn.k.weight", "attn.v.weight", "attn.o.weight", "conv.pw1.weight", "conv.pw2.weight")
+_ENC_Q8_RENAME = {
+    "ff1.gate.weight": "feed_forward1.gate_proj.weight",
+    "ff1.up.weight": "feed_forward1.up_proj.weight",
+    "ff1.down.weight": "feed_forward1.down_proj.weight",
+    "ff2.gate.weight": "feed_forward2.gate_proj.weight",
+    "ff2.up.weight": "feed_forward2.up_proj.weight",
+    "ff2.down.weight": "feed_forward2.down_proj.weight",
+    "attn.q.weight": "self_attn.linear_q.weight",
+    "attn.k.weight": "self_attn.linear_k.weight",
+    "attn.v.weight": "self_attn.linear_v.weight",
+    "attn.o.weight": "self_attn.linear_out.weight",
+    "conv.pw1.weight": "conv.pointwise_conv1.weight",
+    "conv.pw2.weight": "conv.pointwise_conv2.weight",
+}
+def gq8k_enc(name):
+    # "enc.{i}.{rest}.weight" -> checkpoint shape gives unpadded K; slice to it
+    m = gq8(name)
+    i, rest = name.split(".", 2)[1], name.split(".", 2)[2]
+    sname = f"encoder.layers.{i}." + _ENC_Q8_RENAME[rest]
+    k = header[sname]["shape"][1]
+    assert m.shape[1] >= k, (name, m.shape, k)
+    return m[:, :k]
+
 def get_gg_enc(name):
     if name.endswith(_Q8_SUFFIXES):
-        return gq8(name)
+        return gq8k_enc(name)
     v = gf32(name)
     if name == "enc.0.conv.dw.weight":
         return v.reshape(1280, 9)

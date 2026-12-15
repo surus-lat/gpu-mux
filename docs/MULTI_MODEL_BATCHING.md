@@ -569,3 +569,85 @@ client, sass_emu) ports after P4 closes, per steering.
   `sb_plan`-driven round loop issuing one batched decode step for all
   active sequences of a model, prefill chunks interleaved. Two-model
   concurrency stays honest time-slicing at graph granularity.
+### D7 design — long audio (hours): windowed chunking + session accumulation (2026-12-15)
+
+Decision: **(a) engine-level windowing**, delivered as a client-driven
+multi-request protocol (one POST per window, ordered). Chosen over (b)
+raising caps with measured/arithmetic numbers below.
+
+**Why (b) does not scale to hours.** All cohere scratch buffers scale
+linearly with Tv (subsampled frames). 1 h @16 kHz -> 360,000 mel frames ->
+Tv ~45,000 (chain /2/2/2 from 360,001). Then, from the allocation sites
+(bm_qwen35_main.asm:43316-43340, 44013-44080, 44160-44166):
+bufA = T0*64 KiB with T0~180,000 -> ~11.3 GiB; cross-KV 8*Tv*4 KiB *2 ->
+~3.0 GiB; encoder scratch (~8 MiB at Tv=32) *~1400 -> ~3.3 GiB; enc/encproj
+-> ~0.4 GiB. Total ~18 GiB vs the 64 MiB syspool
+(ga10x_qwen35.inc:13, Q35_SYSPOOL_PAGES=16384) and vs RAM headroom next to
+the 2.27 GiB GGUF (file_base, RAM-mode). VERIFICADO (arithmetic over
+committed allocation code; not run at that size).
+
+**Why not one HTTP request for 1 h.** A 1 h WAV is 115.2 MB; RX buffers are
+static per-connection BSS (state.inc:415, net_tcp_rx_bufs = 32 *
+TCP_RX_BUF_CAP) -> 32 x ~116 MiB ~ 3.7 GiB just for RX, and the handler
+runs only once the whole body is in RX (post_guard_noct,
+http_admin.inc:45-53). A streaming ingest rewrite was judged disproportionate
+for the target. PARCIAL (arithmetic).
+
+**Protocol (multi-request, ordered).** Same endpoint
+`POST /v1/audio/transcriptions`, one window per request, <= 40000 samples
+(existing engine cap + 96 KiB RX, unchanged):
+- first request carries header `X-Audio-Reset: 1` -> new env slot
+  +368 ENV_AUDIO_RESET -> engine zeroes the session accumulator;
+- each subsequent request APPENDS its detok text to the accumulator with
+  seam trim; response = accumulated text so far (+344/+352 as today).
+- client slices the WAV: W=40000 samples (2.5 s), overlap 6400 (0.4 s),
+  stride 33600, last window snapped to `ntotal - W`. Per-request HTTP/TCP
+  overhead is ~ms vs the measured 9.6 s per window (D6) — negligible.
+
+**Window/overlap math.** Per-layer depthwise conv (kernel 9) has +-4
+subsampled-frame receptive field ~ +-0.32 s of audio (ref_cohere_encoder.py
+conv module; subsample stride ~8 mel frames, verified 251->126->63->32).
+0.4 s overlap covers that field with margin, so every sample keeps one
+window whose local context is intact; stacked deeper conv context is only
+partially covered (residual stream attenuates it) and attention is global
+within each window - the residual effect is what the host test measures.
+Per-window CMVN is what the engine already does per call (per-utterance
+mean/var over that call's valid frames); drift vs full-utterance CMVN is
+measured by tests/ref_cohere_longaudio.py (numbers below).
+
+**Seam rule (stated, deterministic).** For window k>=2: drop the longest
+prefix (<= 8 words) of the new chunk's transcript that equals the last j
+words of the accumulated transcript (largest j wins); if no match, keep all
+words. At the seam, exactly one space between the accumulated tail and the
+kept continuation. Word-level rule mirrored byte-level in the engine
+append (space-normalized).
+
+**Memory accounting.** New: 96 KiB session accumulator (syspool, zero-fill,
+allocated once at cohere init) + HTTP response BSS 64 -> 128 KiB
+(state.inc:404; 1 h of speech ~60-100 KB). Everything else is reused:
+per-window Tv <= 32 fits the existing scratch (enc 32*1280*4, cross-KV
+8*32*1024*4, self-KV 8*256*512*4, bufA/bufT sized for the largest window).
+VRAM: unchanged — per-window weight staging is exactly what runs today.
+
+**Latency per hour.** Measured baseline: 2.5 s slice -> dt 9.6 s end-to-end
+on RTX 3090 (D6, commit 0c5685b/754560c). Linear extrapolation: 1 h =
+1440 windows (no overlap) -> ~3.8 h; with 0.4 s overlap, ~1715 windows ->
+~4.6 h, plus negligible per-request overhead. PARCIAL (extrapolation; the
+per-window fixed costs — 48-layer weight re-staging, per-token embedding
+streaming in coh_argmax_blocks — dominate, so this is a lower bound).
+Future levers (not in this slice): cache the tied embedding in VRAM once,
+larger windows if the syspool is raised, batch=2 GEMV (P1) for the encoder.
+
+**Host verification (tests/ref_cohere_longaudio.py).** MSEB idx773 FULL
+16.5 s (264000 samples) through the same windowing (8 windows) vs one
+full-utterance pass (numpy f32, same code path; host CPU):
+- CHUNKED: 'Examination code. colon hip ultrasound next paragraph finding
+  slash impression colon. Normal hip ultrasound. Period.'
+- FULL:    ' Examination colon hip ultrasound next paragraph finding slash
+  impression colon normal hip ultrasound period.'
+- Word agreement: ratio 0.6897 raw (difflib, case/punct-sensitive);
+  0.9655 normalized (lower-case, punctuation stripped) - content identical
+  except one extra word 'code' in window 1 and casing/punctuation of the
+  seam-merged text. VERIFICADO (run 2026-12-15, log /tmp/opencode/longaudio_run5.log).
+- Host times: chunked 84.3 s, full 25.2 s for 16.5 s of audio (CPU ref, not
+  the engine; engine baseline stays 9.6 s per 2.5 s window).

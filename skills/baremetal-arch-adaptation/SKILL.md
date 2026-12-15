@@ -407,3 +407,69 @@ Techniques that cracked it:
   grid_y=256. Gate on arch + a flag set only when the vision
   pipeline has produced features, so text-only ISOs never touch
   the path.
+
+## Cohere P4 + switch-back lessons (2026-12-15)
+
+### GEMV ABI (k_gemv_q8_1w) — hard-won
+- Y (output) stride is **M**, X (input) stride is **K**. Batch row r is at
+  x_va + r*K*4, y_va + r*M*4. Do not assume Y stride == K.
+- Kernel processes K in **1024-element blocks**: pad every GEMM K dim to a
+  multiple of 1024 with zero Q8 blocks in the converter (zero blocks:
+  scale f16 = 0 is fine, dequantizes to 0). K=512/256 unpadded computes
+  garbage/zero chunks silently. (Same lesson as the ViT GEMM padding.)
+- grid_x = M/4, block_x=128, regs=48 per kernel header (64 also works).
+
+### Parser limits (gg_parse_at)
+- Tensor struct holds max **3 dims** (k/n/experts); the ndims check rejects
+  ndims>3. Declare 4D convs as 3D [kh,kw,Cout] — same flattening order,
+  and parser byte math (row*n*experts) stays correct.
+- Tensor data pointers are **data_base-relative**, not file_base-relative.
+  file_base points at the GGUF header; offsets in tensor records are from
+  the aligned data start. Off-by-header-size reads as plausible garbage.
+
+### Buffers the GPU writes
+- Must be coherent sysmem allocs (alloc_checked flags 2|8|16, VA==PA),
+  never static BSS: engine BSS sits at VA 0x400000+off whose PA differs,
+  so GPU stores land in the wrong RAM and CPU reads back zeros/stale.
+- Elementwise kernels (k_vit_*/k_silu): stride arg is the **row stride in
+  elements** (plane size), not the active width. Width=stride=plane
+  elements for full-plane passes.
+
+### Per-context state at ctx switch (bm_ctx_switch)
+- Save/restore EVERY graph global per context: dec_pool, dec_long,
+  dec_linked, **dec_tot_cnt, dec_fwd_cnt**, state_ptrs, position.
+  Missing dec_tot_cnt made switch-back patch the release semaphore into
+  a zeroed QMD slot of the other arch's graph (223 vs 197 slots): GPU
+  computed correctly but never signalled; symptom masqueraded as a
+  network reset. When a switch must rebuild, save after build too.
+
+### TCP idle eviction vs long generation
+- net_tcp_tick evicts empty idle ESTABLISHED conns (10s/30s). A conn whose
+  request was consumed and generation is running looks idle-empty and gets
+  RST-evicted mid-generation. Pin it: http_cur_tcb (+ http_outer_tcb for
+  nested) checked in tick sweep and alloc tier3; clear in tcp_close_slot.
+
+### Inline-struct addressing trap
+- Loader structs like q35_env are **inline storage** (resq N), not pointers:
+  address fields as [q35_env+off]. `mov rax,[q35_env]` dereferences field 0
+  (= GGUF base) and writes through it — corrupts the pointed-to buffer
+  (found by header XOR-checksum bisection over 64 KB chunks).
+
+### Corruption localization recipe
+- XOR checksum (per 4 KB chunk) of a file region at pipeline entry vs
+  restore/error point; compare against host file chunk checksums to find
+  the corrupted chunk, then dump dwords in that chunk and diff vs host.
+  Identified an 8-byte overwrite at GGUF+0x118 in one boot cycle.
+
+### Cohere Transcribe 2.0 conversion facts
+- checkpoint featurizer.fb [128,257] + window[400] are precomputed: embed
+  as mel_fb/mel_window F32 tensors, no filterbank construction in Ring-0.
+- BatchNorm1d in conformer conv folds into depthwise conv (eps 1e-5):
+  W*=gamma/sqrt(var+eps), b=(b-mean)*gamma/sqrt(var+eps)+beta. Bit-exact.
+- Subsampler: Conv2d 1->256 s2 + SiLU, then DW(s2)+PW+SiLU twice (freq
+  128->16, time /8), Linear 4096->1280. Masking after each conv layer is
+  equivalent to zero-padding the time axis per stage (valid-len chain).
+- FFT twiddles: embed exact f32 table (256 cos/sin pairs) as a GGUF
+  tensor instead of computing trig in ASM. log via x87 fyl2x.
+- Encoder RMS eps is 2.44e-10 (tiny): compute variance in f64 on CPU
+  paths or accept f32 rounding differences ~1e-6.

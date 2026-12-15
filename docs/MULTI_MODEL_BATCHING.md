@@ -519,3 +519,17 @@ sha256 8d208fd9...).
   0.38% — converter semantics validated. Engine slices next:
   Ring-0 frontend (FFT/mel), subsampler+conformer kernels, decoder
   cross-attn, POST /v1/audio/transcriptions.
+
+### P4-2b: Cohere subsampler verified on hardware (2026-12-15, commit 47a6d40)
+
+Frontend (2bf73cb) + subsampler now run end-to-end in Ring-0 on the
+synthetic test signal: log-mel -> subsampler [13][1280] for 1s audio,
+all stage dumps match the numpy reference to ~1e-6 rel. Key fixes:
+GEMV Y-stride=M (not K), K padded to 1024 in converter, parser 3D conv
+dims, data_base-relative tensor pointers, sysmem-coherent output
+buffers, k_silu kernel. PR#4 (Bloque 1 sync) merged and build-repaired
+(TOK_SYSTEM define, gpu_restore_bar1_fb stub pending Bloque 2 port);
+dual template re-verified on merged code (probe_b full pass).
+Next: conformer encoder layers (48) + decoder/cross-attn + HTTP
+/v1/audio/transcriptions. Bloque 2 (UEFI boot/XHCI, SNP net, TCP
+client, sass_emu) ports after P4 closes, per steering.

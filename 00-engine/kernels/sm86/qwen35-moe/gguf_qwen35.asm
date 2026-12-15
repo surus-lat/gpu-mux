@@ -204,6 +204,7 @@ coh_dg_k: resd 1
 coh_dcos: resd 64
 coh_dsin: resd 64
 coh_pscores: resd 256
+coh_Tv: resd 1
 coh_seq: resd 300
 coh_glu_ptr: resq 1
 coh_conv_ptr: resq 1

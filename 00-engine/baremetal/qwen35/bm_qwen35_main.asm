@@ -43773,48 +43773,49 @@ cohere_entry:
     inc ecx
     jmp .ss_dc8
 .ss_enc_start:
+    mov dword [coh_Tv],13
     ; ---- encoder: hoisted buffer allocs + 48-layer loop ----
     mov rdi,438*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_sx_ptr],rax
-    mov rdi,13*3840*4
+    mov rdi,128*3840*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ff2_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_q_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_k_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_v_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_att_ptr],rax
-    mov rdi,13*160*4
+    mov rdi,128*160*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_cos_ptr],rax
-    mov rdi,13*160*4
+    mov rdi,128*160*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_sin_ptr],rax
-    mov rdi,13*2560*4
+    mov rdi,128*2560*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_pw_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_glu_ptr],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_conv_ptr],rax
@@ -43836,12 +43837,13 @@ cohere_entry:
     lea rdi,[k_coh_encfnw]
     call coh_ram_ptr
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
     mov r12,[coh_bufT]
     mov r13,[coh_enc_ptr]
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
 .ss_fn_cp:
     movss xmm0,[r12]
     movss [r13],xmm0
@@ -43885,7 +43887,7 @@ cohere_entry:
     call bm_emit_ser
     mov r12,[coh_enc_ptr]
     xor eax,eax
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
 .ss_ck_lp:
     xor eax,[r12]
     add r12,4
@@ -43893,11 +43895,11 @@ cohere_entry:
     jnz .ss_ck_lp
     call eng_hex32
     ; ================= decoder D1: bridge + cross K layer0 =================
-    mov rdi,13*1024*4
+    mov rdi,128*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_encproj_ptr],rax
-    mov rdi,8*13*1024*4
+    mov rdi,8*128*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ck_ptr],rax
@@ -43911,7 +43913,8 @@ cohere_entry:
     mov [coh_gy],rax
     mov dword [coh_gm],1024
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'P'
     call bm_emit_ser
@@ -43937,7 +43940,8 @@ cohere_entry:
     mov [coh_gy],rax
     mov dword [coh_gm],1024
     mov dword [coh_gkorig],1024
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'C'
     call bm_emit_ser
@@ -44010,7 +44014,7 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_dup_ptr],rax
-    mov rdi,8*13*1024*4
+    mov rdi,8*128*1024*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_xv_ptr],rax
@@ -44039,19 +44043,22 @@ cohere_entry:
     mov [coh_gx],rax
     mov rax,[coh_ck_ptr]
     mov ecx,[coh_dec_j]
-    imul ecx,53248
+    imul ecx,[coh_Tv]
+    shl ecx,12
     add rax,rcx
     mov [coh_gy],rax
     mov dword [coh_gm],1024
     mov dword [coh_gkorig],1024
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     lea rsi,[k_suf_dec_cknorm]
     call coh_ram_dec
     mov rsi,rax
     mov rdi,[coh_ck_ptr]
     mov ecx,[coh_dec_j]
-    imul ecx,53248
+    imul ecx,[coh_Tv]
+    shl ecx,12
     add rdi,rcx
     call coh_qknorm128
     lea rsi,[k_suf_dec_cv]
@@ -44061,12 +44068,14 @@ cohere_entry:
     mov [coh_gx],rax
     mov rax,[coh_xv_ptr]
     mov ecx,[coh_dec_j]
-    imul ecx,53248
+    imul ecx,[coh_Tv]
+    shl ecx,12
     add rax,rcx
     mov [coh_gy],rax
     mov dword [coh_gm],1024
     mov dword [coh_gkorig],1024
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     inc dword [coh_dec_j]
     cmp dword [coh_dec_j],8
@@ -44175,7 +44184,8 @@ coh_enc_block:
     lea rsi,[k_suf_nff1w]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
     mov al,'7'
@@ -44204,7 +44214,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],3840
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'8'
     call bm_emit_ser
@@ -44218,7 +44229,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],3840
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'G'
     call bm_emit_ser
@@ -44242,7 +44254,8 @@ coh_enc_block:
     lea rsi,[k_suf_ff1gb]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],3840
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
@@ -44267,7 +44280,8 @@ coh_enc_block:
     lea rsi,[k_suf_ff1ub]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],3840
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
@@ -44299,7 +44313,7 @@ coh_enc_block:
     ; mul: bufP *= coh_ff2 (scalar CPU loop, no calls inside)
     mov r12,[coh_bufP]
     mov r13,[coh_ff2_ptr]
-    mov ecx,13*3840
+    imul ecx,[coh_Tv],3840
 .ss_mul_lp:
     movss xmm0,[r12]
     mulss xmm0,[r13]
@@ -44334,7 +44348,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],3840
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'='
     call bm_emit_ser
@@ -44344,7 +44359,8 @@ coh_enc_block:
     lea rsi,[k_suf_ff1db]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     mov dword [coh_bstride],1280
     mov dword [coh_mask_from],0xffffffff
@@ -44368,7 +44384,7 @@ coh_enc_block:
     ; residual: coh_enc += 0.5 * bufT
     mov r12,[coh_enc_ptr]
     mov r13,[coh_bufT]
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
     movss xmm1,[k_coh_half]
 .ss_res_lp:
     movss xmm0,[r13]
@@ -44403,7 +44419,8 @@ coh_enc_block:
     lea rsi,[k_suf_nattw]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
     mov al,'N'
@@ -44431,7 +44448,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     ; K GEMV
     lea rsi,[k_suf_attkw]
@@ -44443,7 +44461,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     ; V GEMV
     lea rsi,[k_suf_attvw]
@@ -44455,7 +44474,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov al,'Q'
     call bm_emit_ser
@@ -44544,7 +44564,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     ; bias o
     mov rax,[coh_bufT]
@@ -44552,7 +44573,8 @@ coh_enc_block:
     lea rsi,[k_suf_attob]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     mov dword [coh_bstride],1280
     mov dword [coh_mask_from],0xffffffff
@@ -44560,7 +44582,7 @@ coh_enc_block:
     ; residual: coh_enc += bufT
     mov r12,[coh_enc_ptr]
     mov r13,[coh_bufT]
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
 .ss_res2_lp:
     movss xmm0,[r12]
     addss xmm0,[r13]
@@ -44593,7 +44615,8 @@ coh_enc_block:
     lea rsi,[k_suf_nconvw]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
     ; stage pw1/pw2
@@ -44614,7 +44637,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],2560
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     ; bias pw1
     mov rax,[coh_pw_ptr]
@@ -44622,7 +44646,8 @@ coh_enc_block:
     lea rsi,[k_suf_epw1b]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],2560
     mov dword [coh_bstride],2560
     mov dword [coh_mask_from],0xffffffff
@@ -44689,7 +44714,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     ; bias pw2
     mov rax,[coh_bufT]
@@ -44697,7 +44723,8 @@ coh_enc_block:
     lea rsi,[k_suf_epw2b]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     mov dword [coh_bstride],1280
     mov dword [coh_mask_from],0xffffffff
@@ -44705,7 +44732,7 @@ coh_enc_block:
     ; residual: coh_enc += bufT
     mov r12,[coh_enc_ptr]
     mov r13,[coh_bufT]
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
 .ss_res3_lp:
     movss xmm0,[r12]
     addss xmm0,[r13]
@@ -44737,7 +44764,8 @@ coh_enc_block:
     lea rsi,[k_suf_nff2w]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
     lea rsi,[k_suf_ff2gw]
@@ -44749,7 +44777,8 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],3840
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     lea rsi,[k_suf_ff2uw]
     call coh_stage_named_into
@@ -44760,14 +44789,16 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],3840
     mov dword [coh_gkorig],1280
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov rax,[coh_bufP]
     mov [coh_gy],rax
     lea rsi,[k_suf_ff2gb]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],3840
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
@@ -44777,7 +44808,8 @@ coh_enc_block:
     lea rsi,[k_suf_ff2ub]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],3840
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
@@ -44789,7 +44821,7 @@ coh_enc_block:
     call coh_silu_launch
     mov r12,[coh_bufP]
     mov r13,[coh_ff2_ptr]
-    mov ecx,13*3840
+    imul ecx,[coh_Tv],3840
 .ss_mul4_lp:
     movss xmm0,[r12]
     mulss xmm0,[r13]
@@ -44807,21 +44839,23 @@ coh_enc_block:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gkorig],3840
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv_splitk
     mov rax,[coh_bufT]
     mov [coh_gy],rax
     lea rsi,[k_suf_ff2db]
     call coh_ram_named
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     mov dword [coh_bstride],1280
     mov dword [coh_mask_from],0xffffffff
     call coh_bias_mask
     mov r12,[coh_enc_ptr]
     mov r13,[coh_bufT]
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
     movss xmm1,[k_coh_half]
 .ss_res4_lp:
     movss xmm0,[r13]
@@ -45440,7 +45474,7 @@ coh_qknorm:
     mov dword [coh_qk_t],0
 .qk_t:
     mov eax,[coh_qk_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .qk_done
     mov dword [coh_qk_h],0
 .qk_h:
@@ -45511,7 +45545,7 @@ coh_rope_tables:
     mov dword [coh_rt_t],0
 .rt_t:
     mov eax,[coh_rt_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .rt_next_i
     cvtsi2ss xmm0,eax
     mulss xmm0,[coh_rt_inv]
@@ -45621,7 +45655,7 @@ coh_attn_compute:
     push r14
     mov rdi,[coh_att_ptr]
     xor eax,eax
-    mov ecx,13*1280
+    imul ecx,[coh_Tv],1280
     cld
     rep stosd
     mov dword [coh_at_h],0
@@ -45632,12 +45666,12 @@ coh_attn_compute:
     mov dword [coh_at_t],0
 .at_t:
     mov eax,[coh_at_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .at_next_h
     mov dword [coh_at_s],0
 .at_s:
     mov eax,[coh_at_s]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .at_softmax
     xorps xmm0,xmm0
     mov dword [coh_at_d],0
@@ -45678,7 +45712,7 @@ coh_attn_compute:
     movss xmm1,[k_coh_neginf]
     xor ecx,ecx
 .at_max_lp:
-    cmp ecx,13
+    cmp ecx,[coh_Tv]
     jae .at_max_done
     movss xmm0,[coh_scores+rcx*4]
     maxss xmm1,xmm0
@@ -45691,7 +45725,7 @@ coh_attn_compute:
     mov dword [coh_at_s],0
 .at_exp_lp:
     mov eax,[coh_at_s]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .at_norm
     movss xmm0,[coh_scores+rax*4]
     subss xmm0,[coh_at_max]
@@ -45706,7 +45740,7 @@ coh_attn_compute:
     mov dword [coh_at_s],0
 .at_norm_lp:
     mov eax,[coh_at_s]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .at_accum
     movss xmm0,[coh_scores+rax*4]
     divss xmm0,[coh_at_sum]
@@ -45718,7 +45752,7 @@ coh_attn_compute:
     mov dword [coh_at_s],0
 .at_acc_s:
     mov eax,[coh_at_s]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .at_next_t
     mov dword [coh_at_d],0
 .at_acc_d:
@@ -45773,7 +45807,7 @@ coh_glu:
     mov dword [coh_gl_t],0
 .gl_t:
     mov eax,[coh_gl_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .gl_done
     mov dword [coh_gl_d],0
 .gl_d:
@@ -45821,7 +45855,7 @@ coh_dwconv9:
     mov dword [coh_dw_t],0
 .dw_t:
     mov eax,[coh_dw_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .dw_done
     mov dword [coh_dw_c],0
 .dw_c:
@@ -45841,7 +45875,7 @@ coh_dwconv9:
     sub eax,4
     cmp eax,0
     jl .dw_skip
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .dw_skip
     mov r12d,eax
     shl eax,8
@@ -45955,7 +45989,7 @@ coh_qknorm128:
     mov dword [coh_qk_t],0
 .qk128_t:
     mov eax,[coh_qk_t]
-    cmp eax,13
+    cmp eax,[coh_Tv]
     jae .qk128_done
     mov dword [coh_qk_h],0
 .qk128_h:
@@ -46562,16 +46596,19 @@ coh_dec_layer:
     call coh_qknorm128_1row
     ; cross attention generic over 13 frames
     mov eax,[coh_dec_j]
-    imul eax,53248
+    imul eax,[coh_Tv]
+    shl eax,12
     mov r12,[coh_ck_ptr]
     add r12,rax
     mov [coh_att_srcK],r12
     mov eax,[coh_dec_j]
-    imul eax,53248
+    imul eax,[coh_Tv]
+    shl eax,12
     mov r12,[coh_xv_ptr]
     add r12,rax
     mov [coh_att_srcV],r12
-    mov dword [coh_att_ns],13
+    mov eax,[coh_Tv]
+    mov [coh_att_ns],eax
     mov dword [coh_att_kvstride],1024
     mov dword [coh_att_grp],2
     call coh_attn_apply

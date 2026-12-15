@@ -230,8 +230,8 @@ load_qwen35_payloads:
     call .stream_bio_region
     call nl
     mov rax,[q35_vis_pa]
-    cmp dword [rax],0x46554747
-    jne fail
+    ; vis slot is a generic blob (vision GGUF or WAV test blob): no magic check here,
+    ; consumers validate their own format (engine GGUF parser / RIFF walk).
 .vis_done:
     ret
 

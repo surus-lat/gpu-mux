@@ -42657,6 +42657,7 @@ k_coh_half: dd 0x3f000000
 k_coh_negone: dd 0xbf800000
 k_coh_128f: dd 0x43000000
 k_coh_inv64: dd 0x3c800000
+k_coh_inv32768: dd 0x38000000
 k_coh_scale128: dd 0x3db504f3
 k_coh_2m24: dd 0x33800000
 k_coh_signmask: dd 0x80000000
@@ -42821,8 +42822,95 @@ cohere_entry:
     mov rax,[coh_tw_ptr]
     mov eax,[rax+8]
     call eng_hex32
+    ; ---- sample source: vis-blob WAV (test path) else synthetic ----
+    mov dword [coh_nsamp],16000
+    mov dword [coh_from_wav],0
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+ENV_VIS_BASE],0
+    je .wav_syn
+    mov r12,[rax+ENV_VIS_BASE]
+    cmp dword [r12],0x46464952
+    jne .wav_syn
+    mov r14,[rax+ENV_VIS_SIZE]
+    add r14,r12
+    lea r13,[r12+12]
+.wav_walk:
+    cmp r13,r14
+    jae .wav_syn
+    mov eax,[r13+4]
+    cmp dword [r13],0x61746164
+    je .wav_data
+    add eax,8
+    test eax,1
+    jz .wav_chunk_ok
+    inc eax
+.wav_chunk_ok:
+    add r13,rax
+    jmp .wav_walk
+.wav_data:
+    mov eax,[r13+4]
+    shr eax,1
+    cmp eax,24000
+    jbe .wav_ns_ok
+    mov eax,24000
+.wav_ns_ok:
+    mov [coh_nsamp],eax
+    mov dword [coh_from_wav],1
+    lea r13,[r13+8]
+    xor ecx,ecx
+.wav_conv:
+    cmp ecx,[coh_nsamp]
+    jae .wav_done
+    movsx eax,word [r13+rcx*2]
+    cvtsi2ss xmm0,eax
+    mulss xmm0,[k_coh_inv32768]
+    movss [coh_sig+rcx*4],xmm0
+    inc ecx
+    jmp .wav_conv
+.wav_done:
+.wav_syn:
+    mov eax,[coh_nsamp]
+    xor edx,edx
+    mov ecx,160
+    div ecx
+    mov [coh_nvalid],eax
+    inc eax
+    mov [coh_ntot],eax
+    mov eax,[coh_ntot]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_T0],eax
+    mov eax,[coh_nvalid]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_t0valid],eax
+    mov eax,[coh_T0]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_T1],eax
+    mov eax,[coh_t0valid]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_v1valid],eax
+    mov eax,[coh_T1]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_T2],eax
+    mov [coh_Tv],eax
+    mov eax,[coh_v1valid]
+    dec eax
+    shr eax,1
+    inc eax
+    mov [coh_v2valid],eax
     ; ---- signal gen: LCG + sine recurrence (f32, matches ref exactly) ----
     lea r15,[coh_sig]
+    cmp dword [coh_from_wav],1
+    je .coh_pe_start
     mov eax,0x12345678
     xorps xmm1,xmm1
     xorps xmm2,xmm2
@@ -42863,10 +42951,12 @@ cohere_entry:
     addss xmm9,xmm8
     movss [r15+r13*4],xmm9
     inc r13d
-    cmp r13d,16000
+    cmp r13d,[coh_nsamp]
     jb .coh_gen_lp
+.coh_pe_start:
     ; ---- preemphasis backward: sig[n] -= 0.97*sig[n-1] ----
-    mov ecx,15999
+    mov ecx,[coh_nsamp]
+    dec ecx
 .coh_pe_lp:
     movss xmm0,[r15+rcx*4]
     movss xmm1,[r15+rcx*4-4]
@@ -42896,7 +42986,7 @@ cohere_entry:
     xorps xmm0,xmm0
     cmp eax,0
     jl .coh_ld_st
-    cmp eax,16000
+    cmp eax,[coh_nsamp]
     jae .coh_ld_st
     movss xmm0,[r15+rax*4]
     cmp ecx,56
@@ -43043,11 +43133,13 @@ cohere_entry:
     jmp .coh_mel_lp
 .coh_fr_nx:
     inc dword [coh_frm]
-    cmp dword [coh_frm],101
+    mov eax,[coh_ntot]
+    cmp [coh_frm],eax
     jb .coh_frame_lp
     ; ---- log(x + 2^-24) via x87 fyl2x ----
     lea r12,[coh_mel]
-    mov ecx,101*128
+    mov ecx,[coh_ntot]
+    shl ecx,7
 .coh_lg_lp:
     movss xmm0,[r12]
     addss xmm0,[k_coh_guard]
@@ -43067,7 +43159,7 @@ cohere_entry:
     xorps xmm0,xmm0
     xor ecx,ecx
 .coh_nm_sum:
-    cmp ecx,100
+    cmp ecx,[coh_nvalid]
     jae .coh_nm_mean
     mov eax,ecx
     shl eax,7
@@ -43076,12 +43168,13 @@ cohere_entry:
     inc ecx
     jmp .coh_nm_sum
 .coh_nm_mean:
-    mulss xmm0,[k_coh_inv100]
+    cvtsi2ss xmm2,[coh_nvalid]
+    divss xmm0,xmm2
     movss [coh_mean+r13*4],xmm0
     xorps xmm1,xmm1
     xor ecx,ecx
 .coh_nm_var:
-    cmp ecx,100
+    cmp ecx,[coh_nvalid]
     jae .coh_nm_vfin
     mov eax,ecx
     shl eax,7
@@ -43093,7 +43186,10 @@ cohere_entry:
     inc ecx
     jmp .coh_nm_var
 .coh_nm_vfin:
-    mulss xmm1,[k_coh_inv99]
+    mov eax,[coh_nvalid]
+    dec eax
+    cvtsi2ss xmm2,eax
+    divss xmm1,xmm2
     sqrtss xmm1,xmm1
     addss xmm1,[k_coh_eps]
     movss [coh_var+r13*4],xmm1
@@ -43103,7 +43199,7 @@ cohere_entry:
     ; apply normalize to valid frames; zero frame 100
     xor r13d,r13d
 .coh_ap_lp:
-    cmp r13d,100
+    cmp r13d,[coh_nvalid]
     jae .coh_ap_z
     xor ecx,ecx
 .coh_ap_k:
@@ -43123,7 +43219,10 @@ cohere_entry:
     jmp .coh_ap_lp
 .coh_ap_z:
     cld
-    lea rdi,[coh_mel+100*128*4]
+    mov eax,[coh_nvalid]
+    shl eax,9
+    lea rdi,[coh_mel]
+    add rdi,rax
     xor eax,eax
     mov ecx,128
     rep stosd
@@ -43188,11 +43287,16 @@ cohere_entry:
     call alloc_checked
     mov [stage],rax
     ; buffers (sysmem coherent; alloc_checked zero-fills)
-    mov rdi,256*51*64*4
+    mov eax,[coh_T0]
+    imul eax,65536
+    mov edi,eax
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufA],rax
-    mov rdi,832*1024*4
+    mov eax,[coh_T1]
+    shl eax,5
+    imul eax,4096
+    mov edi,eax
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufT],rax
@@ -43200,7 +43304,7 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufP],rax
-    mov rdi,13*1280*4
+    mov rdi,128*1280*4
     mov esi,2|8|16
     call alloc_checked
     mov [coh_enc_ptr],rax
@@ -43286,7 +43390,9 @@ cohere_entry:
     jae .ss_c0_done
     mov r12,[coh_bufA]
     mov eax,[coh_c]
-    imul eax,51*64*4
+    mov edx,[coh_T0]
+    imul eax,edx
+    shl eax,8
     add r12,rax               ; out plane ptr
     mov r13,[coh_p_conv0w]
     mov eax,[coh_c]
@@ -43298,7 +43404,7 @@ cohere_entry:
     mov dword [coh_oh],0
 .ss_c0_oh:
     mov eax,[coh_oh]
-    cmp eax,50
+    cmp eax,[coh_t0valid]
     jae .ss_c0_next_c
     mov dword [coh_ow],0
 .ss_c0_ow:
@@ -43315,7 +43421,7 @@ cohere_entry:
     add eax,r8d
     dec eax                   ; t = oh*2+kh-1
     jl .ss_c0_kh_nx
-    cmp eax,101
+    cmp eax,[coh_ntot]
     jae .ss_c0_kh_nx
     lea r9,[coh_mel]
     imul eax,128*4
@@ -43386,11 +43492,27 @@ cohere_entry:
 .ss_silu0b:
     ; silu bufA in-place: width64 stride64 rows256
     mov rdi,[coh_bufA]
-    mov esi,3264
-    mov edx,3264
+    mov eax,[coh_T0]
+    shl eax,6
+    mov esi,eax
+    mov edx,eax
     mov ecx,256
     call coh_silu_launch
     ; dump C0: plane0 row0
+    mov al,'S'
+    call bm_emit_ser
+    mov al,'A'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dSA:
+    cmp ecx,8
+    jae .ss_dSA_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dSA
+.ss_dSA_done:
     mov al,'Y'
     call bm_emit_ser
     mov r12,[coh_bufA]
@@ -43430,11 +43552,14 @@ cohere_entry:
     jmp .ss_dc0
 .ss_dw1_prep:
     ; dw1: Tin51 Fin64 Tout26 Fout32 valid25
-    mov dword [coh_dw_Tin],51
+    mov eax,[coh_T0]
+    mov [coh_dw_Tin],eax
     mov dword [coh_dw_Fin],64
-    mov dword [coh_dw_Tout],26
+    mov eax,[coh_T1]
+    mov [coh_dw_Tout],eax
     mov dword [coh_dw_Fout],32
-    mov dword [coh_dw_valid],25
+    mov eax,[coh_v1valid]
+    mov [coh_dw_valid],eax
     mov rax,[coh_p_dw1w]
     mov [coh_dw_w],rax
     mov rax,[coh_p_dw1b]
@@ -43459,6 +43584,20 @@ cohere_entry:
     call eng_hex32
     call coh_dwconv
     mov al,'X'
+    mov al,'S'
+    call bm_emit_ser
+    mov al,'B'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dSB:
+    cmp ecx,8
+    jae .ss_dSB_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dSB
+.ss_dSB_done:
     call bm_emit_ser
     mov r12,[coh_bufA]
     add r12,32*832*4
@@ -43489,7 +43628,8 @@ cohere_entry:
     mov rax,[coh_bufT]
     mov [coh_tr_dst],rax
     mov dword [coh_tr_C],256
-    mov dword [coh_tr_T],26
+    mov eax,[coh_T1]
+    mov [coh_tr_T],eax
     mov dword [coh_tr_F],32
     mov dword [coh_tr_dir],0
     mov dword [coh_tr_SS],256
@@ -43497,7 +43637,8 @@ cohere_entry:
     cld
     mov rdi,[coh_bufT]
     xor eax,eax
-    mov ecx,832*1024
+    mov ecx,[coh_T1]
+    shl ecx,15
     rep stosd
     call coh_transpose
     mov al,'T'
@@ -43534,7 +43675,9 @@ cohere_entry:
     mov [coh_gy],rax
     mov dword [coh_gm],256
     mov dword [coh_gk],1024
-    mov dword [coh_gbatch],832
+    mov eax,[coh_T1]
+    shl eax,5
+    mov [coh_gbatch],eax
     call coh_gemv
     mov al,'G'
     call bm_emit_ser
@@ -43551,16 +43694,36 @@ cohere_entry:
     ; bias + mask rows>=800
     mov rax,[coh_p_pw1b]
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],832
+    mov eax,[coh_T1]
+    shl eax,5
+    mov [coh_brows],eax
     mov dword [coh_bcols],256
-    mov dword [coh_mask_from],800
+    mov eax,[coh_v1valid]
+    shl eax,5
+    mov [coh_mask_from],eax
     mov dword [coh_bstride],256
     call coh_bias_mask
     mov rdi,[coh_bufP]
     mov esi,256
     mov edx,256
-    mov ecx,832
+    mov eax,[coh_T1]
+    shl eax,5
+    mov ecx,eax
     call coh_silu_launch
+    mov al,'S'
+    call bm_emit_ser
+    mov al,'C'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dSC:
+    cmp ecx,8
+    jae .ss_dSC_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dSC
+.ss_dSC_done:
     mov al,'P'
     call bm_emit_ser
     mov r12,[coh_bufP]
@@ -43592,7 +43755,8 @@ cohere_entry:
     mov rax,[coh_bufA]
     mov [coh_tr_dst],rax
     mov dword [coh_tr_C],256
-    mov dword [coh_tr_T],26
+    mov eax,[coh_T1]
+    mov [coh_tr_T],eax
     mov dword [coh_tr_F],32
     mov dword [coh_tr_dir],1
     mov dword [coh_tr_SS],256
@@ -43624,11 +43788,14 @@ cohere_entry:
     jmp .ss_dt3
 .ss_dt3_done:
     ; dw2: Tin26 Fin32 Tout13 Fout16 valid13
-    mov dword [coh_dw_Tin],26
+    mov eax,[coh_T1]
+    mov [coh_dw_Tin],eax
     mov dword [coh_dw_Fin],32
-    mov dword [coh_dw_Tout],13
+    mov eax,[coh_T2]
+    mov [coh_dw_Tout],eax
     mov dword [coh_dw_Fout],16
-    mov dword [coh_dw_valid],13
+    mov eax,[coh_v2valid]
+    mov [coh_dw_valid],eax
     mov rax,[coh_p_dw2w]
     mov [coh_dw_w],rax
     mov rax,[coh_p_dw2b]
@@ -43652,6 +43819,20 @@ cohere_entry:
     call eng_hex32
     call coh_dwconv
     mov al,'D'
+    mov al,'S'
+    call bm_emit_ser
+    mov al,'D'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dSD:
+    cmp ecx,8
+    jae .ss_dSD_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dSD
+.ss_dSD_done:
     call bm_emit_ser
     mov r12,[coh_bufA]
     xor ecx,ecx
@@ -43669,7 +43850,8 @@ cohere_entry:
     mov rax,[coh_bufT]
     mov [coh_tr_dst],rax
     mov dword [coh_tr_C],256
-    mov dword [coh_tr_T],13
+    mov eax,[coh_T2]
+    mov [coh_tr_T],eax
     mov dword [coh_tr_F],16
     mov dword [coh_tr_dir],0
     mov dword [coh_tr_SS],256
@@ -43677,7 +43859,8 @@ cohere_entry:
     cld
     mov rdi,[coh_bufT]
     xor eax,eax
-    mov ecx,832*1024
+    mov ecx,[coh_T2]
+    shl ecx,14
     rep stosd
     call coh_transpose
     ; pw2 GEMV batch208
@@ -43689,11 +43872,15 @@ cohere_entry:
     mov [coh_gy],rax
     mov dword [coh_gm],256
     mov dword [coh_gk],1024
-    mov dword [coh_gbatch],208
+    mov eax,[coh_T2]
+    shl eax,4
+    mov [coh_gbatch],eax
     call coh_gemv
     mov rax,[coh_p_pw2b]
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],208
+    mov eax,[coh_T2]
+    shl eax,4
+    mov [coh_brows],eax
     mov dword [coh_bcols],256
     mov dword [coh_mask_from],0xffffffff
     mov dword [coh_bstride],256
@@ -43701,8 +43888,24 @@ cohere_entry:
     mov rdi,[coh_bufP]
     mov esi,256
     mov edx,256
-    mov ecx,208
+    mov eax,[coh_T2]
+    shl eax,4
+    mov ecx,eax
     call coh_silu_launch
+    mov al,'S'
+    call bm_emit_ser
+    mov al,'E'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dSE:
+    cmp ecx,8
+    jae .ss_dSE_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dSE
+.ss_dSE_done:
     mov al,'P'
     call bm_emit_ser
     mov r12,[coh_bufP]
@@ -43721,7 +43924,8 @@ cohere_entry:
     mov rax,[coh_bufT]
     mov [coh_tr_dst],rax
     mov dword [coh_tr_C],256
-    mov dword [coh_tr_T],13
+    mov eax,[coh_T2]
+    mov [coh_tr_T],eax
     mov dword [coh_tr_F],16
     mov dword [coh_tr_SS],256
     call coh_transpose3
@@ -43734,14 +43938,16 @@ cohere_entry:
     mov [coh_gy],rax
     mov dword [coh_gm],1280
     mov dword [coh_gk],4096
-    mov dword [coh_gbatch],13
+    mov eax,[coh_Tv]
+    mov [coh_gbatch],eax
     call coh_gemv
     ; out bias
     mov rax,[coh_enc_ptr]
     mov [coh_gy],rax
     mov rax,[coh_p_outb]
     mov [coh_bias_ptr],rax
-    mov dword [coh_brows],13
+    mov eax,[coh_Tv]
+    mov [coh_brows],eax
     mov dword [coh_bcols],1280
     mov dword [coh_mask_from],0xffffffff
     mov dword [coh_bstride],1280
@@ -43773,7 +43979,6 @@ cohere_entry:
     inc ecx
     jmp .ss_dc8
 .ss_enc_start:
-    mov dword [coh_Tv],13
     ; ---- encoder: hoisted buffer allocs + 48-layer loop ----
     mov rdi,438*1024*4
     mov esi,2|8|16
@@ -44292,7 +44497,7 @@ coh_enc_block:
     mov rdi,[coh_bufP]
     mov esi,3840
     mov edx,3840
-    mov ecx,13
+    mov ecx,[coh_Tv]
     call coh_silu_launch
     mov al,';'
     call bm_emit_ser
@@ -44702,7 +44907,7 @@ coh_enc_block:
     mov rdi,[coh_conv_ptr]
     mov esi,1280
     mov edx,1280
-    mov ecx,13
+    mov ecx,[coh_Tv]
     call coh_silu_launch
     ; pw2 GEMV: conv -> bufT
     lea rsi,[k_suf_epw2w]
@@ -44817,7 +45022,7 @@ coh_enc_block:
     mov rdi,[coh_bufP]
     mov esi,3840
     mov edx,3840
-    mov ecx,13
+    mov ecx,[coh_Tv]
     call coh_silu_launch
     mov r12,[coh_bufP]
     mov r13,[coh_ff2_ptr]
@@ -45594,7 +45799,7 @@ coh_rope_apply:
     mov r12,rdi
     xor r13d,r13d
 .rp_t:
-    cmp r13d,13
+    cmp r13d,[coh_Tv]
     jae .rp_done
     xor r14d,r14d
 .rp_h:

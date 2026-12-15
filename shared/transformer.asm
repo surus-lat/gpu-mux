@@ -51,6 +51,14 @@ default rel
 %define PREFILL_BATCHED 0
 %endif
 
+; Qwen3 Q4_0 / Q4_K weights (.asmbin v4) need FAST_Q8=1; SSE2=1 runs Q4_0 through
+; matmul_sse2.asm. The qwen35 descriptor slots stay AVX1 / AVX2 only.
+%ifdef QWEN35
+%define Q4_CPU (FAST_Q8 && !SSE2)
+%else
+%define Q4_CPU FAST_Q8
+%endif
+
 %ifndef BARE_METAL
 extern sys_openat_ro
 extern sys_close
@@ -78,7 +86,10 @@ extern log_f64
 
 extern matmul_set_fp16
 extern dequant_row_q8_0
-%if FAST_Q8 && !SSE2
+%ifdef Q1_CPU
+extern dequant_row_q1_0
+%endif
+%if Q4_CPU
 extern matmul_set_wq4
 %ifndef QWEN35
 extern dequant_row_q4_0
@@ -128,15 +139,69 @@ global g_kv_free_blocks
 global gqa_attn_range
 %endif
 
-; Select the weight type (Q4_0 / Q8_0) of the next layer matmul from CTX_Q4_LAYERS
-%macro SET_WQ4 1
+; rdi = token ID, destination in rsi or supplied as an operand.
+%macro EMBED_TOKEN 0-1
+    mov     rax, [rbx + CTX_DIM]
+    mov     rdx, rax
+%ifdef Q1_CPU
+    mov     ecx, [rbx + CTX_Q1_TYPE]
+    test    ecx, ecx
+    jnz     %%emb_q1_stride
+%endif
+    mov     ecx, [rbx + CTX_SCALE_SHIFT]
+    shr     rdx, cl
 %ifndef QWEN35
-%if FAST_Q8 && !SSE2
+    mov     ecx, [rbx + CTX_Q4_EMBED]
+    mov     r8, rax
+    shr     r8, cl
+    add     rdx, r8
+%else
+    add     rdx, rax
+%endif
+%ifdef Q1_CPU
+    jmp     %%emb_ptr
+%%emb_q1_stride:
+    Q1_ROW_BYTES rdx
+%%emb_ptr:
+%endif
+    imul    rdi, rdx
+    add     rdi, [rbx + CTX_EMB_PTR]
+%if %0
+    mov     rsi, %1
+%endif
+    mov     rdx, rax                    ; dim
+%ifdef Q1_CPU
+    cmp     ecx, WTYPE_Q1_0
+    jne     %%emb_split
+    call    dequant_row_q1_0
+    jmp     %%emb_done
+%%emb_split:
+%endif
+%ifndef QWEN35
+%if Q4_CPU
+    test    ecx, ecx
+    jz      %%emb_q8
+    call    dequant_row_q4_0
+    jmp     %%emb_done
+%%emb_q8:
+%endif
+%endif
+    call    dequant_row_q8_0
+%%emb_done:
+%endmacro
+
+; Select the weight type of the next layer matmul before waking workers.
+%macro SET_WTYPE 1
+%ifndef QWEN35
+%if Q4_CPU
     xor     edi, edi                    ; 0 = Q8_0
     test    dword [rbx + CTX_Q4_LAYERS], %1
     jz      %%set
     mov     edi, [rbx + CTX_Q4_TYPE]    ; 1 = Q4_0, 2 = Q4_K
 %%set:
+%ifdef Q1_CPU
+    or      edi, [rbx + CTX_Q1_TYPE]    ; mutually exclusive with Q4
+%endif
     call    matmul_set_wq4
 %endif
 %endif
@@ -145,8 +210,15 @@ global gqa_attn_range
 ; %1 = dst (not rcx/rdx) = row_stride(K = %2) for projection group %3 (Q4C_*)
 ; Clobbers rcx, rdx. Needs rbx = g_ctx.
 %macro ROW_STRIDE 3
-    mov     ecx, [rbx + CTX_SCALE_SHIFT]
     mov     %1, %2
+%ifdef Q1_CPU
+    cmp     dword [rbx + CTX_Q1_TYPE], 0
+    je      %%split
+    Q1_ROW_BYTES %1
+    jmp     %%done
+%%split:
+%endif
+    mov     ecx, [rbx + CTX_SCALE_SHIFT]
     mov     rdx, %1
     shr     rdx, cl
     xor     ecx, ecx
@@ -154,6 +226,7 @@ global gqa_attn_range
     setnz   cl
     shr     %1, cl
     add     %1, rdx
+%%done:
 %endmacro
 
 ; Helper macro: align reg up to 64 bytes
@@ -222,8 +295,6 @@ global gqa_attn_range
     shl     rcx, 2
     add     rax, rcx
 
-    ; row_stride(K) = (K >> q4) + (K >> scale_shift)
-    ;   [scale_shift 3 for v1 fp32, 4 for fp16; q4 = 1 if that projection group is Q4_0]
     ROW_STRIDE r12, [rbx + CTX_DIM], Q4C_QKV   ; 1152 v1 / 1088 v2 / 576 Q4_0 (0.6B)
 
     ALIGN64 rax
@@ -329,7 +400,8 @@ model_init:
 %else
     ; Verify header magic and version:
     ;   v1 = Q8_0 + fp32 scales, v2 = Q8_0 + fp16 scales,
-    ;   v4 = v2 + Q4_0 / Q4_K tensors (FAST_Q8=1; Q4_K additionally needs AVX2).
+    ;   v4 = v2 + Q4_0 / Q4_K tensors (FAST_Q8=1, also SSE2=1; Q4_K needs AVX2).
+    ;   v4 can also hold packed Q1_0 (Phase 1 AVX2 FAST_Q8=1).
     ;   v3 is reserved for Qwen3.5 hybrid and is rejected here.
 %endif
     cmp     dword [r15 + HDR_MAGIC], ASMBIN_MAGIC
@@ -346,17 +418,19 @@ model_init:
     je      .ver_ok
     cmp     eax, ASMBIN_VERSION_V2
     je      .ver_ok
-%if FAST_Q8 && !SSE2
     cmp     eax, ASMBIN_VERSION_V4
     jne     .err_bad_hdr
     mov     edx, [r15 + HDR_FLAGS]
+    test    edx, HDR_FLAG_Q1
+    jnz     .ver_ok                    ; model_check validates Q1 flags, build and geometry
+%if Q4_CPU
     test    edx, HDR_FLAG_FP16_SCALES
     jz      .err_bad_hdr                ; Q4 always uses fp16 block scales
     test    edx, HDR_FLAG_Q4_EMBED
     setnz   r9b
     mov     r11d, 1                     ; Q4 layer type: 1 = Q4_0
     test    edx, HDR_FLAG_Q4K
-%if AVX1
+%if AVX1 || SSE2
     lea     rax, [rel me_q4k_isa]
     jnz     .err_shape
 %else
@@ -393,13 +467,9 @@ model_init:
     test    ecx, 0x40
     jz      .ver_ok
     or      r8d, Q4C_DOWN
-%elif !SSE2
-    cmp     eax, ASMBIN_VERSION_V4
-    jne     .err_bad_hdr
+%else
     lea     rax, [rel me_q4_fast]
     jmp     .err_shape
-%else
-    jmp     .err_bad_hdr                ; SSE2 has no Q4 kernel
 %endif
 .ver_ok:
     mov     [rbx + CTX_Q4_LAYERS], r8d
@@ -416,6 +486,13 @@ model_init:
     call    model_check
     test    rax, rax
     jnz     .err_shape
+%ifdef Q1_CPU
+    xor     edx, edx
+    mov     ecx, WTYPE_Q1_0
+    test    dword [r15 + HDR_FLAGS], HDR_FLAG_Q1
+    cmovnz  edx, ecx
+    mov     [rbx + CTX_Q1_TYPE], edx
+%endif
 %ifndef QWEN35
     mov     eax, [r15 + HDR_VERSION]
 %endif
@@ -435,7 +512,7 @@ model_init:
     mov     edi, ecx
     call    matmul_set_fp16
 %ifndef QWEN35
-%if FAST_Q8 && !SSE2
+%if Q4_CPU
     xor     edi, edi
     call    matmul_set_wq4              ; until transformer_forward selects per tensor
 %endif
@@ -837,6 +914,10 @@ model_init:
     ; Batched-prefill activation buffers (PREFILL_BATCH_MAX tokens), separate
     ; allocation; on failure CTX_BB_X stays 0 and prefill runs per token.
     mov     qword [rbx + CTX_BB_X], 0
+%ifdef Q1_CPU
+    cmp     dword [rbx + CTX_Q1_TYPE], 0  ; no batched Q1_0 kernel
+    jne     .bb_skip
+%endif
     mov     rdi, [rbx + CTX_DIM]
     shl     rdi, 3                      ; 2 x dim x 4 (X, XB)
     mov     rax, [rbx + CTX_Q_DIM]
@@ -968,7 +1049,7 @@ model_check:
     ja      .mc_ret
     mov     edx, [rdi + HDR_FLAGS]
     ; Output projection. Tied: the embedding matrix is the LM head and
-    ; off_lm_head must be 0. Untied: off_lm_head locates a Q8_0 [vocab, dim]
+    ; off_lm_head must be 0. Untied: off_lm_head locates a [vocab, dim]
     ; lm_head with the embedding's row layout, 64-byte aligned and past the
     ; header; its extent is checked with the other tensors below.
     mov     rcx, [rdi + HDR_OFF_LM_HEAD]
@@ -1052,6 +1133,8 @@ model_check:
     ; always Q4_0). r15d holds the 7-bit mask for the layer-stride walk (0 = all Q8).
     xor     r15d, r15d
     mov     edx, [rdi + HDR_FLAGS]
+    test    edx, HDR_FLAG_Q1
+    jnz     .mc_q1
     cmp     dword [rdi + HDR_VERSION], ASMBIN_VERSION_V4
     je      .mc_v4
     lea     rax, [rel me_q4flag]
@@ -1118,6 +1201,34 @@ model_check:
     jnz     .mc_scale
     lea     rax, [rel me_q4embed]
     jmp     .mc_ret
+
+.mc_q1:
+    lea     rax, [rel me_q1flags]
+    cmp     dword [rdi + HDR_VERSION], ASMBIN_VERSION_V4
+    jne     .mc_ret
+%ifdef Q1_CPU
+    mov     esi, edx
+    and     esi, ~HDR_FLAG_TIED_EMB
+    cmp     esi, HDR_FLAG_QK_NORM | HDR_FLAG_FP16_SCALES | HDR_FLAG_Q1
+    jne     .mc_ret
+    cmp     dword [rdi + HDR_Q4_MASK], 0
+    jne     .mc_ret
+    lea     rax, [rel me_q1k]
+    mov     esi, r9d                   ; K is dim, q_dim (o_proj), or hidden_dim (down_proj)
+    or      esi, ebx
+    or      esi, r10d
+    test    esi, Q1_BLOCK_WEIGHTS - 1
+    jnz     .mc_ret
+    ; The forward pass aligns absolute tensor pointers within each layer.
+    lea     rax, [rel me_q1align]
+    mov     esi, [rdi + HDR_OFF_LAYERS]
+    or      esi, [rdi + HDR_LAYER_STRIDE]
+    test    esi, 63
+    jnz     .mc_ret
+%else
+    lea     rax, [rel me_q1build]
+    jmp     .mc_ret
+%endif
 %endif
 
     ; scale shift: v2 or the fp16 flag -> 4, else 3 (as model_init). v4 is fp16.
@@ -1197,7 +1308,7 @@ model_check:
 .mc_lin_ok:
 %else
     ; one layer, same pointer walk as transformer_forward. r15d bits select
-    ; Q4 vs Q8 row stride per projection. The sum stays below 2^33.
+    ; Q4 vs Q8 row stride per projection, unless all are Q1. The sum stays below 2^33.
     lea     rax, [r9 + r11]
     shl     rax, 3                      ; 4 norms: (2*dim + 2*head_dim) * 4
     ALIGN64 rax
@@ -1246,7 +1357,7 @@ model_check:
     lea     rax, [rel me_stride]
     ja      .mc_ret
 
-    ; embed row stride: Q8 unless HDR_FLAG_Q4_EMBED (tied head only; rejected if untied)
+    ; embed row stride: Q1 for a Q1 model, or Q8 unless HDR_FLAG_Q4_EMBED (tied only)
     mov     rsi, r9
     xor     edx, edx                    ; bit 0 in a zero mask -> Q8 path
     test    dword [rdi + HDR_FLAGS], HDR_FLAG_Q4_EMBED
@@ -1388,6 +1499,10 @@ model_check:
     lea     rax, [rel me_range]
 %else
     lea     rax, [rel me_range]
+    test    qword [rdi + HDR_OFF_LAYERS], 63
+    jnz     .mc_ret
+    test    qword [rdi + HDR_LAYER_STRIDE], 63
+    jnz     .mc_ret
     xor     esi, esi
     mov     rdx, [rdi + HDR_OFF_LAYERS]
     call    .mc_in                      ; rcx = size - off_layers
@@ -1421,13 +1536,32 @@ model_check:
     mov     r15, rcx                    ; .mc_in bound = size - off_tokenizer
     lea     r12, [rdi + rdx]            ; tok_base
     lea     rax, [rel me_tok]
+    mov     ebx, [rdi + HDR_VOCAB_SIZE]
     mov     esi, TOK_B2T_BYTES
     mov     rdx, [r12 + TOKH_OFF_B2T]
     call    .mc_in
+    lea     r13, [r12 + rdx]            ; byte_to_tok[256]
+    xor     esi, esi
+.mc_b2t:
+    cmp     [r13 + rsi*4], ebx
+    jae     .mc_ret
+    inc     esi
+    cmp     esi, 256
+    jb      .mc_b2t
     mov     esi, TOK_HT_BYTES
     mov     rdx, [r12 + TOKH_OFF_HT]
     call    .mc_in
-    mov     ebx, [rdi + HDR_VOCAB_SIZE]
+    lea     r13, [r12 + rdx]            ; merge hash table
+    mov     esi, MODEL_HT_MASK + 1
+.mc_ht:
+    cmp     dword [r13 + HT_RANK], HT_EMPTY_RANK
+    je      .mc_ht_next
+    cmp     [r13 + HT_MERGED], ebx
+    jae     .mc_ret
+.mc_ht_next:
+    add     r13, 16
+    dec     esi
+    jnz     .mc_ht
     lea     rsi, [rbx*4 + 4]            ; uint32 tok_offsets[vocab + 1]
     mov     rdx, [r12 + TOKH_OFF_OFFSETS]
     call    .mc_in
@@ -1460,14 +1594,24 @@ model_check:
     ret
 
 ; rsi = K, edx = one-hot mask bit, r15d = Q4 projection mask, cl = Q8 scale
-; shift. Returns r8 = row_stride(K) for Q8 or Q4_0/Q4_K (same Q4 stride).
+; shift. Returns r8 = row_stride(K); Q1_0 is selected by the header flag.
 .mc_rs:
+%ifdef Q1_CPU
+    test    dword [rdi + HDR_FLAGS], HDR_FLAG_Q1
+    jnz     .mc_rs_q1
+%endif
     test    r15d, edx
     jnz     .mc_rs_q4
     mov     r8, rsi
     shr     r8, cl
     add     r8, rsi
     ret
+%ifdef Q1_CPU
+.mc_rs_q1:
+    mov     r8, rsi
+    Q1_ROW_BYTES r8
+    ret
+%endif
 .mc_rs_q4:
     mov     r8, rsi
     shr     r8, 1
@@ -1853,34 +1997,7 @@ transformer_forward:
     mov     [rsp + 116], eax
 
     ; 1. Embedding lookup: dequantize row token_id of embed_tokens into buf_x
-    ;    emb_row_stride = (dim >> q4_embed) + (dim >> scale_shift)  (Q4 only when !QWEN35)
-    mov     rax, [rbx + CTX_DIM]
-    mov     ecx, [rbx + CTX_SCALE_SHIFT]
-    mov     rdx, rax
-    shr     rdx, cl
-%ifndef QWEN35
-    mov     ecx, [rbx + CTX_Q4_EMBED]
-    mov     r8, rax
-    shr     r8, cl
-    add     rdx, r8
-%else
-    add     rdx, rax
-%endif
-    imul    rdi, rdx
-    add     rdi, [rbx + CTX_EMB_PTR]
-    mov     rsi, [rbx + CTX_BUF_X]
-    mov     rdx, rax                    ; dim
-%ifndef QWEN35
-%if FAST_Q8 && !SSE2
-    test    ecx, ecx
-    jz      .emb_q8
-    call    dequant_row_q4_0
-    jmp     .emb_done
-.emb_q8:
-%endif
-%endif
-    call    dequant_row_q8_0
-.emb_done:
+    EMBED_TOKEN [rbx + CTX_BUF_X]
 %ifdef QWEN35
     TAP_CALL -1
 %endif
@@ -1963,7 +2080,7 @@ transformer_forward:
     mov     rdi, [rsp + SLOT(2)]        ; W_proj rows [q | k | v | gate?]
 %else
     ; --- 3b. Fused Q + K + V projection in ONE parallel matmul (zero padding between q/k/v!) ---
-    SET_WQ4 Q4C_QKV
+    SET_WTYPE Q4C_QKV
     mov     rdi, [rsp + 56]             ; q_proj (contiguous with k_proj, v_proj)
 %endif
     mov     rsi, [rbx + CTX_BUF_XB]
@@ -2276,7 +2393,7 @@ transformer_forward:
     SET_WQ4_SLOT [rsp + SLOT(N_DESC_SLOTS)], 3
     mov     rdi, [rsp + SLOT(3)]        ; o_proj
 %else
-    SET_WQ4 Q4C_O
+    SET_WTYPE Q4C_O
     mov     rdi, [rsp + 80]             ; o_proj
 %endif
     mov     rsi, [rbx + CTX_BUF_ATT_OUT]
@@ -2310,7 +2427,7 @@ transformer_forward:
     SET_WQ4_SLOT [rsp + SLOT(N_DESC_SLOTS)], 4
     mov     rdi, [rsp + SLOT(4)]        ; gate_proj (contiguous with up_proj)
 %else
-    SET_WQ4 Q4C_GU
+    SET_WTYPE Q4C_GU
     mov     rdi, [rsp + 88]             ; gate_proj (contiguous with up_proj)
 %endif
     mov     rsi, [rbx + CTX_BUF_XB]
@@ -2331,7 +2448,7 @@ transformer_forward:
     SET_WQ4_SLOT [rsp + SLOT(N_DESC_SLOTS)], 5
     mov     rdi, [rsp + SLOT(5)]        ; down_proj
 %else
-    SET_WQ4 Q4C_DOWN
+    SET_WTYPE Q4C_DOWN
     mov     rdi, [rsp + 104]            ; down_proj
 %endif
     mov     rsi, [rbx + CTX_BUF_GATE]
@@ -2373,8 +2490,11 @@ transformer_forward:
 %endif
 
 %ifndef QWEN35
-%if FAST_Q8 && !SSE2
+%if Q4_CPU
     mov     edi, [rbx + CTX_Q4_EMBED]   ; Q4 only when the head is tied
+%ifdef Q1_CPU
+    or      edi, [rbx + CTX_Q1_TYPE]
+%endif
     call    matmul_set_wq4
 %endif
 %endif
@@ -2443,8 +2563,8 @@ rope_heads:
 ; logits of the last one. Uses transformer_forward_batch in chunks of
 ; g_prefill_batch tokens (bit-identical to the per-token path), or the
 ; per-token transformer_forward when batching is off (g_prefill_batch == 1),
-; unsupported (FAST_Q8=0, SSE2=1, QWEN35, Q4 weights: the batched matmul is
-; Q8_0-only) or its buffers are missing. Every K fits: PREFILL_MAX_K =
+; unsupported (FAST_Q8=0, SSE2=1, QWEN35, Q4_K, Q1_0, AVX1 with Q4_0)
+; or its buffers are missing. Every K fits: PREFILL_MAX_K =
 ; MODEL_MAX_K, which model_init enforces (me_maxk).
 ; ----------------------------------------------------------------------------
 transformer_prefill:
@@ -2470,10 +2590,15 @@ transformer_prefill:
     jb      .per_token
     cmp     qword [rbx + CTX_BB_X], 0
     je      .per_token
+%if AVX1
     cmp     dword [rbx + CTX_Q4_LAYERS], 0  ; Q4_0 / Q4_K projections (.asmbin v4)
     jne     .per_token
     cmp     dword [rbx + CTX_Q4_EMBED], 0   ; Q4_0 embedding / LM head
     jne     .per_token
+%else
+    cmp     dword [rbx + CTX_Q4_TYPE], 2    ; Q4_K needs per-token activation sums
+    je      .per_token
+%endif
 
 .chunk_lp:
     test    r13, r13
@@ -2659,6 +2784,7 @@ transformer_forward_batch:
     jae     .emb_done
     mov     rax, [rsp + 128]
     mov     edi, [rax + r12 * 4]        ; token id
+%if AVX1
     mov     rax, [rbx + CTX_DIM]
     mov     ecx, [rbx + CTX_SCALE_SHIFT]
     mov     rdx, rax
@@ -2666,11 +2792,16 @@ transformer_forward_batch:
     add     rdx, rax                    ; emb_row_stride
     imul    rdi, rdx
     add     rdi, [rbx + CTX_EMB_PTR]
+%endif
     mov     rsi, r12
     imul    rsi, [rsp + 152]
     add     rsi, [rbx + CTX_BB_X]
+%if AVX1
     mov     rdx, rax
     call    dequant_row_q8_0
+%else
+    EMBED_TOKEN
+%endif
 
     mov     rdi, r12
     imul    rdi, [rsp + 184]
@@ -2717,6 +2848,9 @@ transformer_forward_batch:
 .n1_done:
 
     ; 2b. Fused Q|K|V for all tokens: BQKV[b] = Wqkv @ BXB[b]
+%if !AVX1
+    SET_WTYPE Q4C_QKV
+%endif
     mov     rdi, [rsp + 56]
     mov     rsi, [rbx + CTX_BB_XB]
     mov     rdx, [rsp + 152]
@@ -2870,6 +3004,9 @@ transformer_forward_batch:
     mov     [rbx + CTX_BUF_ATT_OUT], rax
 
     ; 2d. Output projection BXB[b] = Wo @ BATT[b]; BX[b] += BXB[b]
+%if !AVX1
+    SET_WTYPE Q4C_O
+%endif
     mov     rdi, [rsp + 80]
     mov     rsi, [rbx + CTX_BB_ATT]
     mov     rdx, [rsp + 168]
@@ -2899,6 +3036,9 @@ transformer_forward_batch:
 .n2_done:
 
     ; 2f. Fused gate|up: BGU[b] = Wgu @ BXB[b]; SwiGLU in place per token
+%if !AVX1
+    SET_WTYPE Q4C_GU
+%endif
     mov     rdi, [rsp + 88]
     mov     rsi, [rbx + CTX_BB_XB]
     mov     rdx, [rsp + 152]
@@ -2926,6 +3066,9 @@ transformer_forward_batch:
 .silu_done:
 
     ; 2g. Down projection BXB[b] = Wdown @ gate_b; BX[b] += BXB[b]
+%if !AVX1
+    SET_WTYPE Q4C_DOWN
+%endif
     mov     rdi, [rsp + 104]
     mov     rsi, [rbx + CTX_BB_GU]
     mov     rdx, [rsp + 176]
@@ -2943,7 +3086,7 @@ transformer_forward_batch:
     cmp     qword [rsp + 8], 0
     je      .done
 
-    ; 3. Last token only: BX[B-1] -> CTX_BUF_X, final RMSNorm + tied LM head
+    ; 3. Last token only: BX[B-1] -> CTX_BUF_X, final RMSNorm + LM head
     mov     rsi, [rsp + 136]
     dec     rsi
     imul    rsi, [rsp + 152]
@@ -2959,6 +3102,10 @@ transformer_forward_batch:
     vmovss  xmm0, [rbx + CTX_RMS_EPS]
     call    rmsnorm_avx2
 
+%if !AVX1
+    mov     edi, [rbx + CTX_Q4_EMBED]
+    call    matmul_set_wq4
+%endif
     mov     rdi, [rbx + CTX_LMHEAD_PTR] ; lm_head (== embed when tied)
     mov     rsi, [rbx + CTX_BUF_X]
     mov     rdx, [rbx + CTX_BUF_LOGITS]
@@ -3704,12 +3851,19 @@ me_qtype:  db "error: descriptor weight types need flags2 EXT_QUANT, Q8_0 or Q4_
 me_q4flag: db "error: Q4 flags are not valid on a v1/v2 .asmbin", 10, 0
 me_q4:     db "error: Q4 version, mask or block size is invalid", 10, 0
 me_q4embed: db "error: Q4 embedding / LM head flag is only valid when embeddings are tied", 10, 0
-%if !SSE2
 %if FAST_Q8 == 0
 me_q4_fast: db "error: v4 Q4 models require FAST_Q8=1", 10, 0
+%elif SSE2
+me_q4k_isa: db "error: Q4_K requires the AVX2 build; SSE2 supports Q4_0", 10, 0
 %elif AVX1
 me_q4k_isa: db "error: Q4_K requires the AVX2 build; AVX1 supports Q4_0", 10, 0
 %endif
+me_q1flags: db "error: invalid Q1_0 version, flags or Q4 mask (requires v4 with FP16 scales)", 10, 0
+%ifdef Q1_CPU
+me_q1k:     db "error: Q1_0 requires dim, hidden_dim and n_heads*head_dim to be multiples of 128", 10, 0
+me_q1align: db "error: Q1_0 layer offset and stride must be 64-byte aligned", 10, 0
+%else
+me_q1build: db "error: Q1_0 requires the Linux AVX2 FAST_Q8=1 build", 10, 0
 %endif
 %endif
 

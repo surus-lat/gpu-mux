@@ -828,6 +828,12 @@ tc_pp_expr:
     jne .n4
     test rax,rax
     jz .bad
+    cmp rax,-1
+    jne .pp_div
+    mov rcx,0x8000000000000000
+    cmp rbx,rcx
+    je .lp
+.pp_div:
     mov rcx,rax
     mov rax,rbx
     cqo
@@ -1898,6 +1904,16 @@ tc_const_mul:
     lea rdi,[k_tc_err_div0]
     jmp tc_error
 .dv_ok:
+    cmp rax,-1
+    jne .dv_go
+    mov rcx,0x8000000000000000
+    cmp rbx,rcx
+    jne .dv_go
+    xor edx,edx
+    cmp r12d,'/'
+    cmovne rbx,rdx
+    jmp .lp
+.dv_go:
     mov rcx,rax
     mov rax,rbx
     cqo
@@ -5487,6 +5503,12 @@ tiny_c_exec:
     jz .fault_div0
     mov r8,rax
     mov rax,rcx
+    cmp r8,-1
+    jne .do_div
+    mov rcx,0x8000000000000000
+    cmp rax,rcx
+    je .vm_loop
+.do_div:
     cqo
     idiv r8
     jmp .vm_loop
@@ -5496,6 +5518,14 @@ tiny_c_exec:
     jz .fault_div0
     mov r8,rax
     mov rax,rcx
+    cmp r8,-1
+    jne .do_mod
+    mov rcx,0x8000000000000000
+    cmp rax,rcx
+    jne .do_mod
+    xor eax,eax
+    jmp .vm_loop
+.do_mod:
     cqo
     idiv r8
     mov rax,rdx

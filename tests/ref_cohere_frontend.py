@@ -177,7 +177,8 @@ def get_src(name):
 
 def get_gguf(name):
     if (name.startswith("subsample.pw") and name.endswith(".weight")) or name == "subsample.out.weight":
-        return gq8(name)
+        m = gq8(name)
+        return m[:, :256] if name.startswith("subsample.pw") else m
     if name in ("subsample.conv0.weight", "subsample.dw1.weight", "subsample.dw2.weight"):
         return gf32(name).reshape(256, 1, 3, 3)
     return gf32(name)

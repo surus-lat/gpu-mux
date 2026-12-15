@@ -27,7 +27,7 @@ DECLARE_TYPES k_moe_expert_gate_up_swiglu
 DECLARE_TYPES k_moe_expert_down_accum
 extern k_argmax_tiles,k_argmax_token,k_l2_128,k_norm,k_add,k_swiglu,k_attn_gate,k_shared_gate,k_conv4,k_delta128
 extern k_moe_router_topk_sm86,k_rope,k_attn128,k_attn256
-extern k_embed_q8_fast,k_gemv_q8_1w,k_gemv_q8_4w,k_gemv_q8_swiglu_1w,k_gemv_q8_swiglu_4w
+extern k_embed_q8_fast,k_gemv_q8_1w,k_gemv_q8_4w,k_gemv_q8_swiglu_1w,k_gemv_q8_swiglu_4w,k_silu
 extern k_gemv_q4k_1w,k_moe_gate_up_swiglu_q4k,k_moe_down_q5k_accum,k_moe_down_q4k_accum,k_gemv_q6k_1w,k_gemv_f32_4w
 extern k_rmsnorm_256,k_conv4_l2_fused,k_delta128_fast,k_rmsnorm_swiglu_heads
 extern k_vit_ln,k_vit_bias,k_vit_add,k_vit_gelu,k_vit_gelu_erf,k_vit_softmax
@@ -42655,6 +42655,18 @@ k_coh_one: dd 0x3f800000
 k_coh_fb_name: db 'mel_fb',0
 k_coh_win_name: db 'mel_window',0
 k_coh_tw_name: db 'fft_tw',0
+k_coh_conv0w: db 'subsample.conv0.weight',0
+k_coh_conv0b: db 'subsample.conv0.bias',0
+k_coh_dw1w: db 'subsample.dw1.weight',0
+k_coh_dw1b: db 'subsample.dw1.bias',0
+k_coh_dw2w: db 'subsample.dw2.weight',0
+k_coh_dw2b: db 'subsample.dw2.bias',0
+k_coh_pw1w: db 'subsample.pw1.weight',0
+k_coh_pw1b: db 'subsample.pw1.bias',0
+k_coh_pw2w: db 'subsample.pw2.weight',0
+k_coh_pw2b: db 'subsample.pw2.bias',0
+k_coh_outw: db 'subsample.out.weight',0
+k_coh_outb: db 'subsample.out.bias',0
 section .text
 cohere_entry:
     cld
@@ -43015,8 +43027,6 @@ cohere_entry:
     ; ---- dumps ----
     mov al,'M'
     call bm_emit_ser
-    mov al,'0'
-    call bm_emit_ser
     xor ecx,ecx
 .coh_dp0:
     cmp ecx,8
@@ -43030,21 +43040,1002 @@ cohere_entry:
     call bm_emit_ser
     mov al,'5'
     call bm_emit_ser
-    mov al,'0'
-    call bm_emit_ser
     xor ecx,ecx
 .coh_dp2:
     cmp ecx,8
-    jae .coh_halt
+    jae .ss_start
     mov eax,6400
     add rax,rcx
     mov eax,[coh_mel+rax*4]
     call eng_hex32
     inc ecx
     jmp .coh_dp2
+.ss_start:
+    ; ================= subsampler (P4 slice 2b) =================
+    ; GPU-init subset (mirrors device_init; cohere path skips text init)
+    call gpu_init
+    test rax,rax
+    js fail_gpu
+    mov edi,1048576
+    mov esi,1|2|8
+    call alloc_checked
+    mov [ctrl],rax
+    mov edi,4<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [qmd_pool],rax
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [dec_pool],rax
+    mov edi,sass_end
+    sub edi,sass_begin
+    add edi,4096
+    mov esi,2|16
+    call alloc_checked
+    mov [program],rax
+    mov rdi,rax
+    mov esi,sass_begin
+    mov ecx,sass_end
+    sub ecx,esi
+    rep movsb
+    sfence
+    mov edi,16<<20
+    mov esi,2|16
+    call alloc_checked
+    mov [stage],rax
+    ; buffers (sysmem coherent; alloc_checked zero-fills)
+    mov rdi,256*51*64*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_bufA],rax
+    mov rdi,832*1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_bufT],rax
+    mov rdi,832*1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_bufP],rax
+    mov rdi,13*1280*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_enc_ptr],rax
+    ; resolve RAM tensor pointers
+    lea rdi,[k_coh_conv0w]
+    call coh_ram_ptr
+    mov [coh_p_conv0w],rax
+    lea rdi,[k_coh_conv0b]
+    call coh_ram_ptr
+    mov [coh_p_conv0b],rax
+    lea rdi,[k_coh_dw1w]
+    call coh_ram_ptr
+    mov [coh_p_dw1w],rax
+    lea rdi,[k_coh_dw1b]
+    call coh_ram_ptr
+    mov [coh_p_dw1b],rax
+    lea rdi,[k_coh_dw2w]
+    call coh_ram_ptr
+    mov [coh_p_dw2w],rax
+    lea rdi,[k_coh_dw2b]
+    call coh_ram_ptr
+    mov [coh_p_dw2b],rax
+    lea rdi,[k_coh_pw1b]
+    call coh_ram_ptr
+    mov [coh_p_pw1b],rax
+    lea rdi,[k_coh_pw2b]
+    call coh_ram_ptr
+    mov [coh_p_pw2b],rax
+    lea rdi,[k_coh_outb]
+    call coh_ram_ptr
+    mov [coh_p_outb],rax
+    ; stage pw/out Q8 weights RAM -> VRAM
+    lea rdi,[k_coh_pw1w]
+    call coh_stage_w
+    mov [coh_w_pw1],rax
+    mov rdi,[coh_bufT]
+    mov rsi,[coh_w_pw1]
+    mov edx,32
+    call gpu_dma_copy
+    mov al,'S'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    xor ecx,ecx
+.ss_s1:
+    cmp ecx,8
+    jae .ss_s1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_s1
+.ss_s1_done:
+    mov rax,[coh_w_pw1]
+    add rax,272
+    mov rdi,[coh_bufT]
+    add rdi,128
+    mov rsi,rax
+    mov edx,32
+    call gpu_dma_copy
+    mov al,'S'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    add r12,128
+    xor ecx,ecx
+.ss_s2:
+    cmp ecx,8
+    jae .ss_s2_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_s2
+.ss_s2_done:
+    lea rdi,[k_coh_pw2w]
+    call coh_stage_w
+    mov [coh_w_pw2],rax
+    lea rdi,[k_coh_outw]
+    call coh_stage_w
+    mov [coh_w_out],rax
+    ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----
+    mov dword [coh_c],0
+.ss_c0_c:
+    mov eax,[coh_c]
+    cmp eax,256
+    jae .ss_c0_done
+    mov r12,[coh_bufA]
+    mov eax,[coh_c]
+    imul eax,51*64*4
+    add r12,rax               ; out plane ptr
+    mov r13,[coh_p_conv0w]
+    mov eax,[coh_c]
+    imul eax,36
+    add r13,rax               ; w row (9 taps *4)
+    mov r14,[coh_p_conv0b]
+    mov eax,[coh_c]
+    movss xmm15,[r14+rax*4]   ; bias
+    mov dword [coh_oh],0
+.ss_c0_oh:
+    mov eax,[coh_oh]
+    cmp eax,50
+    jae .ss_c0_next_c
+    mov dword [coh_ow],0
+.ss_c0_ow:
+    mov eax,[coh_ow]
+    cmp eax,64
+    jae .ss_c0_next_oh
+    movaps xmm0,xmm15
+    xor r8d,r8d               ; kh
+.ss_c0_kh:
+    cmp r8d,3
+    jae .ss_c0_st
+    mov eax,[coh_oh]
+    imul eax,2
+    add eax,r8d
+    dec eax                   ; t = oh*2+kh-1
+    jl .ss_c0_kh_nx
+    cmp eax,101
+    jae .ss_c0_kh_nx
+    lea r9,[coh_mel]
+    imul eax,128*4
+    add r9,rax                ; mel row ptr (rows of 128)
+    xor r10d,r10d             ; kw
+.ss_c0_kw:
+    cmp r10d,3
+    jae .ss_c0_kh_nx
+    mov eax,[coh_ow]
+    imul eax,2
+    add eax,r10d
+    dec eax                   ; f = ow*2+kw-1
+    jl .ss_c0_kw_nx
+    cmp eax,128
+    jae .ss_c0_kw_nx
+    mov edx,r8d
+    imul edx,3
+    add edx,r10d
+    movss xmm1,[r13+rdx*4]
+    mulss xmm1,[r9+rax*4]
+    addss xmm0,xmm1
+.ss_c0_kw_nx:
+    inc r10d
+    jmp .ss_c0_kw
+.ss_c0_kh_nx:
+    inc r8d
+    jmp .ss_c0_kh
+.ss_c0_st:
+    mov eax,[coh_oh]
+    shl eax,6
+    add eax,[coh_ow]
+    movss [r12+rax*4],xmm0
+    inc dword [coh_ow]
+    jmp .ss_c0_ow
+.ss_c0_next_oh:
+    inc dword [coh_oh]
+    jmp .ss_c0_oh
+.ss_c0_next_c:
+    inc dword [coh_c]
+    jmp .ss_c0_c
+.ss_c0_done:
+    mov al,'2'
+    call bm_emit_ser
+    mov al,'B'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_db0:
+    cmp ecx,8
+    jae .ss_silu0
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_db0
+.ss_silu0:
+    mov al,'Y'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    add r12,32*51*64*4
+    xor ecx,ecx
+.ss_dy2:
+    cmp ecx,8
+    jae .ss_silu0b
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dy2
+.ss_silu0b:
+    ; silu bufA in-place: width64 stride64 rows256
+    mov rdi,[coh_bufA]
+    mov esi,3264
+    mov edx,3264
+    mov ecx,256
+    call coh_silu_launch
+    ; dump C0: plane0 row0
+    mov al,'Y'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    add r12,32*51*64*4
+    xor ecx,ecx
+.ss_dy:
+    cmp ecx,8
+    jae .ss_dy_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dy
+.ss_dy_done:
+    mov al,'Y'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    add r12,(32*51*64+64)*4
+    xor ecx,ecx
+.ss_dy3:
+    cmp ecx,8
+    jae .ss_dy3_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dy3
+.ss_dy3_done:
+    mov al,'C'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dc0:
+    cmp ecx,8
+    jae .ss_dw1_prep
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dc0
+.ss_dw1_prep:
+    ; dw1: Tin51 Fin64 Tout26 Fout32 valid25
+    mov dword [coh_dw_Tin],51
+    mov dword [coh_dw_Fin],64
+    mov dword [coh_dw_Tout],26
+    mov dword [coh_dw_Fout],32
+    mov dword [coh_dw_valid],25
+    mov rax,[coh_p_dw1w]
+    mov [coh_dw_w],rax
+    mov rax,[coh_p_dw1b]
+    mov [coh_dw_b],rax
+    mov al,'W'
+    call bm_emit_ser
+    mov r12,[coh_p_dw1w]
+    add r12,32*36
+    xor ecx,ecx
+.ss_dw3:
+    cmp ecx,8
+    jae .ss_dw3_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dw3
+.ss_dw3_done:
+    mov al,'B'
+    call bm_emit_ser
+    mov rax,[coh_p_dw1b]
+    mov eax,[rax+32*4]
+    call eng_hex32
+    call coh_dwconv
+    mov al,'X'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    add r12,32*832*4
+    xor ecx,ecx
+.ss_dx:
+    cmp ecx,8
+    jae .ss_dx_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dx
+.ss_dx_done:
+    mov al,'D'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dD1:
+    cmp ecx,8
+    jae .ss_dD1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dD1
+.ss_dD1_done:
+    ; transpose bufA[256,26,32] -> bufT[832,256]
+    mov rax,[coh_bufA]
+    mov [coh_tr_src],rax
+    mov rax,[coh_bufT]
+    mov [coh_tr_dst],rax
+    mov dword [coh_tr_C],256
+    mov dword [coh_tr_T],26
+    mov dword [coh_tr_F],32
+    mov dword [coh_tr_dir],0
+    mov dword [coh_tr_SS],256
+    mov dword [coh_tr_DS],1024
+    cld
+    mov rdi,[coh_bufT]
+    xor eax,eax
+    mov ecx,832*1024
+    rep stosd
+    call coh_transpose
+    mov al,'T'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    xor ecx,ecx
+.ss_dT1:
+    cmp ecx,256
+    jae .ss_dT1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dT1
+.ss_dT1_done:
+    mov al,'V'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    add r12,32*1024*4
+    xor ecx,ecx
+.ss_dv3:
+    cmp ecx,8
+    jae .ss_dv3_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dv3
+.ss_dv3_done:
+    ; pw1 GEMV batch832 M256 K256
+    mov rax,[coh_w_pw1]
+    mov [coh_gw],rax
+    mov rax,[coh_bufT]
+    mov [coh_gx],rax
+    mov rax,[coh_bufP]
+    mov [coh_gy],rax
+    mov dword [coh_gm],256
+    mov dword [coh_gk],1024
+    mov dword [coh_gbatch],832
+    call coh_gemv
+    mov al,'G'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_g1:
+    cmp ecx,8
+    jae .ss_g1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_g1
+.ss_g1_done:
+    ; bias + mask rows>=800
+    mov rax,[coh_p_pw1b]
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],832
+    mov dword [coh_bcols],256
+    mov dword [coh_mask_from],800
+    mov dword [coh_bstride],256
+    call coh_bias_mask
+    mov rdi,[coh_bufP]
+    mov esi,256
+    mov edx,256
+    mov ecx,832
+    call coh_silu_launch
+    mov al,'P'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dP1:
+    cmp ecx,8
+    jae .ss_dP1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dP1
+.ss_dP1_done:
+    mov al,'U'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    add r12,32*1024*4
+    xor ecx,ecx
+.ss_du3:
+    cmp ecx,8
+    jae .ss_du3_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_du3
+.ss_du3_done:
+    ; transpose bufP[832,256] -> bufA[256,26,32] (inverse)
+    mov rax,[coh_bufP]
+    mov [coh_tr_src],rax
+    mov rax,[coh_bufA]
+    mov [coh_tr_dst],rax
+    mov dword [coh_tr_C],256
+    mov dword [coh_tr_T],26
+    mov dword [coh_tr_F],32
+    mov dword [coh_tr_dir],1
+    mov dword [coh_tr_SS],256
+    mov dword [coh_tr_DS],256
+    call coh_transpose
+    mov al,'T'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dt2:
+    cmp ecx,8
+    jae .ss_dt2_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dt2
+.ss_dt2_done:
+    mov al,'T'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    add r12,32*4
+    xor ecx,ecx
+.ss_dt3:
+    cmp ecx,8
+    jae .ss_dt3_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dt3
+.ss_dt3_done:
+    ; dw2: Tin26 Fin32 Tout13 Fout16 valid13
+    mov dword [coh_dw_Tin],26
+    mov dword [coh_dw_Fin],32
+    mov dword [coh_dw_Tout],13
+    mov dword [coh_dw_Fout],16
+    mov dword [coh_dw_valid],13
+    mov rax,[coh_p_dw2w]
+    mov [coh_dw_w],rax
+    mov rax,[coh_p_dw2b]
+    mov [coh_dw_b],rax
+    mov al,'W'
+    call bm_emit_ser
+    mov r12,[coh_p_dw2w]
+    xor ecx,ecx
+.ss_dw2w:
+    cmp ecx,8
+    jae .ss_dw2w_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dw2w
+.ss_dw2w_done:
+    mov al,'B'
+    call bm_emit_ser
+    mov rax,[coh_p_dw2b]
+    mov eax,[rax]
+    call eng_hex32
+    call coh_dwconv
+    mov al,'D'
+    call bm_emit_ser
+    mov r12,[coh_bufA]
+    xor ecx,ecx
+.ss_dD2:
+    cmp ecx,8
+    jae .ss_dD2_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dD2
+.ss_dD2_done:
+    ; transpose bufA[256,13,16] -> bufT[208,256]
+    mov rax,[coh_bufA]
+    mov [coh_tr_src],rax
+    mov rax,[coh_bufT]
+    mov [coh_tr_dst],rax
+    mov dword [coh_tr_C],256
+    mov dword [coh_tr_T],13
+    mov dword [coh_tr_F],16
+    mov dword [coh_tr_dir],0
+    mov dword [coh_tr_SS],256
+    mov dword [coh_tr_DS],1024
+    cld
+    mov rdi,[coh_bufT]
+    xor eax,eax
+    mov ecx,832*1024
+    rep stosd
+    call coh_transpose
+    ; pw2 GEMV batch208
+    mov rax,[coh_w_pw2]
+    mov [coh_gw],rax
+    mov rax,[coh_bufT]
+    mov [coh_gx],rax
+    mov rax,[coh_bufP]
+    mov [coh_gy],rax
+    mov dword [coh_gm],256
+    mov dword [coh_gk],1024
+    mov dword [coh_gbatch],208
+    call coh_gemv
+    mov rax,[coh_p_pw2b]
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],208
+    mov dword [coh_bcols],256
+    mov dword [coh_mask_from],0xffffffff
+    mov dword [coh_bstride],256
+    call coh_bias_mask
+    mov rdi,[coh_bufP]
+    mov esi,256
+    mov edx,256
+    mov ecx,208
+    call coh_silu_launch
+    mov al,'P'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dP2:
+    cmp ecx,8
+    jae .ss_dP2_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dP2
+.ss_dP2_done:
+    ; final transpose bufP[208,256] -> bufT[13,4096]
+    mov rax,[coh_bufP]
+    mov [coh_tr_src],rax
+    mov rax,[coh_bufT]
+    mov [coh_tr_dst],rax
+    mov dword [coh_tr_C],256
+    mov dword [coh_tr_T],13
+    mov dword [coh_tr_F],16
+    mov dword [coh_tr_SS],256
+    call coh_transpose3
+    ; out GEMV batch13 M1280 K4096 -> coh_enc
+    mov rax,[coh_w_out]
+    mov [coh_gw],rax
+    mov rax,[coh_bufT]
+    mov [coh_gx],rax
+    mov rax,[coh_enc_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1280
+    mov dword [coh_gk],4096
+    mov dword [coh_gbatch],13
+    call coh_gemv
+    ; out bias
+    mov rax,[coh_enc_ptr]
+    mov [coh_gy],rax
+    mov rax,[coh_p_outb]
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],13
+    mov dword [coh_bcols],1280
+    mov dword [coh_mask_from],0xffffffff
+    mov dword [coh_bstride],1280
+    call coh_bias_mask
+    ; dumps C9 row0, C8 row12
+    mov al,'C'
+    call bm_emit_ser
+    xor ecx,ecx
+.ss_dc9:
+    cmp ecx,8
+    jae .ss_dc8_prep
+    mov r12,[coh_enc_ptr]
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dc9
+.ss_dc8_prep:
+    mov al,'C'
+    call bm_emit_ser
+    xor ecx,ecx
+.ss_dc8:
+    cmp ecx,8
+    jae .coh_halt
+    mov eax,12*1280
+    add rax,rcx
+    mov r12,[coh_enc_ptr]
+    mov eax,[r12+rax*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dc8
 .coh_halt:
     hlt
     jmp .coh_halt
+
+; ---- coh_ram_ptr(rdi=name) -> rax = RAM data ptr of tensor ----
+coh_ram_ptr:
+    push rbx
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    pop rbx
+    ret
+
+; ---- coh_stage_w(rdi=name) -> rax = VRAM va (single <=16MiB chunk) ----
+coh_stage_w:
+    push rbx
+    push r12
+    push r13
+    push r14
+    call gg_tensor
+    mov r12,[rax+tensor.offset]
+    add r12,[data_base]
+    mov r13,[rax+tensor.bytes]
+    mov rdi,r13
+    xor esi,esi
+    call alloc_checked
+    mov r14,rax
+    mov rdi,[stage]
+    mov rsi,r12
+    mov rdx,r13
+    call stream_to_gpu
+    mov rdi,r14
+    mov rsi,[stage]
+    mov rdx,r13
+    call gpu_dma_copy
+    sfence
+    mov rax,r14
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+; ---- coh_gemv: globals coh_gw/coh_gx/coh_gy/coh_gm/coh_gk/coh_gbatch ----
+coh_gemv:
+    push r12
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    cld
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,6
+    rep stosq
+    mov rax,[coh_gw]
+    mov [args+0x00],rax
+    mov rax,[coh_gx]
+    mov [args+0x08],rax
+    mov rax,[coh_gy]
+    mov [args+0x10],rax
+    mov eax,[coh_gm]
+    mov [args+0x18],eax
+    mov eax,[coh_gk]
+    mov [args+0x1c],eax
+    mov eax,[coh_gk]
+    shr eax,5
+    imul eax,34
+    mov [args+0x20],eax
+    mov dword [args+0x24],0
+    mov eax,[coh_gbatch]
+    mov [grid_y],eax
+    mov dword [grid_z],1
+    mov dword [k_block_x],128
+    mov dword [k_regs],64
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_gemv_q8_1w
+    mov esi,[coh_gm]
+    shr esi,2
+    call launch_ex
+    call flush_graph
+    pop r12
+    ret
+
+; ---- coh_silu_launch(rdi=ptr, esi=width, edx=stride, ecx=rows) in-place ----
+coh_silu_launch:
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,rdi
+    mov r13d,esi
+    mov r14d,edx
+    mov r15d,ecx
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    cld
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,12
+    rep stosq
+    mov rax,r12
+    mov [args+0x00],rax
+    mov [args+0x08],rax
+    mov [args+0x10],r13d
+    mov [args+0x18],r14d
+    mov [args+0x20],r14d
+    mov [grid_y],r15d
+    mov dword [grid_z],1
+    mov dword [k_block_x],32
+    mov dword [k_regs],48
+    mov dword [k_shmem],1024
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov edi,k_silu
+    mov esi,1
+    call launch_ex
+    call flush_graph
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_bias_mask: buf=[coh_gy], bias=[coh_bias_ptr], rows=[coh_brows], cols=[coh_bcols], mask_from=[coh_mask_from] ----
+coh_bias_mask:
+    mov dword [coh_bi],0
+.bm_row:
+    mov eax,[coh_bi]
+    cmp eax,[coh_brows]
+    jae .bm_done
+    cmp eax,[coh_mask_from]
+    jae .bm_zero_row
+    mov dword [coh_bj],0
+.bm_col:
+    mov eax,[coh_bj]
+    cmp eax,[coh_bcols]
+    jae .bm_next
+    mov rax,[coh_gy]
+    mov edx,[coh_bi]
+    imul edx,[coh_bstride]
+    shl edx,2
+    add rax,rdx
+    mov edx,[coh_bj]
+    movss xmm0,[rax+rdx*4]
+    mov r8,[coh_bias_ptr]
+    addss xmm0,[r8+rdx*4]
+    movss [rax+rdx*4],xmm0
+    inc dword [coh_bj]
+    jmp .bm_col
+.bm_zero_row:
+    mov dword [coh_bj],0
+.bmz_col:
+    mov eax,[coh_bj]
+    cmp eax,[coh_bcols]
+    jae .bm_next
+    mov rax,[coh_gy]
+    mov edx,[coh_bi]
+    imul edx,[coh_bstride]
+    shl edx,2
+    add rax,rdx
+    mov edx,[coh_bj]
+    xorps xmm0,xmm0
+    movss [rax+rdx*4],xmm0
+    inc dword [coh_bj]
+    jmp .bmz_col
+.bm_next:
+    inc dword [coh_bi]
+    jmp .bm_row
+.bm_done:
+    ret
+
+; ---- coh_transpose: dir0 src[C][T][F]->dst[T*F][C]; dir1 inverse ----
+coh_transpose:
+.ct_fwd:
+    mov dword [coh_tt],0
+.ct_t:
+    mov eax,[coh_tt]
+    cmp eax,[coh_tr_T]
+    jae .ct_done
+    mov dword [coh_tf],0
+.ct_f:
+    mov eax,[coh_tf]
+    cmp eax,[coh_tr_F]
+    jae .ct_next_t
+    mov dword [coh_tc],0
+.ct_c:
+    mov eax,[coh_tc]
+    cmp eax,[coh_tr_C]
+    jae .ct_next_f
+    cmp dword [coh_tr_dir],1
+    je .ct_inv_idx
+    mov eax,[coh_tc]
+    imul eax,[coh_tr_T]
+    add eax,[coh_tt]
+    imul eax,[coh_tr_F]
+    add eax,[coh_tf]
+    mov r8,[coh_tr_src]
+    movss xmm0,[r8+rax*4]
+    mov eax,[coh_tt]
+    imul eax,[coh_tr_F]
+    add eax,[coh_tf]
+    imul eax,[coh_tr_DS]
+    add eax,[coh_tc]
+    mov r8,[coh_tr_dst]
+    movss [r8+rax*4],xmm0
+    jmp .ct_c_nx
+.ct_inv_idx:
+    mov eax,[coh_tt]
+    imul eax,[coh_tr_F]
+    add eax,[coh_tf]
+    imul eax,[coh_tr_SS]
+    add eax,[coh_tc]
+    mov r8,[coh_tr_src]
+    movss xmm0,[r8+rax*4]
+    mov eax,[coh_tc]
+    imul eax,[coh_tr_T]
+    add eax,[coh_tt]
+    imul eax,[coh_tr_F]
+    add eax,[coh_tf]
+    mov r8,[coh_tr_dst]
+    movss [r8+rax*4],xmm0
+.ct_c_nx:
+    inc dword [coh_tc]
+    jmp .ct_c
+.ct_next_f:
+    inc dword [coh_tf]
+    jmp .ct_f
+.ct_next_t:
+    inc dword [coh_tt]
+    jmp .ct_t
+.ct_done:
+    ret
+
+; ---- coh_transpose3: src[T*F][C] -> dst[T][C*F] (globals coh_tr_C/T/F) ----
+coh_transpose3:
+    mov dword [coh_tt],0
+.ct3_t:
+    mov eax,[coh_tt]
+    cmp eax,[coh_tr_T]
+    jae .ct3_done
+    mov dword [coh_tf],0
+.ct3_f:
+    mov eax,[coh_tf]
+    cmp eax,[coh_tr_F]
+    jae .ct3_next_t
+    mov dword [coh_tc],0
+.ct3_c:
+    mov eax,[coh_tc]
+    cmp eax,[coh_tr_C]
+    jae .ct3_next_f
+    mov eax,[coh_tt]
+    imul eax,[coh_tr_F]
+    add eax,[coh_tf]
+    imul eax,[coh_tr_SS]
+    add eax,[coh_tc]
+    mov r8,[coh_tr_src]
+    movss xmm0,[r8+rax*4]
+    mov eax,[coh_tt]
+    imul eax,[coh_tr_C]
+    imul eax,[coh_tr_F]
+    mov edx,[coh_tc]
+    imul edx,[coh_tr_F]
+    add eax,edx
+    add eax,[coh_tf]
+    mov r8,[coh_tr_dst]
+    movss [r8+rax*4],xmm0
+    inc dword [coh_tc]
+    jmp .ct3_c
+.ct3_next_f:
+    inc dword [coh_tf]
+    jmp .ct3_f
+.ct3_next_t:
+    inc dword [coh_tt]
+    jmp .ct3_t
+.ct3_done:
+    ret
+
+; ---- coh_dwconv: in-place depthwise stride2 conv on [coh_bufA] ----
+coh_dwconv:
+    mov dword [coh_c],0
+.dw_c:
+    mov eax,[coh_c]
+    cmp eax,256
+    jae .dw_done
+    mov r12,[coh_bufA]
+    mov eax,[coh_c]
+    imul eax,[coh_dw_Tin]
+    imul eax,[coh_dw_Fin]
+    shl eax,2
+    add r12,rax
+    mov r13,[coh_bufA]
+    mov eax,[coh_c]
+    imul eax,[coh_dw_Tout]
+    imul eax,[coh_dw_Fout]
+    shl eax,2
+    add r13,rax
+    mov r14,[coh_dw_w]
+    mov eax,[coh_c]
+    imul eax,36
+    add r14,rax
+    mov r15,[coh_dw_b]
+    mov eax,[coh_c]
+    movss xmm15,[r15+rax*4]
+    mov dword [coh_oh],0
+.dw_oh:
+    mov eax,[coh_oh]
+    cmp eax,[coh_dw_valid]
+    jae .dw_next_c
+    mov dword [coh_ow],0
+.dw_ow:
+    mov eax,[coh_ow]
+    cmp eax,[coh_dw_Fout]
+    jae .dw_next_oh
+    movaps xmm0,xmm15
+    xor r8d,r8d
+.dw_kh:
+    cmp r8d,3
+    jae .dw_st
+    mov eax,[coh_oh]
+    imul eax,2
+    add eax,r8d
+    dec eax
+    jl .dw_kh_nx
+    cmp eax,[coh_dw_Tin]
+    jae .dw_kh_nx
+    imul eax,[coh_dw_Fin]
+    mov r9,rax
+    xor r10d,r10d
+.dw_kw:
+    cmp r10d,3
+    jae .dw_kh_nx
+    mov eax,[coh_ow]
+    imul eax,2
+    add eax,r10d
+    dec eax
+    jl .dw_kw_nx
+    cmp eax,[coh_dw_Fin]
+    jae .dw_kw_nx
+    mov edx,r8d
+    imul edx,3
+    add edx,r10d
+    movss xmm1,[r14+rdx*4]
+    lea rax,[r9+rax]
+    mulss xmm1,[r12+rax*4]
+    addss xmm0,xmm1
+.dw_kw_nx:
+    inc r10d
+    jmp .dw_kw
+.dw_kh_nx:
+    inc r8d
+    jmp .dw_kh
+.dw_st:
+    mov eax,[coh_oh]
+    imul eax,[coh_dw_Fout]
+    add eax,[coh_ow]
+    movss [r13+rax*4],xmm0
+    inc dword [coh_ow]
+    jmp .dw_ow
+.dw_next_oh:
+    inc dword [coh_oh]
+    jmp .dw_oh
+.dw_next_c:
+    inc dword [coh_c]
+    jmp .dw_c
+.dw_done:
+    ret
 
 vis_pipe_ret:
     ret

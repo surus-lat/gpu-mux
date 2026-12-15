@@ -211,6 +211,8 @@ def main():
             shape = header[src]["shape"]
             flat = [shape[0], int(np.prod(shape[1:]))]
             assert len(shape) == 2 or all(d == 1 for d in shape[2:]), (name, shape)
+            if name in ("subsample.pw1.weight", "subsample.pw2.weight"):
+                flat[1] = 1024  # GEMV kernel processes K in 1024 blocks; zero-pad
             dims = [flat[1], flat[0]]
             nbytes = flat[0] * (flat[1] // 32) * 34
             entries.append([name, dims, GGUF_Q8, nbytes, spec])
@@ -235,8 +237,10 @@ def main():
     def payload_for(spec):
         kind = spec[0]
         if kind == "q8":
-            m = f32(spec[1])
-            return quantize_q8_0_rows(m.reshape(m.shape[0], -1))
+            mm = f32(spec[1]).reshape(f32(spec[1]).shape[0], -1)
+            if mm.shape[1] < 1024 and (spec[1].endswith("conv.3.weight") or spec[1].endswith("conv.6.weight")):
+                mm = np.pad(mm, ((0, 0), (0, 1024 - mm.shape[1])))
+            return quantize_q8_0_rows(mm)
         if kind == "f32":
             return f32(spec[1]).astype("<f4").tobytes()
         if kind == "twiddles":

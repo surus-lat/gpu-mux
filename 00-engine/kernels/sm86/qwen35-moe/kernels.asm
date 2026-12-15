@@ -1151,6 +1151,36 @@ KERNEL k_vit_gelu_erf
     S_BRA .ge_lp,PRED_P0
     FINISH
 
+
+; k_silu: args 0=x 1=y | 2=width 3=in_stride 4=out_stride ; y = x * sigmoid(x)
+KERNEL k_silu
+    SPECIAL R0,SR_LANEID
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    ARG32 R12,2
+    ARG32 R14,3
+    ARG32 R16,4
+    S_IMAD_R R22,R2,R14,R0,ALU
+    ADDR R4,R4,R22,4
+    S_IMAD_R R22,R2,R16,R0,ALU
+    ADDR R6,R6,R22,4
+    S_MOV_I R22,0,ALU
+.si_lp:
+    ADDR R28,R4,R22,4
+    LOAD R30,R28,0
+    S_FMUL_I R32,R30,0xBFB8AA3B,ALU
+    XU MUFU_EX2,R32,R32
+    S_FADD_I R32,R32,0x3F800000,ALU
+    XU MUFU_RCP,R32,R32
+    S_FMUL_R R32,R32,R30,ALU
+    ADDR R28,R6,R22,4
+    PUT R28,0,R32
+    S_IADD3_I R22,R22,32,RZ,ALU
+    S_ISETP_U32_R CMP_LT,P0,R22,R12,CTRL_YLD(13)
+    S_BRA .si_lp,PRED_P0
+    FINISH
+
 KERNEL k_vit_softmax
     SPECIAL R0,SR_LANEID
     SPECIAL R2,SR_CTAID_Y

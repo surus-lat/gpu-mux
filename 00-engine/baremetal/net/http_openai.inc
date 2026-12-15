@@ -1795,14 +1795,21 @@ http_audio_handle:
     mov rdi,rdx
     jmp .au_wloop
 .au_wdata:
+    lea rdi,[k_dbgW1]
+    call hndbg_puts
+    call hndbg_hex32
+    mov r9d,eax                         ; declared data size (chunk size from loop top)
     lea rax,[rdi+8]
     cmp rax,r13
     ja .au_bmiss
     mov [rsp+520],rax                   ; data payload offset
-    mov r9d,eax                         ; declared data size
     mov rdi,rdx
     jmp .au_wloop
 .au_wdone:
+    lea rdi,[k_dbgW2]
+    call hndbg_puts
+    mov eax,r9d
+    call hndbg_hex32
     test r8d,r8d
     jz .au_bmiss
     test r9d,r9d
@@ -1853,7 +1860,40 @@ http_audio_handle:
     jmp .au_dump
 .au_dumped:
 
-    ; --- documented contract: 503 until the engine consumes the trigger ---
+    ; --- engine transcribe call (env+336 published by cohere engine) ---
+    mov rax,[q35_env+336]
+    test rax,rax
+    jz .au_503
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    lea rdi,[http_resp_buf]
+    lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
+    lea rsi,[k_aud_json0]
+    call http_buf_puts
+    mov rsi,[q35_env+344]
+    mov edx,[q35_env+352]
+    call json_escape_append
+    lea rsi,[k_aud_json1]
+    call http_buf_puts
+    lea rcx,[http_resp_buf]
+    mov r8,rdi
+    sub r8,rcx
+    mov rdi,rbx
+    lea rsi,[k_http_200]
+    lea rdx,[k_ct_json]
+    call http_send_simple
+    jmp .au_out
 .au_503:
     mov rdi,rbx
     lea rsi,[k_http_503]

@@ -215,6 +215,14 @@ coh_t0valid: resd 1
 coh_v1valid: resd 1
 coh_v2valid: resd 1
 coh_from_wav: resd 1
+coh_inited: resd 1
+coh_boot_halt: resd 1
+coh_from_boot: resd 1
+coh_audio_ptr: resq 1
+coh_text_ptr: resq 1
+coh_tokoff_ptr: resq 1
+coh_tokcnt: resd 1
+coh_dt_i: resd 1
 coh_seq: resd 300
 coh_glu_ptr: resq 1
 coh_conv_ptr: resq 1

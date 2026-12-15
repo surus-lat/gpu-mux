@@ -3048,6 +3048,24 @@ os_main_run:
     push rbx
     push r12
 
+    ; Cohere fast-path: engine never published llm_info/HAL text state and the
+    ; TUI/window-manager under the cohere CR3 corrupts loader net buffers.
+    ; Register the HTTP engine and poll net directly (audio endpoint only).
+    cmp qword [q35_env+360],0
+    je .os_normal
+    lea rdi,[agent_http_generate]
+    call http_register_engine
+    call net_arp_announce
+.os_coh_lp:
+    call net_poll
+    mov ecx,2000
+.os_coh_p:
+    pause
+    dec ecx
+    jnz .os_coh_p
+    jmp .os_coh_lp
+
+.os_normal:
     ; 1. Query dynamic GGUF metadata & select model family adapter!
     call llm_hal_refresh_info
     mov rdi,[llm_info_cur+LLM_INFO_ARCH_PTR]
@@ -3109,8 +3127,11 @@ os_main_run:
     lea rdi,[k_os_smoke]
     mov esi,96
     xor edx,edx                         ; tools_en = 0 for fast boot smoke test
+    cmp qword [q35_env+360],0
+    jne .os_smoke_skip
     call agent_run_tui_turn
     call llm_hal_reset
+.os_smoke_skip:
     mov byte [agent_kv_started],0
     mov byte [agent_need_im_end],0
     mov byte [agent_effort],1

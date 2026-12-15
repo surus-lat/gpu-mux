@@ -42771,8 +42771,10 @@ k_suf_dec_fup: db '.ffn.up.weight',0
 k_suf_dec_fdown: db '.ffn.down.weight',0
 k_coh_embw: db 'token_embd.weight',0
 k_coh_decfnw: db 'dec.final_norm.weight',0
+k_tok_key: db 'tokenizer.ggml.tokens',0
 section .text
 cohere_entry:
+    mov dword [coh_from_boot],1
     cld
     push rbx
     push r12
@@ -42822,9 +42824,36 @@ cohere_entry:
     mov rax,[coh_tw_ptr]
     mov eax,[rax+8]
     call eng_hex32
-    ; ---- sample source: vis-blob WAV (test path) else synthetic ----
+coh_transcribe_entry:
+    ; ---- sample source: env audio buffer (HTTP) > vis-blob WAV (test) > synthetic ----
     mov dword [coh_nsamp],16000
     mov dword [coh_from_wav],0
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+328],0
+    je .tr_vis
+    mov r12,[rax+304]
+    test r12,r12
+    jz .tr_vis
+    mov eax,[rax+328]
+    cmp eax,1600
+    jb .tr_vis
+    cmp eax,24000
+    jbe .tr_ns_ok
+    mov eax,24000
+.tr_ns_ok:
+    mov [coh_nsamp],eax
+    mov dword [coh_from_wav],1
+    xor ecx,ecx
+.tr_conv:
+    cmp ecx,[coh_nsamp]
+    jae .wav_syn
+    movsx eax,word [r12+rcx*2]
+    cvtsi2ss xmm0,eax
+    mulss xmm0,[k_coh_inv32768]
+    movss [coh_sig+rcx*4],xmm0
+    inc ecx
+    jmp .tr_conv
+.tr_vis:
     mov rax,[bm_env_ptr]
     cmp qword [rax+ENV_VIS_BASE],0
     je .wav_syn
@@ -43255,6 +43284,8 @@ cohere_entry:
 .ss_start:
     ; ================= subsampler (P4 slice 2b) =================
     ; GPU-init subset (mirrors device_init; cohere path skips text init)
+    cmp dword [coh_inited],1
+    je .ss_init_done
     call gpu_init
     test rax,rax
     js fail_gpu
@@ -43382,6 +43413,26 @@ cohere_entry:
     lea rdi,[k_coh_outw]
     call coh_stage_w
     mov [coh_w_out],rax
+    ; audio/text buffers + env publish (first init only)
+    mov rdi,48000
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_audio_ptr],rax
+    mov rdi,8192
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_text_ptr],rax
+    mov rcx,[bm_env_ptr]
+    mov rax,[coh_audio_ptr]
+    mov [rcx+304],rax
+    mov qword [rcx+312],24000
+    lea rax,[coh_transcribe_entry]
+    mov [rcx+336],rax
+    mov rax,[coh_text_ptr]
+    mov [rcx+344],rax
+    mov qword [rcx+352],0
+    mov qword [rcx+360],1
+.ss_init_done:
     ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----
     mov dword [coh_c],0
 .ss_c0_c:
@@ -43980,6 +44031,8 @@ cohere_entry:
     jmp .ss_dc8
 .ss_enc_start:
     ; ---- encoder: hoisted buffer allocs + 48-layer loop ----
+    cmp dword [coh_inited],1
+    je .ss_enc_alloc_done
     mov rdi,438*1024*4
     mov esi,2|8|16
     call alloc_checked
@@ -44028,6 +44081,7 @@ cohere_entry:
     xor esi,esi
     call alloc_checked
     mov [coh_wbig_ptr],rax
+.ss_enc_alloc_done:
     mov dword [coh_enc_i],0
 .ss_enc_lp:
     call coh_enc_block
@@ -44100,6 +44154,8 @@ cohere_entry:
     jnz .ss_ck_lp
     call eng_hex32
     ; ================= decoder D1: bridge + cross K layer0 =================
+    cmp dword [coh_inited],1
+    je .d1_alloc_done
     mov rdi,128*1024*4
     mov esi,2|8|16
     call alloc_checked
@@ -44108,6 +44164,7 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_ck_ptr],rax
+.d1_alloc_done:
     ; bridge GEMV: enc[13][1280] -> encproj[13][1024]
     lea rdi,[k_coh_bridgew]
     call coh_stage_into
@@ -44183,6 +44240,8 @@ cohere_entry:
     jmp .ss_dCK
 .ss_dCK_done:
     ; ================= decoder D2: cross-KV precompute + layer0 pos0 =================
+    cmp dword [coh_inited],1
+    je .d2_init_done
     mov rdi,1024*4
     mov esi,2|8|16
     call alloc_checked
@@ -44235,6 +44294,8 @@ cohere_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [coh_dlogits_ptr],rax
+    mov dword [coh_inited],1
+.d2_init_done:
     lea rdi,[k_coh_embw]
     call coh_ram_ptr
     mov [coh_emb_ram],rax
@@ -44372,6 +44433,48 @@ cohere_entry:
     inc dword [coh_ami]
     jmp .ss_gn_lp
 .ss_gn_done:
+.ss_skip_run_exp:
+    call coh_detok
+    mov al,'T'
+    call bm_emit_ser
+    mov al,'X'
+    call bm_emit_ser
+    mov rcx,[bm_env_ptr]
+    mov eax,[rcx+352]
+    call eng_hex32
+    mov r12,[coh_text_ptr]
+    test r12,r12
+    jz .ss_tx_done
+    xor ecx,ecx
+.ss_tx_lp:
+    cmp ecx,120
+    jae .ss_tx_done
+    movzx eax,byte [r12+rcx]
+    test al,al
+    jz .ss_tx_done
+    call bm_emit_ser
+    inc ecx
+    jmp .ss_tx_lp
+.ss_tx_done:
+    cmp dword [coh_boot_halt],0
+    jne .coh_halt
+    cmp dword [coh_from_boot],0
+    je .tr_ret_plain
+    mov dword [coh_from_boot],0
+    mov rax,[bm_env_ptr]
+    call [rax+ENV_NET_INIT]
+    mov rax,[bm_env_ptr]
+    call [rax+ENV_OS_RUN]
+    mov rsp,[bm_saved_rsp]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+.tr_ret_plain:
+    ret
 .coh_halt:
     hlt
     jmp .coh_halt
@@ -46941,6 +47044,276 @@ coh_argmax_blocks:
     add dword [coh_amb],1024
     jmp .amb_lp
 .amb_done:
+    pop r12
+    ret
+
+; ---- coh_gguf_skipval(r14=value ptr, eax=type) -> r14=end (clobbers eax,ecx,edx) ----
+coh_gguf_skipval:
+    cmp eax,9
+    je .sk_array
+    cmp eax,8
+    je .sk_string
+    mov ecx,8
+    cmp eax,7
+    je .sk_sz1
+    cmp eax,10
+    jae .sk_sz8
+    cmp eax,4
+    jb .sk_sz2
+    mov ecx,4
+    jmp .sk_add
+.sk_sz2:
+    cmp eax,2
+    jb .sk_sz1
+    mov ecx,2
+    jmp .sk_add
+.sk_sz1:
+    mov ecx,1
+.sk_sz8:
+.sk_add:
+    add r14,rcx
+    ret
+.sk_string:
+    mov rax,[r14]
+    add r14,8
+    add r14,rax
+    ret
+.sk_array:
+    mov ecx,[r14]
+    mov rax,[r14+4]
+    add r14,12
+    cmp ecx,8
+    je .sk_arr_str
+    mov edx,8
+    cmp ecx,7
+    je .sk_es1
+    cmp ecx,10
+    jae .sk_es8
+    cmp ecx,4
+    jb .sk_es2
+    mov edx,4
+    jmp .sk_arr_mul
+.sk_es2:
+    cmp ecx,2
+    jb .sk_es1
+    mov edx,2
+    jmp .sk_arr_mul
+.sk_es1:
+    mov edx,1
+.sk_es8:
+.sk_arr_mul:
+    imul rax,rdx
+    add r14,rax
+    ret
+.sk_arr_str:
+    test rax,rax
+    jz .sk_arr_done
+    push rax
+    mov rax,[r14]
+    add r14,8
+    add r14,rax
+    pop rax
+    dec rax
+    jmp .sk_arr_str
+.sk_arr_done:
+    ret
+
+; ---- coh_tok_build_offsets: scan GGUF kv for tokenizer.ggml.tokens ----
+coh_tok_build_offsets:
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,[file_base]
+    mov r13,[r12+16]
+    lea r14,[r12+24]
+    xor r15d,r15d
+.tk_loop:
+    cmp r15,r13
+    jae .tk_fail
+    mov rax,[r14]
+    lea rsi,[r14+8]
+    cmp eax,21
+    jne .tk_skip
+    lea rdi,[k_tok_key]
+    xor ecx,ecx
+.tk_cmp:
+    cmp ecx,21
+    jae .tk_found
+    movzx eax,byte [rsi+rcx]
+    cmp al,[rdi+rcx]
+    jne .tk_skip
+    inc ecx
+    jmp .tk_cmp
+.tk_skip:
+    mov rax,[r14]
+    add r14,8
+    add r14,rax
+    mov eax,[r14]
+    add r14,4
+    call coh_gguf_skipval
+    inc r15
+    jmp .tk_loop
+.tk_found:
+    mov rax,[r14]
+    add r14,8
+    add r14,rax
+    mov eax,[r14]
+    cmp eax,9
+    jne .tk_fail
+    mov ecx,[r14+4]
+    cmp ecx,8
+    jne .tk_fail
+    mov r13,[r14+8]
+    mov al,'T'
+    call bm_emit_ser
+    mov al,'F'
+    call bm_emit_ser
+    mov eax,r13d
+    call eng_hex32
+    lea r15,[r14+16]
+    mov [coh_tokcnt],r13d
+    mov rax,r13
+    inc rax
+    shl rax,3
+    mov rdi,rax
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_tokoff_ptr],rax
+    mov rsi,r15
+    xor ecx,ecx
+.tk_off:
+    cmp rcx,r13
+    jae .tk_fail
+    mov rax,[coh_tokoff_ptr]
+    mov [rax+rcx*8],rsi
+    mov rax,[rsi]
+    add rsi,8
+    add rsi,rax
+    inc ecx
+    jmp .tk_off
+.tk_fail:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_hexval(eax=char) -> eax=value ----
+coh_hexval:
+    cmp al,48
+    jb .hv_zero
+    cmp al,57
+    jbe .hv_digit
+    cmp al,97
+    jb .hv_zero
+    cmp al,102
+    ja .hv_zero
+    sub al,87
+    movzx eax,al
+    ret
+.hv_digit:
+    sub al,48
+    movzx eax,al
+    ret
+.hv_zero:
+    xor eax,eax
+    ret
+
+; ---- coh_detok: seq[6..pos+1] -> text buffer (env+344), len -> env+352 ----
+coh_detok:
+    push r12
+    push r13
+    push r14
+    push r15
+    cmp qword [coh_tokoff_ptr],0
+    jne .dt_have
+    call coh_tok_build_offsets
+.dt_have:
+    mov r12,[coh_text_ptr]
+    xor r13d,r13d
+    cmp qword [coh_tokoff_ptr],0
+    je .dt_finish
+    mov dword [coh_dt_i],6
+.dt_lp:
+    mov eax,[coh_dt_i]
+    mov ecx,[coh_dec_pos]
+    add ecx,2
+    cmp eax,ecx
+    jae .dt_finish
+    mov edx,[coh_seq+rax*4]
+    cmp edx,3
+    je .dt_next
+    cmp edx,[coh_tokcnt]
+    jae .dt_next
+    mov rax,[coh_tokoff_ptr]
+    mov r14,[rax+rdx*8]
+    mov rax,[r14]
+    test rax,rax
+    jz .dt_next
+    cmp eax,2
+    jb .dt_emit
+    cmp byte [r14+8],0x3c
+    jne .dt_emit
+    cmp byte [r14+9],0x7c
+    je .dt_next
+    cmp eax,6
+    jne .dt_emit
+    cmp word [r14+9],0x7830
+    jne .dt_emit
+    cmp byte [r14+14],0x3e
+    jne .dt_emit
+    movzx eax,byte [r14+11]
+    call coh_hexval
+    shl eax,4
+    mov r15d,eax
+    movzx eax,byte [r14+12]
+    call coh_hexval
+    add r15d,eax
+    cmp r13d,8191
+    jae .dt_finish
+    mov [r12+r13],r15b
+    inc r13d
+    jmp .dt_next
+.dt_emit:
+    lea r15,[r14+8]
+    xor ecx,ecx
+.dt_elp:
+    cmp rcx,[r14]
+    jae .dt_next
+    cmp r13d,8191
+    jae .dt_finish
+    movzx eax,byte [r15+rcx]
+    cmp al,0xe2
+    jne .dt_put
+    mov edx,ecx
+    add edx,2
+    cmp rdx,[r14]
+    jae .dt_put
+    cmp byte [r15+rcx+1],0x96
+    jne .dt_put
+    cmp byte [r15+rcx+2],0x81
+    jne .dt_put
+    mov eax,32
+    mov [r12+r13],al
+    inc r13d
+    add rcx,3
+    jmp .dt_elp
+.dt_put:
+    mov [r12+r13],al
+    inc r13d
+    inc ecx
+    jmp .dt_elp
+.dt_next:
+    inc dword [coh_dt_i]
+    jmp .dt_lp
+.dt_finish:
+    mov rax,[bm_env_ptr]
+    mov [rax+352],r13
+    mov qword [rax+320],0
+    pop r15
+    pop r14
+    pop r13
     pop r12
     ret
 

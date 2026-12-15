@@ -1603,3 +1603,7 @@ M2_ERR 24
     pop rbp
     pop rbx
     ret
+
+; Stub pending Bloque 2 port (2949357 BAR1_BLOCK restore). No-op is safe on QEMU.
+gpu_restore_bar1_fb:
+    ret

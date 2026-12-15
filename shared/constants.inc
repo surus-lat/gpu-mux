@@ -173,6 +173,7 @@
 %define TOK_THINK_END       151668
 %define TOK_USER            872
 %define TOK_ASSISTANT       77091
+%define TOK_SYSTEM          8678
 %define TOK_NL              198
 %define TOK_NL2             271
 

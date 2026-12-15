@@ -817,8 +817,94 @@ KERNEL %1
     %endrep
     FINISH
 %endmacro
+%macro ATTENTION_SEQ 2
+KERNEL %1
+    SPECIAL R0,SR_LANEID
+    SPECIAL R1,SR_CTAID_X
+    SPECIAL R2,SR_CTAID_Y
+    PTR R4,0
+    PTR R6,1
+    PTR R8,2
+    PTR R10,3
+    PTR R24,9                        ; seqtab ptr (slot 9)
+    ARG32 R12,5
+    ARG32 R13,6
+    ARG32 R14,7                      ; ratio
+    ARG32 R16,8
+    ADDR R24,R24,R2,16               ; entry = seqtab + row*16
+    LOAD R15,R24,4                   ; start_pos (absolute, this seq)
+    LOAD R17,R24,0                   ; kv offset in elements (K and V)
+    ADDR R6,R6,R17,4
+    ADDR R8,R8,R17,4
+    S_IMAD_R R17,R2,R12,R1,ALU
+    S_IMAD_I R17,R17,%2,R0,ALU
+    ADDR R4,R4,R17,4
+    ADDR R10,R10,R17,4
+    ; Supported GQA ratios are powers of two.
+    S_MOV_R R18,R1,ALU
+%%group:
+    S_ISETP_U32_I CMP_EQ,P0,R14,1,CTRL_YLD(13)
+    S_BRA %%kv,PRED_P0
+    S_SHF_R_U32_I R14,R14,1,ALU
+    S_SHF_R_U32_I R18,R18,1,ALU
+    S_BRA %%group
+%%kv:
+    S_IMAD_I R18,R18,%2,R0,ALU
+    ADDR R6,R6,R18,4
+    ADDR R8,R8,R18,4
+    S_MOV_I R19,0,ALU
+    S_MOV_I R20,0xff800000,ALU
+    S_MOV_I R21,0,ALU
+    %assign i 0
+    %rep %2/32
+        LOAD (R32+i),R4,128*i
+        S_MOV_I (R40+i),0,ALU
+        %assign i i+1
+    %endrep
+%%time:
+    S_MOV_I R22,0,ALU
+    %assign i 0
+    %rep %2/32
+        LOAD R23,R6,128*i
+        S_FFMA_R R22,R23,(R32+i),R22,ALU
+        %assign i i+1
+    %endrep
+    REDUCE R22,R23,S_FADD_R
+    S_FMUL_R R22,R22,R16,ALU
+    S_FMAX_R R24,R22,R20,ALU
+    S_FSUB_R R20,R20,R24,ALU
+    S_FSUB_R R22,R22,R24,ALU
+    S_FMUL_I R20,R20,0x3fb8aa3b,ALU
+    S_FMUL_I R22,R22,0x3fb8aa3b,ALU
+    XU MUFU_EX2,R20,R20
+    XU MUFU_EX2,R22,R22
+    S_FFMA_R R21,R21,R20,R22,ALU
+    %assign i 0
+    %rep %2/32
+        LOAD R23,R8,128*i
+        S_FMUL_R (R40+i),(R40+i),R20,ALU
+        S_FFMA_R (R40+i),R23,R22,(R40+i),ALU
+        %assign i i+1
+    %endrep
+    S_MOV_R R20,R24,ALU
+    ADDR R6,R6,R13,%2*4
+    ADDR R8,R8,R13,%2*4
+    S_IADD3_I R19,R19,1,RZ,ALU
+    S_ISETP_U32_R CMP_LE,P0,R19,R15,CTRL_YLD(13)
+    S_BRA %%time,PRED_P0
+    XU MUFU_RCP,R21,R21
+    %assign i 0
+    %rep %2/32
+        S_FMUL_R (R40+i),(R40+i),R21,ALU
+        PUT R10,128*i,(R40+i)
+        %assign i i+1
+    %endrep
+    FINISH
+%endmacro
 ATTENTION k_attn128,128
 ATTENTION k_attn256,256
+ATTENTION_SEQ k_attn128_seq,128
+ATTENTION_SEQ k_attn256_seq,256
 ; First reduce 256 logits per warp, then reduce the winning value/id pairs.
 ; Strict comparisons and explicit ID comparisons resolve equal values.
 %macro ARGMAX 2

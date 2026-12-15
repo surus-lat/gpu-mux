@@ -42647,11 +42647,13 @@ k_coh_s03: dd 0x3e99999a
 k_coh_s02: dd 0x3e4ccccd
 k_coh_preemph: dd 0x3f7851ec
 k_coh_eps: dd 0x3727c5ac
+k_coh_rmseps: dd 0x2f8637bd
 k_coh_guard: dd 0x33800000
 k_coh_inv100: dd 0x3c23d70a
 k_coh_inv99: dd 0x3c257eb5
 k_coh_inv16384: dd 0x38800000
 k_coh_one: dd 0x3f800000
+k_coh_half: dd 0x3f000000
 k_coh_fb_name: db 'mel_fb',0
 k_coh_win_name: db 'mel_window',0
 k_coh_tw_name: db 'fft_tw',0
@@ -42667,6 +42669,13 @@ k_coh_pw2w: db 'subsample.pw2.weight',0
 k_coh_pw2b: db 'subsample.pw2.bias',0
 k_coh_outw: db 'subsample.out.weight',0
 k_coh_outb: db 'subsample.out.bias',0
+k_coh_ff1gw: db 'enc.0.ff1.gate.weight',0
+k_coh_ff1uw: db 'enc.0.ff1.up.weight',0
+k_coh_ff1dw: db 'enc.0.ff1.down.weight',0
+k_coh_ff1gb: db 'enc.0.ff1.gate.bias',0
+k_coh_ff1ub: db 'enc.0.ff1.up.bias',0
+k_coh_ff1db: db 'enc.0.ff1.down.bias',0
+k_coh_nff1w: db 'enc.0.norm_ff1.weight',0
 section .text
 cohere_entry:
     cld
@@ -43661,7 +43670,7 @@ cohere_entry:
     xor ecx,ecx
 .ss_dc8:
     cmp ecx,8
-    jae .coh_halt
+    jae .ss_blk0
     mov eax,12*1280
     add rax,rcx
     mov r12,[coh_enc_ptr]
@@ -43669,6 +43678,253 @@ cohere_entry:
     call eng_hex32
     inc ecx
     jmp .ss_dc8
+.ss_blk0:
+    ; ================= encoder block0 chunk1: FF1 =================
+    mov rdi,438*1024*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sx_ptr],rax
+    mov rdi,13*3840*4
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_ff2_ptr],rax
+    mov al,'5'
+    call bm_emit_ser
+    lea rdi,[k_coh_ff1gw]
+    call coh_stage_w
+    mov [coh_w_ff1g],rax
+    lea rdi,[k_coh_ff1uw]
+    call coh_stage_w
+    mov [coh_w_ff1u],rax
+    lea rdi,[k_coh_ff1dw]
+    call coh_stage_w
+    mov [coh_w_ff1d],rax
+    mov al,'6'
+    call bm_emit_ser
+    ; rmsnorm_ff1: enc -> bufT
+    mov rax,[coh_enc_ptr]
+    mov [coh_gx],rax
+    mov rax,[coh_bufT]
+    mov [coh_gy],rax
+    lea rdi,[k_coh_nff1w]
+    call coh_ram_ptr
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],13
+    mov dword [coh_bcols],1280
+    call coh_rmsnorm
+    mov al,'7'
+    call bm_emit_ser
+    mov al,'R'
+    call bm_emit_ser
+    mov al,'1'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    xor ecx,ecx
+.ss_dR1:
+    cmp ecx,8
+    jae .ss_dR1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dR1
+.ss_dR1_done:
+    ; gate GEMV splitk: bufT -> bufP [13][3840]
+    mov rax,[coh_w_ff1g]
+    mov [coh_gw],rax
+    mov rax,[coh_bufT]
+    mov [coh_gx],rax
+    mov rax,[coh_bufP]
+    mov [coh_gy],rax
+    mov dword [coh_gm],3840
+    mov dword [coh_gkorig],1280
+    mov dword [coh_gbatch],13
+    call coh_gemv_splitk
+    mov al,'8'
+    call bm_emit_ser
+    ; up GEMV splitk: bufT -> coh_ff2
+    mov rax,[coh_w_ff1u]
+    mov [coh_gw],rax
+    mov rax,[coh_bufT]
+    mov [coh_gx],rax
+    mov rax,[coh_ff2_ptr]
+    mov [coh_gy],rax
+    mov dword [coh_gm],3840
+    mov dword [coh_gkorig],1280
+    mov dword [coh_gbatch],13
+    call coh_gemv_splitk
+    mov al,'G'
+    call bm_emit_ser
+    mov al,'A'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dGA:
+    cmp ecx,8
+    jae .ss_dGA_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dGA
+.ss_dGA_done:
+    mov al,'9'
+    call bm_emit_ser
+    ; bias gate
+    mov rax,[coh_bufP]
+    mov [coh_gy],rax
+    lea rdi,[k_coh_ff1gb]
+    call coh_ram_ptr
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],13
+    mov dword [coh_bcols],3840
+    mov dword [coh_bstride],3840
+    mov dword [coh_mask_from],0xffffffff
+    call coh_bias_mask
+    mov al,'U'
+    call bm_emit_ser
+    mov al,'A'
+    call bm_emit_ser
+    mov r12,[coh_ff2_ptr]
+    xor ecx,ecx
+.ss_dUA:
+    cmp ecx,8
+    jae .ss_dUA_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dUA
+.ss_dUA_done:
+    ; bias up
+    mov rax,[coh_ff2_ptr]
+    mov [coh_gy],rax
+    lea rdi,[k_coh_ff1ub]
+    call coh_ram_ptr
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],13
+    mov dword [coh_bcols],3840
+    mov dword [coh_bstride],3840
+    mov dword [coh_mask_from],0xffffffff
+    call coh_bias_mask
+    mov al,':'
+    call bm_emit_ser
+    ; silu gate (bufP) in-place
+    mov rdi,[coh_bufP]
+    mov esi,3840
+    mov edx,3840
+    mov ecx,13
+    call coh_silu_launch
+    mov al,';'
+    call bm_emit_ser
+    mov al,'G'
+    call bm_emit_ser
+    mov al,'9'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dG9:
+    cmp ecx,8
+    jae .ss_dG9_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dG9
+.ss_dG9_done:
+    ; mul: bufP *= coh_ff2 (scalar CPU loop, no calls inside)
+    mov r12,[coh_bufP]
+    mov r13,[coh_ff2_ptr]
+    mov ecx,13*3840
+.ss_mul_lp:
+    movss xmm0,[r12]
+    mulss xmm0,[r13]
+    movss [r12],xmm0
+    add r12,4
+    add r13,4
+    dec ecx
+    jnz .ss_mul_lp
+    mov al,'<'
+    call bm_emit_ser
+    mov al,'M'
+    call bm_emit_ser
+    mov al,'9'
+    call bm_emit_ser
+    mov r12,[coh_bufP]
+    xor ecx,ecx
+.ss_dM9:
+    cmp ecx,8
+    jae .ss_dM9_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dM9
+.ss_dM9_done:
+    ; down GEMV splitk: bufP -> bufT [13][1280]
+    mov rax,[coh_w_ff1d]
+    mov [coh_gw],rax
+    mov rax,[coh_bufP]
+    mov [coh_gx],rax
+    mov rax,[coh_bufT]
+    mov [coh_gy],rax
+    mov dword [coh_gm],1280
+    mov dword [coh_gkorig],3840
+    mov dword [coh_gbatch],13
+    call coh_gemv_splitk
+    mov al,'='
+    call bm_emit_ser
+    ; bias down
+    mov rax,[coh_bufT]
+    mov [coh_gy],rax
+    lea rdi,[k_coh_ff1db]
+    call coh_ram_ptr
+    mov [coh_bias_ptr],rax
+    mov dword [coh_brows],13
+    mov dword [coh_bcols],1280
+    mov dword [coh_bstride],1280
+    mov dword [coh_mask_from],0xffffffff
+    call coh_bias_mask
+    mov al,'>'
+    call bm_emit_ser
+    mov al,'D'
+    call bm_emit_ser
+    mov al,'9'
+    call bm_emit_ser
+    mov r12,[coh_bufT]
+    xor ecx,ecx
+.ss_dD9:
+    cmp ecx,8
+    jae .ss_dD9_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dD9
+.ss_dD9_done:
+    ; residual: coh_enc += 0.5 * bufT
+    mov r12,[coh_enc_ptr]
+    mov r13,[coh_bufT]
+    mov ecx,13*1280
+    movss xmm1,[k_coh_half]
+.ss_res_lp:
+    movss xmm0,[r13]
+    mulss xmm0,xmm1
+    addss xmm0,[r12]
+    movss [r12],xmm0
+    add r12,4
+    add r13,4
+    dec ecx
+    jnz .ss_res_lp
+    ; dump E1
+    mov al,'E'
+    call bm_emit_ser
+    mov al,'1'
+    call bm_emit_ser
+    mov r12,[coh_enc_ptr]
+    xor ecx,ecx
+.ss_de1:
+    cmp ecx,8
+    jae .ss_de1_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_de1
+.ss_de1_done:
 .coh_halt:
     hlt
     jmp .coh_halt
@@ -43732,11 +43988,16 @@ coh_gemv:
     mov [args+0x18],eax
     mov eax,[coh_gk]
     mov [args+0x1c],eax
+    mov eax,[coh_gk_stride]
+    test eax,eax
+    jnz .cg_stride_ok
     mov eax,[coh_gk]
     shr eax,5
     imul eax,34
+.cg_stride_ok:
     mov [args+0x20],eax
-    mov dword [args+0x24],0
+    mov eax,[coh_gflags]
+    mov [args+0x24],eax
     mov eax,[coh_gbatch]
     mov [grid_y],eax
     mov dword [grid_z],1
@@ -44035,6 +44296,167 @@ coh_dwconv:
     inc dword [coh_c]
     jmp .dw_c
 .dw_done:
+    ret
+
+; ---- coh_gemv_splitk: globals coh_gw/coh_gx/coh_gy/coh_gm/coh_gkorig/coh_gbatch ----
+; For each 1024-col slice: copy x slice into coh_sx [batch][1024] (zero-padded),
+; launch coh_gemv K=1024 with w offset s*1088, row_stride=(Korig/32)*34,
+; flags=add_res for slices>0.
+coh_gemv_splitk:
+    push r12
+    push r13
+    mov rax,[coh_gw]
+    mov [coh_gw0],rax
+    mov rax,[coh_gx]
+    mov [coh_gx0],rax
+    mov eax,[coh_gkorig]
+    add eax,1023
+    shr eax,10
+    mov r12d,eax            ; nslices
+    mov dword [coh_sk_s],0
+.sk_lp:
+    mov eax,[coh_sk_s]
+    cmp eax,r12d
+    jae .sk_done
+    mov dword [coh_sk_b],0
+.sk_b:
+    mov eax,[coh_sk_b]
+    cmp eax,[coh_gbatch]
+    jae .sk_launch
+    ; zero sx row
+    mov rdi,[coh_sx_ptr]
+    mov eax,[coh_sk_b]
+    shl eax,12            ; byte offset b*1024 floats*4 = b<<12
+    add rdi,rax
+    xor eax,eax
+    mov ecx,1024
+    cld
+    rep stosd
+    ; copy cols [s*1024, min(Korig,(s+1)*1024))
+    mov eax,[coh_sk_s]
+    shl eax,10            ; col0
+    mov r13d,eax
+    mov eax,[coh_gkorig]
+    mov edx,[coh_sk_s]
+    inc edx
+    shl edx,10            ; col1 = min(Korig, (s+1)*1024)
+    cmp eax,edx
+    jbe .sk_ce_ok
+    mov eax,edx
+.sk_ce_ok:
+    mov r14d,eax          ; col_end in r14d (preserved? no calls in copy loop below)
+    mov r8,[coh_gx0]
+    mov eax,[coh_sk_b]
+    imul eax,[coh_gkorig]
+    shl eax,2
+    add r8,rax            ; gx row ptr
+    mov r9,[coh_sx_ptr]
+    mov eax,[coh_sk_b]
+    shl eax,12
+    add r9,rax            ; sx row ptr (byte offset b*1024*4: shl12 = *4096 ✓)
+    mov ecx,r13d
+.sk_cp_lp:
+    cmp ecx,r14d
+    jae .sk_cp_done
+    mov edx,ecx
+    sub edx,r13d
+    movss xmm0,[r8+rcx*4]
+    movss [r9+rdx*4],xmm0
+    inc ecx
+    jmp .sk_cp_lp
+.sk_cp_done:
+    inc dword [coh_sk_b]
+    jmp .sk_b
+.sk_launch:
+    mov eax,[coh_gkorig]
+    shr eax,5
+    imul eax,34
+    mov [coh_gk_stride],eax
+    mov dword [coh_gk],1024
+    mov rax,[coh_gw0]
+    mov edx,[coh_sk_s]
+    imul edx,1088
+    add rax,rdx
+    mov [coh_gw],rax
+    mov rax,[coh_sx_ptr]
+    mov [coh_gx],rax
+    cmp dword [coh_sk_s],0
+    je .sk_f0
+    mov dword [coh_gflags],1
+    jmp .sk_call
+.sk_f0:
+    mov dword [coh_gflags],0
+.sk_call:
+    call coh_gemv
+    inc dword [coh_sk_s]
+    jmp .sk_lp
+.sk_done:
+    mov dword [coh_gflags],0
+    mov dword [coh_gk_stride],0
+    pop r13
+    pop r12
+    ret
+
+; ---- coh_rmsnorm: src=[coh_gx] dst=[coh_gy] w=[coh_bias_ptr] rows=[coh_brows] cols=[coh_bcols] ----
+coh_rmsnorm:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov dword [coh_rn_i],0
+.rn_row:
+    mov eax,[coh_rn_i]
+    cmp eax,[coh_brows]
+    jae .rn_done
+    xorps xmm0,xmm0
+    mov r12,[coh_gx]
+    mov eax,[coh_rn_i]
+    imul eax,[coh_bcols]
+    shl eax,2
+    add r12,rax
+    xor r13d,r13d
+.rn_sum:
+    cmp r13d,[coh_bcols]
+    jae .rn_mean
+    movss xmm1,[r12+r13*4]
+    mulss xmm1,xmm1
+    addss xmm0,xmm1
+    inc r13d
+    jmp .rn_sum
+.rn_mean:
+    mov eax,[coh_bcols]
+    cvtsi2ss xmm1,eax
+    divss xmm0,xmm1
+    addss xmm0,[k_coh_rmseps]
+    sqrtss xmm0,xmm0
+    movss xmm1,[k_coh_one]
+    divss xmm1,xmm0
+    mov r14,[coh_bias_ptr]
+    mov r15,[coh_gy]
+    mov eax,[coh_rn_i]
+    imul eax,[coh_bcols]
+    shl eax,2
+    add r15,rax
+    xor r13d,r13d
+.rn_apply:
+    cmp r13d,[coh_bcols]
+    jae .rn_next
+    movss xmm0,[r12+r13*4]
+    mulss xmm0,xmm1
+    mulss xmm0,[r14+r13*4]
+    movss [r15+r13*4],xmm0
+    inc r13d
+    jmp .rn_apply
+.rn_next:
+    inc dword [coh_rn_i]
+    jmp .rn_row
+.rn_done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
     ret
 
 vis_pipe_ret:

@@ -140,6 +140,29 @@ coh_tc: resd 1
 coh_bi: resd 1
 coh_bj: resd 1
 coh_enc_ptr: resq 1
+coh_sx_ptr: resq 1
+coh_gw0: resq 1
+coh_gx0: resq 1
+coh_rn_src: resq 1
+coh_ff2_ptr: resq 1
+coh_w_ff1g: resq 1
+coh_w_ff1u: resq 1
+coh_w_ff1d: resq 1
+coh_w_ff2g: resq 1
+coh_w_ff2u: resq 1
+coh_w_ff2d: resq 1
+coh_w_attnq: resq 1
+coh_w_attnk: resq 1
+coh_w_attnv: resq 1
+coh_w_attno: resq 1
+coh_gkorig: resd 1
+coh_gk_stride: resd 1
+coh_gflags: resd 1
+coh_sk_s: resd 1
+coh_sk_b: resd 1
+coh_sk_c: resd 1
+coh_rn_i: resd 1
+coh_rn_j: resd 1
 alignb 8
 alignb 8
 ple_file_base: resq 1

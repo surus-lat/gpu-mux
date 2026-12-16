@@ -14,7 +14,7 @@
 %define HTTP_MSG_ENTRY_SZ   24          ; { dq role; dq text_ptr; dq text_len; }
 %define HTTP_MSG_TEXT_CAP   16384
 %define HTTP_GEN_BUF_CAP    32768
-%define HTTP_RESP_BUF_CAP   65536
+%define HTTP_RESP_BUF_CAP   131072
 %define HTTP_SSE_BUF_CAP    2048
 
 %include "hal/slot_mux.inc"   ; gpu-mux M1 slot table + tagged 2 MiB allocator
@@ -1831,6 +1831,10 @@ http_audio_handle:
     rep movsb
     mov qword [q35_env+320],1           ; ENV_AUDIO_TRIG
     mov [q35_env+328],r9                ; ENV_AUDIO_CNT
+    cmp byte [http_x_reset],0           ; D7: session start marker
+    je .au_noreset
+    mov qword [q35_env+368],1           ; ENV_AUDIO_RESET
+.au_noreset:
 
     ; --- serial dump: AU <count> <s0> <s1> <s2> <s3> (hndbg_* preserve regs) ---
     lea rdi,[k_hdAU]
@@ -2544,6 +2548,7 @@ http_try_handle:
     mov dword [http_x_endpoint_len],0
     mov qword [http_x_sha_ptr],0
     mov dword [http_x_sha_len],0
+    mov byte [http_x_reset],0
     xor ebp,ebp                         ; HTTP_SEEN_* flags
 
     mov [rsp],r12
@@ -2667,6 +2672,7 @@ http_try_handle:
     http_field k_hdr_auth,.auth
     http_field k_hdr_x_ep,.x_endpoint
     http_field k_hdr_x_sha,.x_sha
+    http_field k_hdr_x_reset,.x_reset
     http_field k_hdr_transfer,.bad_req
     http_field k_hdr_expect,.expect
     jmp .header
@@ -2792,6 +2798,9 @@ http_try_handle:
     mov rax,r11
     sub rax,r10
     mov [http_x_sha_len],eax
+    jmp .header
+.x_reset:
+    mov byte [http_x_reset],1
     jmp .header
 
 .headers_done:

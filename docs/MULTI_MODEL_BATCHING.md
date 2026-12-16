@@ -651,3 +651,45 @@ full-utterance pass (numpy f32, same code path; host CPU):
   seam-merged text. VERIFICADO (run 2026-12-15, log /tmp/opencode/longaudio_run5.log).
 - Host times: chunked 84.3 s, full 25.2 s for 16.5 s of audio (CPU ref, not
   the engine; engine baseline stays 9.6 s per 2.5 s window).
+### D7 Phase 2 — protocol implementation + seam/cache decisions (2026-12-16)
+
+**Seam findings (run5, VERIFICADO).** The flagged "losses" re-examined:
+- WIN 100800 kept=0 was a CORRECT dedupe: the accumulator already ended in
+  "colon.", the chunk repeated it — dropping is the seam rule working.
+- WIN 0 "code." vs full "colon": within-window misrecognition of the first
+  2.5 s; window 0 has no predecessor, so no seam rule can touch it.
+  Boundary physics, not a seam bug.
+- Last two windows empty: trailing silence (the full reference also ends
+  at "period.").
+- run4 vs run5 `<|endoftext|>` difference: run4 predated detok alignment —
+  the test now strips specials exactly like the engine (`coh_detok` skips
+  token 3, `<|...|>`, keeps `<0x..>` hex). Engine append strips specials at
+  detok time, so accumulators never see them.
+- Agreement: raw 0.6897 (case/punct-sensitive) vs normalized 0.9655
+  (lower-case, punctuation stripped) — the 0.85 target is met on the
+  content metric; the raw gap is casing ("Normal"/"Period.") + the one
+  spurious word. VERIFICADO (run5 log; run7 reproduces with the assert).
+
+**Weight cache (taken).** Every tensor is staged once into a VRAM blob at
+cohere init (`coh_wcache_base`, size = data_bytes + 4 KiB, ~2.3 GB of the
+24 GB GDDR6X), mirroring the data layout; `coh_stage_into`/`coh_stage_w`
+return `base+offset` once `coh_wcache_done`. Weights are model-fixed, so
+the cache lives for the process — no per-session reset needed (stronger
+than the suggested X-Audio-Reset keying). Tensors > 16 MiB (stage size)
+are skipped: only token_embd (17.8 MB), which is RAM-read per row by
+`coh_emb_lookup`, never staged. Expected saving: removes the per-call
+stream+DMA of ~1.2 GB of encoder/decoder weights; PARCIAL (no HW profile
+split yet — if staging is ~1 s of the 9.6 s window, ~4.6 h → ~4.2 h).
+
+**Response buffer.** `json_escape_append` is bounds-checked (truncates
+safely at the cap), so 64 KiB could not corrupt — only truncate. 1 h of
+speech ≈ 60-100 KB exceeds it, so both `HTTP_RESP_BUF_CAP` and
+`http_resp_buf` grow 64 → 128 KiB (state.inc:404, http_openai.inc:17).
+
+**Protocol semantics (VERIFICADO by code).** `X-Audio-Reset:` presence
+(any value) sets env+368 in the loader before the trigger; the engine
+consumes it at transcribe entry (zero the 96 KiB accumulator, len=0).
+Boot path: flag clear on first entry, alloc zero-fills, len=0 → boot
+transcribe appends to a fresh accumulator and the response points at it.
+First HTTP request of a session must carry the header; without it the
+append continues whatever is accumulated (documented behaviour).

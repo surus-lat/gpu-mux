@@ -298,6 +298,7 @@ bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
 q35_env:        resq 48
 ; --- q35_env extended 2026-12-15 (Agent C, feat/cohere-audioep): resq 38->40, then ->48 for D5 slots +336/+344/+352.
+; --- D7 (2026-12-16): +368 ENV_AUDIO_RESET (loader->engine), +376 ENV_SESS_PTR (engine->loader). 48 slots cover +0..+383: no resize.
 ; Existing slots (verified in use): +0..+264 loader boot-time setup
 ; (ga10x_qwen35.inc), +280 image position (agent_harness.inc), +288 PPM
 ; trigger flag and +296 PPM image buffer VA (http_openai.inc image_url path).
@@ -401,7 +402,7 @@ net_tcp_seg_buf:    resb 2048
 http_msgs:          resb 64 * 24
 http_msg_text_buf:  resb 16384
 http_gen_buf:       resb 32768
-http_resp_buf:      resb 65536
+http_resp_buf:      resb 131072   ; D7: 1h audio text ~60-100 KB (+ JSON escapes)
 http_token:         resb 33             ; 32 hex digits + NUL, empty on entropy failure
 reserve_align 4096
 net_rx_ring:        resb NET_RX_DESC_CNT * 16
@@ -576,6 +577,7 @@ http_x_endpoint_ptr: resq 1
 http_x_endpoint_len: resd 1
 http_x_sha_ptr:     resq 1
 http_x_sha_len:     resd 1
+http_x_reset:       resb 1        ; D7: X-Audio-Reset seen on this request
 ; --- P4 audio endpoint (Agent C): multipart boundary token scratch ---
 http_aud_bptr:     resq 1
 http_aud_blen:     resq 1

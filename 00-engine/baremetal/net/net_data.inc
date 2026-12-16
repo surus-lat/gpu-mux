@@ -213,6 +213,8 @@ k_hdr_x_ep:      db "x-endpoint-id:"
 k_hdr_x_ep_len   equ $ - k_hdr_x_ep
 k_hdr_x_sha:     db "x-expected-sha256:"
 k_hdr_x_sha_len  equ $ - k_hdr_x_sha
+k_hdr_x_reset:   db "x-audio-reset:"
+k_hdr_x_reset_len equ $ - k_hdr_x_reset
 k_http_201:      db `HTTP/1.1 201 Created\r\n`,0
 k_http_409:      db `HTTP/1.1 409 Conflict\r\n`,0
 k_http_422:      db `HTTP/1.1 422 Unprocessable Entity\r\n`,0

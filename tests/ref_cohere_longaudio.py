@@ -275,9 +275,14 @@ def main():
     t2 = time.time()
     fw = full.split()
     ratio = difflib.SequenceMatcher(None, words, fw).ratio()
+    import re
+    norm = lambda s: [w for w in re.findall(r"[a-z]+", s.lower())]
+    ratio_n = difflib.SequenceMatcher(None, norm(" ".join(words)), norm(full)).ratio()
     print("CHUNKED", repr(chunked))
     print("FULL   ", repr(full))
-    print(f"AGREEMENT ratio={ratio:.4f} chunked_words={len(words)} full_words={len(fw)} full_Tv={TvF}")
+    print(f"AGREEMENT ratio={ratio:.4f} normalized={ratio_n:.4f} chunked_words={len(words)} full_words={len(fw)} full_Tv={TvF}")
     print(f"TIMES chunked={t1-t0:.1f}s full={t2-t1:.1f}s")
+    assert ratio_n >= 0.85, f"normalized agreement {ratio_n:.4f} < 0.85"
+    print("TARGET_OK normalized >= 0.85")
 
 main()

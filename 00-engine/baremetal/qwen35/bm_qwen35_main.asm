@@ -42825,6 +42825,20 @@ cohere_entry:
     mov eax,[rax+8]
     call eng_hex32
 coh_transcribe_entry:
+    ; ---- D7: X-Audio-Reset (env+368) -> fresh accumulator ----
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+368],0
+    je .tr_noreset
+    mov qword [rax+368],0
+    mov rdi,[coh_sess_ptr]
+    test rdi,rdi
+    jz .tr_noreset
+    mov qword [coh_sess_len],0
+    cld
+    mov ecx,98304
+    xor eax,eax
+    rep stosb
+.tr_noreset:
     ; ---- sample source: env audio buffer (HTTP) > vis-blob WAV (test) > synthetic ----
     mov dword [coh_nsamp],16000
     mov dword [coh_from_wav],0
@@ -43317,6 +43331,47 @@ coh_transcribe_entry:
     mov esi,2|16
     call alloc_checked
     mov [stage],rax
+    ; ---- D7 weight cache: stage every tensor once into VRAM, reuse ----
+    ; (loop state in BSS: gpu_dma_copy is an env shim, clobbers unknown)
+    mov rdi,[data_bytes]
+    add rdi,4096
+    xor esi,esi
+    call alloc_checked
+    mov [coh_wcache_base],rax
+    mov [coh_wc_cur],rax
+    lea r12,[tensor_index]
+    mov [coh_wc_p],r12
+    mov rax,[tensor_count]
+    mov [coh_wc_n],rax
+.ss_wc_lp:
+    mov r12,[coh_wc_p]
+    mov r14,[coh_wc_n]
+    test r14,r14
+    jz .ss_wc_done
+    mov rdx,[r12+tensor.bytes]
+    test rdx,rdx
+    jz .ss_wc_next
+    cmp rdx,16777216                     ; stage is 16 MiB; bigger tensors
+    ja .ss_wc_next                        ; (token_embd) are RAM-read, skip
+    mov rsi,[r12+tensor.offset]
+    add rsi,[data_base]
+    mov rdi,[stage]
+    call stream_to_gpu
+    mov rdi,[coh_wc_cur]
+    mov rsi,[stage]
+    mov rdx,[r12+tensor.bytes]
+    call gpu_dma_copy
+    mov rax,[r12+tensor.bytes]
+    add rax,255
+    and rax,-256
+    add [coh_wc_cur],rax
+.ss_wc_next:
+    add r12,tensor_size
+    mov [coh_wc_p],r12
+    dec qword [coh_wc_n]
+    jmp .ss_wc_lp
+.ss_wc_done:
+    mov dword [coh_wcache_done],1
     ; buffers (sysmem coherent; alloc_checked zero-fills)
     mov eax,[coh_T0]
     imul eax,65536
@@ -43432,6 +43487,13 @@ coh_transcribe_entry:
     mov [rcx+344],rax
     mov qword [rcx+352],0
     mov qword [rcx+360],1
+    ; ---- D7 session accumulator (96 KiB, zero-filled by alloc) ----
+    mov rdi,98304
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sess_ptr],rax
+    mov qword [coh_sess_len],0
+    mov [rcx+376],rax
 .ss_init_done:
     ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----
     mov dword [coh_c],0
@@ -45223,6 +45285,8 @@ coh_stage_w:
     push r13
     push r14
     call gg_tensor
+    cmp dword [coh_wcache_done],1
+    je .sw_cached
     mov r12,[rax+tensor.offset]
     add r12,[data_base]
     mov r13,[rax+tensor.bytes]
@@ -45240,6 +45304,15 @@ coh_stage_w:
     call gpu_dma_copy
     sfence
     mov rax,r14
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.sw_cached:
+    mov r12,[rax+tensor.offset]
+    mov rax,[coh_wcache_base]
+    add rax,r12
     pop r14
     pop r13
     pop r12
@@ -46260,11 +46333,15 @@ coh_ram_named:
     jmp coh_ram_ptr
 
 
-; ---- coh_stage_into(rdi=name): stage tensor into reusable coh_wbig VRAM buf ----
+; ---- coh_stage_into(rdi=name): stage tensor into coh_wbig VRAM buf ----
+; D7: once the init cache pass is done, every tensor already lives in VRAM
+; at wcache_base+offset - return that VA, skip stream+DMA.
 coh_stage_into:
     push r12
     push r13
     call gg_tensor
+    cmp dword [coh_wcache_done],1
+    je .si_cached
     mov r12,[rax+tensor.offset]
     add r12,[data_base]
     mov r13,[rax+tensor.bytes]
@@ -46278,6 +46355,13 @@ coh_stage_into:
     call gpu_dma_copy
     sfence
     mov rax,[coh_wbig_ptr]
+    pop r13
+    pop r12
+    ret
+.si_cached:
+    mov r12,[rax+tensor.offset]
+    mov rax,[coh_wcache_base]
+    add rax,r12
     pop r13
     pop r12
     ret
@@ -47308,7 +47392,210 @@ coh_detok:
     inc dword [coh_dt_i]
     jmp .dt_lp
 .dt_finish:
+    ; ---- D7: append coh_text[0:r13] into the session accumulator ----
+    ; Seam rule: for j=8..1, if the first j words of the new text equal the
+    ; last j words of the accumulator (exact bytes), drop those j words and
+    ; join with exactly one space. Response = accumulator (+344/+352).
+    mov rax,[coh_sess_ptr]
+    test rax,rax
+    jz .dt_fin_pub
+    test r13,r13
+    jz .dt_fin_pub
+    mov [coh_seA],rax
+    mov [coh_seN],r12
+    mov [coh_seNL],r13
+    mov rax,[coh_sess_len]
+    mov [coh_seL],rax
+    ; strip leading spaces of the new chunk
+    mov qword [coh_seP],0
+.dt_ls:
+    mov rax,[coh_seP]
+    cmp rax,[coh_seNL]
+    jae .dt_ls_done
+    mov rsi,[coh_seN]
+    cmp byte [rsi+rax],' '
+    jne .dt_ls_done
+    inc qword [coh_seP]
+    jmp .dt_ls
+.dt_ls_done:
+    mov rax,[coh_seP]
+    cmp rax,[coh_seNL]
+    jae .dt_fin_pub                ; nothing but spaces: keep acc as-is
+    ; acc trailing-space trim -> effective len
+    mov rax,[coh_seL]
+.dt_te:
+    test rax,rax
+    jz .dt_te_done
+    mov rsi,[coh_seA]
+    cmp byte [rsi+rax-1],' '
+    jne .dt_te_done
+    dec rax
+    jmp .dt_te
+.dt_te_done:
+    mov [coh_seL],rax
+    ; seam search: longest j (8..1) with first-j new words == last-j acc words
+    mov qword [coh_seJ],8
+.dt_j:
+    mov rax,[coh_seJ]
+    test rax,rax
+    jz .dt_nomatch
+    ; forward walk in new: j word ends -> span [seS, seW2)
+    mov rdx,[coh_seP]
+    mov rax,rdx
+    mov r8,[coh_seJ]
+.dt_wf:
+    mov rcx,rax
+.dt_wf_sp:
+    cmp rcx,[coh_seNL]
+    jae .dt_j_next
+    mov rsi,[coh_seN]
+    cmp byte [rsi+rcx],' '
+    jne .dt_wf_w
+    inc rcx
+    jmp .dt_wf_sp
+.dt_wf_w:
+    mov rcx,rax
+.dt_wf_ws:
+    cmp rcx,[coh_seNL]
+    jae .dt_j_next
+    mov rsi,[coh_seN]
+    cmp byte [rsi+rcx],' '
+    je .dt_wf_end
+    inc rcx
+    jmp .dt_wf_ws
+.dt_wf_end:
+    mov rax,rcx
+    dec r8
+    jnz .dt_wf
+    mov [coh_seW2],rax
+    mov [coh_seS],rdx
+    ; backward walk in acc: j word starts -> rax
+    mov rax,[coh_seL]
+    mov r8,[coh_seJ]
+.dt_wb:
+    mov rcx,rax
+.dt_wb_sp:
+    test rcx,rcx
+    jz .dt_j_next
+    mov rsi,[coh_seA]
+    cmp byte [rsi+rcx-1],' '
+    jne .dt_wb_w
+    dec rcx
+    jmp .dt_wb_sp
+.dt_wb_w:
+    mov rcx,rax
+.dt_wb_ws:
+    test rcx,rcx
+    jz .dt_j_next
+    mov rsi,[coh_seA]
+    cmp byte [rsi+rcx-1],' '
+    je .dt_wb_end
+    dec rcx
+    jmp .dt_wb_ws
+.dt_wb_end:
+    mov rax,rcx
+    dec r8
+    jnz .dt_wb
+    ; compare spans: new [seS, seW2) vs acc [rax, seL)
+    mov rcx,[coh_seW2]
+    sub rcx,[coh_seS]
+    mov rdx,[coh_seL]
+    sub rdx,rax
+    cmp rcx,rdx
+    jne .dt_j_next
+    xor r9,r9
+.dt_cmp:
+    cmp r9,rcx
+    jae .dt_match
+    mov rsi,[coh_seN]
+    mov rdx,[coh_seS]
+    add rdx,r9
+    movzx eax,byte [rsi+rdx]
+    mov rsi,[coh_seA]
+    mov rdx,[coh_seL]
+    sub rdx,rcx
+    add rdx,r9
+    cmp byte [rsi+rdx],al
+    jne .dt_j_next
+    inc r9
+    jmp .dt_cmp
+.dt_match:
+    mov qword [coh_seM],1
+    jmp .dt_join
+.dt_j_next:
+    dec qword [coh_seJ]
+    jmp .dt_j
+.dt_nomatch:
+    mov qword [coh_seM],0
+.dt_join:
+    ; write pos: exactly one space after the acc effective len (if any)
+    mov rax,[coh_seL]
+    test rax,rax
+    jz .dt_wp0
+    mov rsi,[coh_seA]
+    lea rdx,[rsi+98304]
+    cmp rax,rdx
+    jae .dt_wp0                    ; acc full: no room for the joiner
+    mov byte [rsi+rax],' '
+    inc rax
+    jmp .dt_wp
+.dt_wp0:
+    xor eax,eax
+.dt_wp:
+    mov [coh_seW],rax
+    ; source: matched -> span end; else -> seP; skip leading spaces
+    cmp qword [coh_seM],1
+    je .dt_src_w2
+    mov rax,[coh_seP]
+    jmp .dt_src
+.dt_src_w2:
+    mov rax,[coh_seW2]
+.dt_src:
+.dt_sk:
+    cmp rax,[coh_seNL]
+    jae .dt_cp
+    mov rsi,[coh_seN]
+    cmp byte [rsi+rax],' '
+    jne .dt_cp
+    inc rax
+    jmp .dt_sk
+.dt_cp:
+    mov rdi,[coh_seA]
+    add rdi,[coh_seW]
+    mov r10,[coh_seA]
+    add r10,98304
+    sub r10,rdi                    ; remaining bytes to cap
+.dt_cp1:
+    test r10,r10
+    jz .dt_cp_done
+    cmp rax,[coh_seNL]
+    jae .dt_cp_done
+    mov rsi,[coh_seN]
+    movzx edx,byte [rsi+rax]
+    mov [rdi],dl
+    inc rax
+    inc rdi
+    dec r10
+    jmp .dt_cp1
+.dt_cp_done:
+    sub rdi,[coh_seA]
+    mov [coh_seL],rdi
+    mov [coh_sess_len],rdi
+.dt_fin_pub:
     mov rax,[bm_env_ptr]
+    mov rsi,[coh_sess_ptr]
+    test rsi,rsi
+    jz .dt_pub_raw
+    mov [rax+344],rsi
+    mov rdx,[coh_sess_len]
+    mov [rax+352],rdx
+    mov qword [rax+320],0
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+.dt_pub_raw:
     mov [rax+352],r13
     mov qword [rax+320],0
     pop r15

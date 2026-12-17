@@ -165,6 +165,24 @@ coh_at_max: resd 1
 coh_scores: resd 256
 coh_pw_ptr: resq 1
 coh_wbig_ptr: resq 1
+; --- D7 (long audio): session accumulator + weight cache ---
+coh_sess_ptr:    resq 1       ; 96 KiB accumulator VA (sysmem coherent)
+coh_sess_len:    resq 1       ; bytes currently in accumulator
+coh_wc_cur:      resq 1       ; weight-cache bump cursor (VRAM)
+coh_wc_p:        resq 1       ; weight-cache tensor entry ptr
+coh_wc_n:        resq 1       ; weight-cache remaining tensor count
+coh_wcache_base: resq 1       ; VRAM blob VA (mirrors tensor data layout)
+coh_wcache_done: resd 1       ; 1 once the init staging pass completes
+coh_seA:  resq 1              ; D7 append scratch: acc base / eff len / new
+coh_seL:  resq 1
+coh_seN:  resq 1
+coh_seNL: resq 1
+coh_seP:  resq 1
+coh_seW:  resq 1
+coh_seJ:  resq 1
+coh_seW2: resq 1
+coh_seS:  resq 1
+coh_seM:  resq 1
 coh_encproj_ptr: resq 1
 coh_ck_ptr: resq 1
 coh_dec_x_ptr: resq 1

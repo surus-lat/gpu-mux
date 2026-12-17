@@ -713,17 +713,17 @@ transcribe appends to a fresh accumulator and the response points at it.
 First HTTP request of a session must carry the header; without it the
 append continues whatever is accumulated (documented behaviour).
 
-### P1 closure — batched granite decode HW-verified (, 2026-12-17)
+### P1 closure — batched granite decode HW-verified (1575a56, 2026-12-17)
 
--  on RTX 3090: two identical prompts, 4 batched
+- bm_decode_batch2 on RTX 3090: two identical prompts, 4 batched
   rounds, DB2BAT tokens equal in both rows and equal to the
   single-seq baked-pool references (0x289 x4). State_ptrs swap is
   owned by the callee (callers must not pre-swap - that double swap
   was the whole row-1 divergence, on top of the f32-stride arena
   sizing fix). Smoke retained behind env+384 gate (default off).
-- Attention in seq mode double-launches production 
-  (, per-seq args/state) instead of ;
-  the _seq kernel stays emu-verified. QK uses  kernels on HW.
+- Attention in seq mode double-launches production k_attn128 
+  (grid_y=1, per-seq args/state) instead of k_attn128_seq;
+  the _seq kernel stays emu-verified. QK uses _seq kernels on HW.
 - Still pending for the goal: scheduler round loop driving
   bm_decode_batch2 from HTTP (two chats advancing in the same wall
   window), qwen35 gated/recurrent seq variants, Cohere concurrent

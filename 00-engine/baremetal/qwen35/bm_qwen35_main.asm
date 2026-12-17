@@ -43333,6 +43333,11 @@ coh_transcribe_entry:
     mov [stage],rax
     ; ---- D7 weight cache: stage every tensor once into VRAM, reuse ----
     ; (loop state in BSS: gpu_dma_copy is an env shim, clobbers unknown)
+    ; Gate: env+384 (loader diag flag) must be 1, else cache stays off
+    ; and coh_stage_* fall back to per-call staging (pre-D7 behaviour).
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+384],1
+    jne .ss_wc_skip
     mov rdi,[data_bytes]
     add rdi,4096
     xor esi,esi
@@ -43372,6 +43377,7 @@ coh_transcribe_entry:
     jmp .ss_wc_lp
 .ss_wc_done:
     mov dword [coh_wcache_done],1
+.ss_wc_skip:
     ; buffers (sysmem coherent; alloc_checked zero-fills)
     mov eax,[coh_T0]
     imul eax,65536
@@ -43493,6 +43499,7 @@ coh_transcribe_entry:
     call alloc_checked
     mov [coh_sess_ptr],rax
     mov qword [coh_sess_len],0
+    mov rcx,[bm_env_ptr]
     mov [rcx+376],rax
 .ss_init_done:
     ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----

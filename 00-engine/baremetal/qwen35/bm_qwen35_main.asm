@@ -43501,6 +43501,8 @@ coh_transcribe_entry:
     mov qword [coh_sess_len],0
     mov rcx,[bm_env_ptr]
     mov [rcx+376],rax
+    mov [rcx+344],rax
+    mov qword [rcx+352],0
 .ss_init_done:
     ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----
     mov dword [coh_c],0
@@ -47538,16 +47540,17 @@ coh_detok:
     ; write pos: exactly one space after the acc effective len (if any)
     mov rax,[coh_seL]
     test rax,rax
-    jz .dt_wp0
-    mov rsi,[coh_seA]
-    lea rdx,[rsi+98304]
-    cmp rax,rdx
+    jnz .dt_joinw
+    jmp .dt_wp0
+.dt_joinw:
+    cmp rax,98304
     jae .dt_wp0                    ; acc full: no room for the joiner
+    mov rsi,[coh_seA]
     mov byte [rsi+rax],' '
     inc rax
     jmp .dt_wp
 .dt_wp0:
-    xor eax,eax
+    mov rax,[coh_seL]
 .dt_wp:
     mov [coh_seW],rax
     ; source: matched -> span end; else -> seP; skip leading spaces

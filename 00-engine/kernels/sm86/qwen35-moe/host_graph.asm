@@ -6,6 +6,7 @@ k_up_ok: db "UPOK",10,0
 k_up_bad: db "UPBAD",10,0
 k_gh_lg: db "LG=",0
 k_gh_hd: db " HD=",0
+k_db2_bat: db "DB2BAT ",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
 emb_name: db 'token_embd.weight',0
@@ -60,6 +61,24 @@ state_ptrs: resq 64*2
 ; bm_ctx_switch swaps the two sets and rebuilds the baked decode graph.
 ctx_ptrs2:   resq 64*2
 ctx_pos2:    resq 1
+; --- P1 seq-batched decode (granite first): seqtab {u32 kv_off_elems,
+; u32 start_pos} x2 (16B/entry), lazy 2-seq KV arena swapped into
+; state_ptrs while seq_mode=1. Default 0 = single-seq paths unchanged.
+seq_mode:    resq 1
+seqtab_va:   resq 1
+seq_state_va: resq 1
+seqtab_cpu:  resb 32
+seq_kv_ptrs: resq 64*2
+seq_kv_done: resb 1
+seq_ids:     resd 2
+seq_out:     resd 2
+seq_tokA:    resq 1
+seq_tokB:    resq 1
+db2_iter:    resq 1
+db2_ids:     resd 64
+db2_idsB:    resd 64
+db2_nA:      resq 1
+db2_nB:      resq 1
 ctx_active:  resq 1
 ; Per-context baked decode pools: switching contexts swaps [dec_pool] /
 ; [dec_long] / [dec_linked] instead of rebuilding the whole graph (the
@@ -1916,6 +1935,45 @@ compute_rope_angles:
     pop rbx
     ret
 
+; Seq-mode rope angles: per-row absolute position from seqtab_cpu.
+compute_rope_angles_seq:
+    push rbx
+    xor ebx,ebx
+    mov rdi,rope_host
+.anst_token:
+    lea r8,[seqtab_cpu]
+    mov eax,ebx
+    shl rax,4
+    add rax,r8
+    mov eax,[rax+4]
+    cvtsi2ss xmm0,rax
+    xor ecx,ecx
+    mov rdx,[rope_dim]
+    shr rdx,1
+.anst_pair:
+    movss xmm1,[rope_freq+rcx*4]
+    mulss xmm1,xmm0
+    movss [temp],xmm1
+    fld dword [temp]
+    fsincos
+    fstp dword [rdi+rcx*4]
+    lea r8,[rdi+rdx*4]
+    fstp dword [r8+rcx*4]
+    inc rcx
+    cmp rcx,rdx
+    jb .anst_pair
+    lea rdi,[rdi+rdx*8]
+    inc rbx
+    cmp rbx,[batch]
+    jb .anst_token
+    mov rdx,rdi
+    mov rsi,rope_host
+    sub rdx,rsi
+    mov rdi,[rope_va]
+    call stream_to_gpu
+    pop rbx
+    ret
+
 ; Emit token embedding lookup (RDI = ids_va, uses [batch], writes [sx]).
 emit_embed:
     push r15
@@ -2099,6 +2157,7 @@ emit_forward_layers:
     pop rbx
 .ef_ret:
     ret
+
 
 ; Emit one transformer/GDN layer (R12=layer_idx, R13=&layers[l], R14=&state_ptrs[l*2]).
 emit_one_layer:
@@ -2636,6 +2695,21 @@ emit_one_layer:
 .fa_qk_norm_sel:
     cmp byte [kv_half],0
     cmovne edi,eax
+    cmp qword [seq_mode],0
+    je .fa_qk_seqskip
+    ARG64_AT 0x68,[seqtab_va]
+    cmp qword [r13+QN],0
+    jne .fa_qk_normseq
+    mov edi,k_qk_rope_kv_seq
+    mov eax,k_qk_rope_kv_half_seq
+    jmp .fa_qk_seqsel
+.fa_qk_normseq:
+    mov edi,k_qk_norm_rope_kv_seq
+    mov eax,k_qk_norm_rope_kv_half_seq
+.fa_qk_seqsel:
+    cmp byte [kv_half],0
+    cmovne edi,eax
+.fa_qk_seqskip:
     OP_EX edi,rsi,128,40,1024
 
     ; 4-Warp FlashDecoding (decode) OR 4-Query Shared-KV Prefill (batch >= 16, hdim == 256)
@@ -2742,7 +2816,63 @@ emit_one_layer:
     cmp qword [hdim],128
     je .fa_plain_launch
     mov edi,k_attn256
+    jmp .fa_plain_maybe_seq
 .fa_plain_launch:
+    cmp qword [seq_mode],0
+    je .fa_plain_go
+    ; seq mode: launch prod k_attn128 once per seq row (grid_y=1,
+    ; per-seq K/V bases + off, per-seq state block with start_pos)
+    mov qword [db2_iter],0
+.fa_seq_loop:
+    mov rcx,[db2_iter]
+    mov rax,[sq]
+    mov rdx,[qwidth]
+    imul rdx,rcx
+    shl rdx,2
+    add rax,rdx
+    mov [args+0x00],rax
+    mov rdx,[max_seq]
+    imul rdx,[nkv]
+    imul rdx,[hdim]
+    shl rdx,2
+    imul rdx,rcx
+    mov rax,[r14]
+    add rax,rdx
+    mov [args+0x08],rax
+    mov rax,[r14+8]
+    add rax,rdx
+    mov [args+0x10],rax
+    mov rax,[snorm]
+    mov rdx,[qwidth]
+    imul rdx,rcx
+    shl rdx,2
+    add rax,rdx
+    mov [args+0x18],rax
+    mov rax,[seq_state_va]
+    mov rdx,rcx
+    shl rdx,5
+    add rax,rdx
+    mov [args+0x20],rax
+    mov edi,k_attn128
+    mov dword [grid_y],1
+    mov dword [grid_z],1
+    mov dword [k_block_x],128
+    mov dword [k_regs],64
+    mov dword [k_shmem],0x1400
+    mov dword [k_smem_cfg],9
+    mov dword [k_prefetch],4096
+    mov rsi,[nhead]
+    call launch_ex
+    inc qword [db2_iter]
+    cmp qword [db2_iter],2
+    jb .fa_seq_loop
+    jmp .fa_wo
+.fa_plain_maybe_seq:
+    cmp qword [seq_mode],0
+    je .fa_plain_go
+    mov edi,k_attn256_seq
+    ARG64_AT 0x48,[seqtab_va]
+.fa_plain_go:
     mov dword [k_block_x],128
     mov dword [k_regs],64
     mov dword [k_shmem],0x1400
@@ -3593,6 +3723,262 @@ build_decode_graph:
     mov [target_pool],rax
     ret
 
+; Lazy 2-seq KV arena (granite plain-attention only for now): each
+; layer gets [2][slice] K and V in one allocation so the seqtab
+; kv_off_elems can address seq 1 inside the same buffers the emitter
+; already passes ([state_ptrs+layer*16] bases after the swap below).
+; NOTE slice bytes = kvwidth*max_seq*4 (f32 kernel stride), NOT
+; [kv_bytes] which bm main computes at FP16 size (x2) - using
+; kv_bytes<<1 under-allocates by 2x and slice 1 lands in the V window.
+bm_seq_kv_alloc:
+    cmp byte [seq_kv_done],1
+    je .done
+    cmp byte [is_granite],0
+    je .done
+    mov edi,32
+    mov esi,2|8|16
+    call alloc_checked
+    mov [seqtab_va],rax
+    mov edi,64
+    mov esi,2|8|16
+    call alloc_checked
+    mov [seq_state_va],rax
+    xor r12d,r12d
+    lea r13,[layers]
+    lea r14,[seq_kv_ptrs]
+.ska_layer:
+    mov rdi,[kvwidth]
+    imul rdi,[max_seq]
+    shl rdi,3                        ; 2 slices * kvwidth*max_seq*4B
+    xor esi,esi
+    call alloc_checked
+    mov [r14],rax
+    mov rdi,[kvwidth]
+    imul rdi,[max_seq]
+    shl rdi,3
+    xor esi,esi
+    call alloc_checked
+    mov [r14+8],rax
+    inc r12
+    add r13,320
+    add r14,16
+    cmp r12,[nlayer]
+    jb .ska_layer
+    mov byte [seq_kv_done],1
+.done:
+    ret
+
+; One batched decode step for 2 sequences (same weights/context):
+; bm_decode_batch2(rdi=ids[2] u32, rsi=out[2] u32, rdx=posA, rcx=posB)
+; Returns 0 on success (out filled), -1 if seq mode unavailable.
+bm_decode_batch2:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rbx,rdi
+    mov rbp,rsi
+    mov r14,rdx
+    mov r15,rcx
+    cmp byte [is_granite],0
+    jne .db2_go
+    mov eax,-1
+    jmp .db2_ret
+.db2_go:
+    call bm_seq_kv_alloc
+    cmp byte [seq_kv_done],1
+    je .db2_ok
+    mov eax,-1
+    jmp .db2_ret
+.db2_ok:
+    mov rax,[max_seq]
+    imul rax,[nkv]
+    imul rax,[hdim]
+    mov qword [seqtab_cpu],0
+    mov [seqtab_cpu+4],r14d
+    mov [seqtab_cpu+16],rax
+    mov [seqtab_cpu+20],r15d
+    mov rdi,[token_ids_va]
+    mov rsi,rbx
+    mov ecx,8
+    cld
+    rep movsb
+    mov rdi,[seqtab_va]
+    lea rsi,[seqtab_cpu]
+    mov ecx,32
+    rep movsb
+    mov rdi,[seq_state_va]
+    mov [rdi+4],r14d
+    mov [rdi+36],r15d
+    xor r12d,r12d
+.db2_hrow:
+    mov rax,[dim]
+    imul rax,r12
+    shl rax,2
+    add rax,[sx]
+    mov [head_in],rax
+    call greedy_head
+    mov [rbp+r12*4],eax
+    cmp r12,1
+    jne .db2_hrow
+    lea rdi,[k_db2_bat]
+    call sys_write_str
+    mov eax,[rbp]
+    call eng_hex32
+    mov eax,[rbp+4]
+    call eng_hex32
+    inc r12
+    cmp r12,2
+    jb .db2_hrow
+    mov qword [seq_mode],0
+    xor ecx,ecx
+.db2_swapb:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .db2_swapb
+    xor eax,eax
+.db2_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; Boot check for bm_decode_batch2 (granite only): prefill two
+; identical prompts into slice0/slice1 of the seq KV arena, then run
+; 4 batched decode rounds. Each round prints one DB2BAT line with
+; both tokens (they must match). Restores normal arena + position=0.
+k_db2_prA: db "The capital of France is",0
+
+bm_seq_smoke:
+    cmp byte [is_granite],0
+    je .smk_ret
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+384],0
+    je .smk_ret
+    mov qword [rax+384],0
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call bm_seq_kv_alloc
+    cmp byte [seq_kv_done],1
+    je .smk_go
+    jmp .smk_pop
+.smk_go:
+    xor ecx,ecx
+.smk_swap:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .smk_swap
+    mov qword [position],0
+    lea rsi,[k_db2_prA]
+    mov edx,24
+    lea rdi,[db2_ids]
+    call encode_text
+    mov rax,rdi
+    lea rcx,[db2_ids]
+    sub rax,rcx
+    shr rax,2
+    mov [db2_nA],rax
+    mov edx,eax
+    lea rsi,[db2_ids]
+    call forward
+    call greedy_head
+    mov [seq_tokA],rax
+    mov rax,[max_seq]
+    imul rax,[nkv]
+    imul rax,[hdim]
+    shl rax,2
+    mov r12,rax
+    xor ecx,ecx
+.smk_off:
+    add [state_ptrs+rcx*8],r12
+    inc rcx
+    cmp rcx,128
+    jb .smk_off
+    mov qword [position],0
+    lea rsi,[k_db2_prA]
+    mov edx,24
+    lea rdi,[db2_idsB]
+    call encode_text
+    mov rax,rdi
+    lea rcx,[db2_idsB]
+    sub rax,rcx
+    shr rax,2
+    mov [db2_nB],rax
+    mov edx,eax
+    lea rsi,[db2_idsB]
+    call forward
+    call greedy_head
+    mov [seq_tokB],rax
+    mov rax,[max_seq]
+    imul rax,[nkv]
+    imul rax,[hdim]
+    shl rax,2
+    mov r12,rax
+    xor ecx,ecx
+.smk_unoff:
+    sub [state_ptrs+rcx*8],r12
+    inc rcx
+    cmp rcx,128
+    jb .smk_unoff
+    xor ecx,ecx
+.smk_swapmid:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .smk_swapmid
+    mov eax,[seq_tokA]
+    mov [seq_ids],eax
+    mov eax,[seq_tokB]
+    mov [seq_ids+4],eax
+    mov r13,[db2_nA]
+    mov r14,[db2_nB]
+    mov r15,4
+.smk_round:
+    lea rdi,[seq_ids]
+    lea rsi,[seq_out]
+    mov rdx,r13
+    mov rcx,r14
+    call bm_decode_batch2
+    mov eax,[seq_out]
+    mov [seq_ids],eax
+    mov eax,[seq_out+4]
+    mov [seq_ids+4],eax
+    inc r13
+    inc r14
+    dec r15
+    jnz .smk_round
+    mov qword [position],0
+    mov qword [seq_mode],0
+.smk_pop:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.smk_ret:
+    ret
+
 ; Fast single-token decode + argmax in ONE BAR0 doorbell ring!
 ; EDI = input token ID -> returns EAX = next greedy token ID.
 decode_step_and_head:
@@ -3777,7 +4163,7 @@ greedy_head:
     push rdi
     mov rdi,[stage]
     mov rsi,[logits]
-    mov rdx,64
+    mov rdx,512
     call gpu_dma_copy
     sfence
     lea rdi,[k_gh_lg]

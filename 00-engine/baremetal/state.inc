@@ -296,7 +296,7 @@ bm_sys_cur:     resq 1
 bm_sys_end:     resq 1
 bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
-q35_env:        resq 48
+q35_env:        resq 49
 ; --- q35_env extended 2026-12-15 (Agent C, feat/cohere-audioep): resq 38->40, then ->48 for D5 slots +336/+344/+352.
 ; Existing slots (verified in use): +0..+264 loader boot-time setup
 ; (ga10x_qwen35.inc), +280 image position (agent_harness.inc), +288 PPM

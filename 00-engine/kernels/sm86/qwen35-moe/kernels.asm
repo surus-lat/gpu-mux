@@ -831,11 +831,7 @@ KERNEL %1
     ARG32 R13,6
     ARG32 R14,7                      ; ratio
     ARG32 R16,8
-    ADDR R24,R24,R2,16               ; entry = seqtab + row*16
-    LOAD R15,R24,4                   ; start_pos (absolute, this seq)
-    LOAD R17,R24,0                   ; kv offset in elements (K and V)
-    ADDR R6,R6,R17,4
-    ADDR R8,R8,R17,4
+    ADDR R24,R24,R2,16               ; entry = seqtab + row*16 (LDGs at %%kv: pair must settle first)
     S_IMAD_R R17,R2,R12,R1,ALU
     S_IMAD_I R17,R17,%2,R0,ALU
     ADDR R4,R4,R17,4
@@ -850,6 +846,10 @@ KERNEL %1
     S_BRA %%group
 %%kv:
     S_IMAD_I R18,R18,%2,R0,ALU
+    LOAD R15,R24,4
+    LOAD R25,R24,0
+    ADDR R6,R6,R25,4
+    ADDR R8,R8,R25,4
     ADDR R6,R6,R18,4
     ADDR R8,R8,R18,4
     S_MOV_I R19,0,ALU

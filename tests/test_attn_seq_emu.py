@@ -33,7 +33,8 @@ tab=bytearray()
 for s in range(S):
     tab+=struct.pack('<II8x',off[s],starts[s])
 ta=mem.alloc(len(tab)); mem.write(ta,bytes(tab))
-params=struct.pack('<QQQQQI4xI4xI4xf4xQ',qa,ka,va,ya,0,Hq,Hkv,ratio,np.float32(scale),ta)
+sa=mem.alloc(256); mem.write(sa,b'\x00'*256)
+params=struct.pack('<QQQQQI4xI4xI4xf4xQ',qa,ka,va,ya,sa,Hq,Hkv,ratio,np.float32(scale),ta)
 k.launch('k_attn128_seq',grid=(Hq,S,1),block=32,params=params,mem=mem)
 y=np.frombuffer(mem.read(ya,q.nbytes),dtype=np.float32).reshape(S,Hq,D)
 for s in range(S):

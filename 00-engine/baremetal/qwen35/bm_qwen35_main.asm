@@ -43379,16 +43379,14 @@ coh_transcribe_entry:
     mov dword [coh_wcache_done],1
 .ss_wc_skip:
     ; buffers (sysmem coherent; alloc_checked zero-fills)
-    mov eax,[coh_T0]
-    imul eax,65536
-    mov edi,eax
+    ; D7-fix: size subsampler buffers for the 40000-sample cap
+    ; (T0=126, T1=63), not for the first-call (boot synthetic 16000)
+    ; dims - later HTTP calls overflowed coh_bufA/T into coh_sess_ptr.
+    mov edi,126*65536
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufA],rax
-    mov eax,[coh_T1]
-    shl eax,5
-    imul eax,4096
-    mov edi,eax
+    mov edi,63*32*4096
     mov esi,2|8|16
     call alloc_checked
     mov [coh_bufT],rax

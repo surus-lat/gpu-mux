@@ -278,6 +278,8 @@ q35_bio_handles: resq 1
 q35_gguf_pa:    resq 1
 q35_gguf_size:  resq 1
 q35_gguf_off:   resq 1
+Q35_MODEL_NAME_MAX equ 63
+q35_model_name: resb Q35_MODEL_NAME_MAX+1   ; general.name of the loaded GGUF, for /v1/models
 q35_ple_pa:     resq 1
 q35_ple_size:   resq 1
 q35_ple_off:    resq 1
@@ -558,6 +560,7 @@ g_http_nested:      resb 1
 g_http_image:       resb 1
 g_http_imgpos:      resq 1
 g_http_imgpos_valid: resb 1
+http_model_name:    resq 1
 http_cur_tcb:       resq 1
 http_outer_tcb:     resq 1
 g_wts2_present:     resb 1

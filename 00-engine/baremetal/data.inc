@@ -300,6 +300,8 @@ block_io_guid: dd 0x964e5b21
 k_q35_loading: db `Loading GGUF via UEFI BlockIO: `,0
 k_q35_mib:     db ` MiB `,0
 k_q35_loaded:  db `GGUF v3 loaded into RAM OK!\r\n`,0
+; GGUF scalar sizes by type id 0..12 (u8 i8 u16 i16 u32 i32 f32 bool string array u64 i64 f64)
+q35_gguf_tsize: db 1,1,2,2,4,4,4,1,0,0,8,8,8
 k_q35_ple_load: db `Loading PLE N-gram shard via UEFI BlockIO: `,0
 k_q35_ple_ok:   db `PLE N-gram shard loaded into RAM OK!\r\n`,0
 ; --- llm.asm TUI & nvtop GPU HUD Strings ---

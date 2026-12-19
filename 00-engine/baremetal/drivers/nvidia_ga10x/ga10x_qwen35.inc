@@ -163,6 +163,7 @@ load_qwen35_payloads:
     cmp dword [rax],0x46554747
     jne fail
     say k_q35_loaded
+    call q35_gguf_name_to_http          ; GET /v1/models names this file, GPU or not
 
     ; Optional secondary PLE N-gram GGUF shard (Qwen4-35B-A3B 11 GiB RAM table!)
     cmp qword [q35_ple_size],0
@@ -534,4 +535,204 @@ ga102_run_qwen35:
     pop r13
     pop r12
     pop rbx
+    ret
+
+; ============================================================================
+; q35_gguf_name_to_http: read general.name from the GGUF in RAM and hand a
+; printable copy to http_set_model_name, so GET /v1/models (and the "model"
+; field of completions) names the loaded file even when no engine is running.
+; Every read is bounded by q35_gguf_size; a malformed or unusual header (nested
+; arrays, unknown types) just leaves the existing fallback in place.
+; '"' and '\' become '_' because the name is emitted inside a JSON string.
+; Clobbers nothing.
+; ============================================================================
+q35_gguf_name_to_http:
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    mov rsi,[q35_gguf_pa]
+    mov r11,[q35_gguf_size]
+    cmp r11,24
+    jb .out
+    add r11,rsi                         ; r11 = end of file in RAM
+    jc .out
+    cmp dword [rsi],0x46554747          ; "GGUF"
+    jne .out
+    mov r9,[rsi+16]                     ; metadata KV count
+    lea rdi,[rsi+24]
+.kv:
+    test r9,r9
+    jz .out
+    dec r9
+    lea rax,[rdi+8]                     ; key: u64 length + bytes
+    cmp rax,r11
+    ja .out
+    mov rcx,[rdi]
+    mov rdx,r11
+    sub rdx,rax
+    cmp rcx,rdx
+    ja .out
+    mov r8,rax                          ; key bytes
+    lea rdi,[rax+rcx]
+    lea rax,[rdi+4]                     ; value type: u32
+    cmp rax,r11
+    ja .out
+    mov ebx,[rdi]
+    mov rdi,rax
+    cmp rcx,12
+    jne .skip
+    cmp ebx,8                           ; GGUF_TYPE_STRING
+    jne .skip
+    mov rax,'general.'
+    cmp [r8],rax
+    jne .skip
+    cmp dword [r8+8],'name'
+    jne .skip
+    lea rax,[rdi+8]                     ; string value: u64 length + bytes
+    cmp rax,r11
+    ja .out
+    mov rcx,[rdi]
+    mov rdx,r11
+    sub rdx,rax
+    cmp rcx,rdx
+    ja .out
+    cmp rcx,Q35_MODEL_NAME_MAX
+    jbe .len_ok
+    mov ecx,Q35_MODEL_NAME_MAX
+.len_ok:
+    mov rsi,rax
+    lea rdi,[q35_model_name]
+    xor edx,edx
+.cp:
+    cmp rdx,rcx
+    jae .cp_end
+    mov al,[rsi+rdx]
+    cmp al,32
+    jb .cp_end
+    cmp al,126
+    ja .cp_end
+    cmp al,'"'
+    je .cp_sub
+    cmp al,'\'
+    jne .cp_put
+.cp_sub:
+    mov al,'_'
+.cp_put:
+    mov [rdi+rdx],al
+    inc rdx
+    jmp .cp
+.cp_end:
+    mov byte [rdi+rdx],0
+    test rdx,rdx
+    jz .out
+    call http_set_model_name            ; rdi = q35_model_name
+    jmp .out
+.skip:
+    mov eax,ebx
+    call q35_gguf_skip_value
+    jnc .kv
+.out:
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    ret
+
+; rdi = value, eax = GGUF type, r11 = end -> rdi past the value, CF=1 if it
+; runs past r11 or is not skippable (nested array, unknown type).
+; Clobbers rax, rcx, rdx, r8, r10.
+q35_gguf_skip_value:
+    cmp eax,8
+    je .str
+    cmp eax,9
+    je .arr
+    call q35_gguf_scalar_size
+    test ecx,ecx
+    jz .bad
+    lea rax,[rdi+rcx]
+    cmp rax,r11
+    ja .bad
+    mov rdi,rax
+    clc
+    ret
+.str:
+    lea rax,[rdi+8]
+    cmp rax,r11
+    ja .bad
+    mov rcx,[rdi]
+    mov rdx,r11
+    sub rdx,rax
+    cmp rcx,rdx
+    ja .bad
+    lea rdi,[rax+rcx]
+    clc
+    ret
+.arr:
+    lea rax,[rdi+12]                    ; u32 element type + u64 count
+    cmp rax,r11
+    ja .bad
+    mov r10d,[rdi]
+    mov r8,[rdi+4]
+    mov rdi,rax
+    cmp r10d,8
+    je .arr_str
+    mov eax,r10d
+    call q35_gguf_scalar_size
+    test ecx,ecx
+    jz .bad
+    mov rax,r11
+    sub rax,rdi
+    xor edx,edx
+    div rcx                             ; rax = elements that still fit
+    cmp r8,rax
+    ja .bad
+    imul r8,rcx
+    add rdi,r8
+    clc
+    ret
+.arr_str:
+    test r8,r8
+    jz .arr_done
+    lea rax,[rdi+8]
+    cmp rax,r11
+    ja .bad
+    mov rcx,[rdi]
+    mov rdx,r11
+    sub rdx,rax
+    cmp rcx,rdx
+    ja .bad
+    lea rdi,[rax+rcx]
+    dec r8
+    jmp .arr_str
+.arr_done:
+    clc
+    ret
+.bad:
+    stc
+    ret
+
+; eax = GGUF scalar type -> ecx = byte size, 0 if not a scalar.
+q35_gguf_scalar_size:
+    xor ecx,ecx
+    cmp eax,12
+    ja .done
+    mov ecx,eax
+    push rdx
+    lea rdx,[rel q35_gguf_tsize]        ; [table+rcx] would be a disp32 absolute: wrong above 4 GiB
+    movzx ecx,byte [rdx+rcx]
+    pop rdx
+.done:
     ret

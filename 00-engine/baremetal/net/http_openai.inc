@@ -38,6 +38,12 @@
 ; ----------------------------------------------------------------------------
 ; http_register_engine(rdi = bm_http_generate_fn_ptr)
 ; ----------------------------------------------------------------------------
+; gpu-mux adaptation (llm.asm 11d589d): pointer store consumed by the
+; /v1/models chain upstream; our endpoints still serve k_models_def.
+http_set_model_name:
+    mov [http_model_name],rdi
+    ret
+
 http_register_engine:
     mov [http_gen_fn],rdi
     ret

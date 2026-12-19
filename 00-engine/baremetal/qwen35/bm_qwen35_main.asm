@@ -12,6 +12,11 @@ bits 64
 default rel
 
 %define CHUNK 512
+; Prefill runs in steps of at most BM_PREFILL_STEP tokens (buffers stay CHUNK
+; sized). The SM86 prefill kernels give run-to-run different (wrong) results when
+; one forward call holds more than 128 rows, which corrupted the KV cache for
+; long inputs such as the ~1K-token system prompt after /clear.
+%define BM_PREFILL_STEP 128
 %define BAREMETAL_BRIDGE 1
 %include "nvrm_consts.inc"
 
@@ -48186,7 +48191,7 @@ bm_prefill_ids:
     mov rdx,[bm_chunk_rem]
     test rdx,rdx
     jz .done
-    mov eax,CHUNK
+    mov eax,BM_PREFILL_STEP
     cmp rdx,rax
     cmova rdx,rax
     mov [bm_chunk_sz],rdx

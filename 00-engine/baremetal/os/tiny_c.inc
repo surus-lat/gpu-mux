@@ -428,8 +428,10 @@ tc_alloc_static:
 .aligned:
     mov ecx,eax
     add ecx,edi
+    jc .oom
     cmp ecx,TC_DATA_STATIC_MAX
     jbe .ok
+.oom:
     lea rdi,[k_tc_err_datafull]
     jmp tc_error
 .ok:
@@ -1440,6 +1442,8 @@ tc_next:
     jmp .adj_ws
 .str_fin:
     mov ecx,[tc_data_end]
+    cmp ecx,TC_DATA_STATIC_MAX
+    jae .str_oom
     mov byte [r13+rcx],0
     inc dword [tc_data_end]
     mov [tc_ival],r12
@@ -3501,7 +3505,10 @@ tc_parse_local_decl:
 .d1_expr:
     call tc_const_expr
     cmp rax,1
-    jge .d1_ok
+    jl .bad_dim
+    cmp rax,4096
+    jbe .d1_ok
+.bad_dim:
     lea rdi,[k_tc_err_arrdim]
     jmp tc_error
 .d1_ok:
@@ -3515,9 +3522,9 @@ tc_parse_local_decl:
     call tc_next
     call tc_const_expr
     cmp rax,1
-    jge .d2_ok
-    lea rdi,[k_tc_err_arrdim]
-    jmp tc_error
+    jl .bad_dim
+    cmp rax,4096
+    ja .bad_dim
 .d2_ok:
     mov [rsp+20],eax
     mov edi,']'

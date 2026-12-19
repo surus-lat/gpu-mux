@@ -552,7 +552,17 @@ def test_diagnostics():
     code3 = "int main() {\n  int a = 1;\n  return missing_fn(a);\n}\n"
     rc, out, _ = run_c(code3)
     assert rc == 2 and "Line 3:" in out and "missing_fn" in out, f"Bad diag3: rc={rc} {out}"
-    print("PASS Exact Line N diagnostics (missing ';', undefined var, undefined func)")
+
+    # 5. Local array dimension 32-bit overflow and static empty-string capacity overflow
+    for code in (
+        "int main() { int a[0x40000001]; return sizeof(a); }",
+        "int main() { char a[0x100000001]; return sizeof(a); }",
+        "int main() { int a[65536][65536]; return sizeof(a); }",
+        'char fill[24560];\nint main() { char *p = ""; return p != 0; }',
+    ):
+        rc, out, _ = run_c(code)
+        assert rc == 2, f"Expected compile error for {code!r}: rc={rc} {out}"
+    print("PASS Exact Line N diagnostics (missing ';', undefined var, undefined func, array/string bounds)")
 
 
 def test_sandbox_safety():

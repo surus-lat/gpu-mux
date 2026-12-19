@@ -214,7 +214,7 @@ KERNEL k_flash256_half
     S_BRA .tile, PRED_NP4, CTRL_ALU(5)
     ; The gate follows its query in the interleaved raw projection.
     S_MUFU MUFU_RCP, R42, R42, CTRL_WR(0, 1)
-    S_MUFU MUFU_RCP, R43, R43, CTRL_WR(1, 1)
+    S_MUFU MUFU_RCP, R43, R43, CTRL_WR(1, 2)
     S_NOP CTRL_WAIT(3, 1)
     %assign _i 0
     %rep 8
@@ -239,7 +239,7 @@ KERNEL k_flash256_half
             %assign _j _j+1
         %endrep
         S_STG_E_64 R22, (_i*32), R68, CTRL_RD(5, 1)
-        S_STG_E_64 R24, (_i*32), R70, CTRL_RD(5, 1)
+        S_STG_E_64 R24, (_i*32), R70, CTRL_RD(5, 2)
         S_NOP CTRL_WAIT(32, 1)
         %assign _i _i+1
     %endrep

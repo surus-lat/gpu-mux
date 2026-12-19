@@ -1176,7 +1176,11 @@ qwen4_emit_gdn_snap:
     ret
 
 ; ============================================================================
-; Restore PLE + all GDN conv/ssm + s_mtp_R_last + ple_prev from snapshot slot EDI (0..MTP_K-1).
+; Restore PLE + all GDN conv/ssm + s_mtp_R_last from snapshot slot EDI (0..MTP_K-1).
+; It also runs once when build_mtp_graphs bakes the static restore graphs, so it must
+; not touch host state: mtp_sync_before_forward restores ple_prev (ported from #292,
+; where it was SM120-only; the bake used to overwrite ple_prev with the zeroed
+; snapshot and skew the first prompt's PLE n-gram context on every target).
 ; Emits copy QMDs into current [target_pool]; caller calls flush_graph.
 ; ============================================================================
 mtp_emit_restore_snap:
@@ -1186,11 +1190,6 @@ mtp_emit_restore_snap:
     push r14
     push r15
     mov ebx,edi                     ; slot (0..MTP_K-1)
-    ; Restore host ple_prev
-    mov eax,[ple_prev_snap+rbx*8]
-    mov [ple_prev],eax
-    mov eax,[ple_prev_snap+rbx*8+4]
-    mov [ple_prev+4],eax
     ; Restore s_ple_hist (if PLE loaded)
     cmp qword [ple_table_base],0
     je .rst_no_ple
@@ -1391,6 +1390,10 @@ mtp_sync_before_forward:
     jae .sync_done
     mov rdx,[qmd_pool]
     mov [target_pool],rdx
+    mov ecx,[ple_prev_snap+rax*8]   ; host ple_prev for the accepted prefix
+    mov [ple_prev],ecx
+    mov ecx,[ple_prev_snap+rax*8+4]
+    mov [ple_prev+4],ecx
     mov edi,eax
     call mtp_emit_restore_snap
     call flush_graph

@@ -830,20 +830,21 @@ ga102_run_m2:
     call static_region
     test rax,rax
     jz .reg_next
-    mov rbx,[rax+0]                     ; base
-    mov rcx,[rax+8]                     ; limit
+    mov rbp,rax                         ; preserve region descriptor across show64/nl
+    mov rbx,[rbp+0]                     ; base
+    mov r15,[rbp+8]                     ; limit
     show64 k_m2_reg0,rbx
-    show64 k_m2_lim,rcx
+    show64 k_m2_lim,r15
     call nl
-    ; Skip protected (byte [rax+30]) or blacklisted (byte [rax+31])
-    cmp byte [rax+30],0
+    ; Skip protected (byte [rbp+30]) or blacklisted (byte [rbp+31])
+    cmp byte [rbp+30],0
     jne .reg_next
-    cmp byte [rax+31],0
+    cmp byte [rbp+31],0
     jne .reg_next
-    mov rdx,rcx
+    mov rdx,r15
     sub rdx,rbx
     inc rdx
-    sub rdx,[rax+16]                    ; usable = (limit - base + 1) - reserved
+    sub rdx,[rbp+16]                    ; usable = (limit - base + 1) - reserved
     cmp rdx,r14
     jbe .reg_next
     mov r14,rdx
@@ -1604,6 +1605,3 @@ M2_ERR 24
     pop rbx
     ret
 
-; Stub pending Bloque 2 port (2949357 BAR1_BLOCK restore). No-op is safe on QEMU.
-gpu_restore_bar1_fb:
-    ret

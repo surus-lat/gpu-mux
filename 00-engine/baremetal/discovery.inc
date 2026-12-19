@@ -77,6 +77,18 @@ discover_acpi:
     test r13d,r13d
     jz .done
     mov rsi,[r12]
+    test rsi,rsi
+    jz .advance
+    mov eax,[rsi]
+    cmp eax,'MCFG'
+    je .chk_used
+    cmp eax,'IVRS'
+    je .chk_used
+    cmp eax,'DMAR'
+    je .chk_used
+    cmp eax,'FACP'
+    jne .advance
+.chk_used:
     call check_sdt
     mov eax,[rsi]
     cmp eax,'MCFG'
@@ -147,8 +159,10 @@ discover_acpi:
     jb .skip
     inc rsi
     call aml_small
+    jc .skip
     mov [slp_a],al
     call aml_small
+    jc .skip
     mov [slp_b],al
     mov byte [have_s5],1
     jmp .advance
@@ -170,7 +184,11 @@ aml_small:
     lodsb
 .valid:
     cmp al,7
-    ja fail
+    ja .bad
+    clc
+    ret
+.bad:
+    stc
     ret
 
 ; Validate ECAM apertures and enumerate every function pre-exit.
@@ -220,18 +238,43 @@ scan_pci:
     mov eax,[rdi+4]
     call net_match_pci_id
     test rax,rax
-    jz .record
+    jz .chk_xhci
     mov r8,[net_pci_record]
     test r8,r8
     jz .select_nic
     ; Keep the first Intel NIC if both drivers have a PCI candidate.
     cmp word [r8+4],0x10ec
-    jne .record
+    jne .chk_xhci
     cmp word [rdi+4],0x8086
-    jne .record
+    jne .chk_xhci
 .select_nic:
     mov [net_ecam],rsi
     mov [net_pci_record],rdi
+.chk_xhci:
+    ; Detect PCI USB xHCI host controllers (class 0x0C, subclass 0x03, progIF 0x30)
+    mov eax,[rsi+8]
+    shr eax,8
+    cmp eax,0x0c0330
+    jne .record
+    mov eax,[xhci_count]
+    cmp eax,2
+    jae .record
+    lea r10,[xhci_ecam]
+    mov [r10+rax*8],rsi
+    ; Read 64-bit BAR0 for xHCI MMIO registers
+    mov r8d,[rsi+16]
+    mov r9d,r8d
+    and r8d,-16
+    and r9d,6
+    cmp r9d,4
+    jne .xhci_b32
+    mov r9d,[rsi+20]
+    shl r9,32
+    or r8,r9
+.xhci_b32:
+    lea r10,[xhci_bar0]
+    mov [r10+rax*8],r8
+    inc dword [xhci_count]
 .record:
     mov ax,[r13+8]
     mov [rdi+2],ax

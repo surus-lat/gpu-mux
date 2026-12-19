@@ -11,9 +11,10 @@ FIRMWARE ?= $(GSP_FIRMWARE)
 MODEL ?= /mnt/ssd/models/qwen3-0.6b/asm-q8_0/qwen3-0.6b-q8_0-fp16s.asmbin
 GGUF ?=
 ISO_OUT ?= build/llm-asm-$(TARGET).iso
+USB_OUT ?= build/llm-asm-$(TARGET)-usb.img
 NVIDIA ?= build/open-gpu-kernel-modules-610.43.02
 
-.PHONY: all qwen35-efi iso media boot verify test-net clean fuzz fuzz-replay bmnet bmnet-test bmload test-bmload bmload-test
+.PHONY: all qwen35-efi iso media boot verify test-net clean fuzz fuzz-replay bmnet bmnet-test bmload test-bmload bmload-test usb-img
 
 all: build/BOOTX64.EFI build/libgpu.so
 
@@ -26,7 +27,7 @@ build/manifest.inc: tests/fixtures.py $(MODEL) $(FIRMWARE) | build
 build/ga102_blobs.inc: tests/extract_ga102_blobs.py | build
 	python3 $< "$(NVIDIA)" $@
 
-NET_DEPS := $(wildcard hal/*.inc drivers/net_*/*.inc net/*.inc)
+NET_DEPS := $(wildcard hal/*.inc drivers/net_*/*.inc drivers/usb_xhci/*.inc net/*.inc)
 OS_DEPS := $(wildcard os/*.inc)
 
 .PHONY: build/nasm.flags.force
@@ -48,6 +49,13 @@ qwen35-efi: build/BOOTX64_QWEN35.EFI
 iso: build/BOOTX64_QWEN35.EFI
 	@if [ -z "$(GGUF)" ]; then echo "Usage: make iso GGUF=/path/to/model.gguf [PLE_GGUF=/path/to/ple.gguf] [TARGET=nvidia-ga10x] [ISO_OUT=out.iso]"; exit 1; fi
 	bash qwen35/pack_iso.sh "$(GGUF)" "$(ISO_OUT)" build/BOOTX64_QWEN35.EFI build/GSP.DAT "$(PLE_GGUF)"
+
+usb-img: build/BOOTX64_QWEN35.EFI
+	@if [ -z "$(GGUF)" ]; then echo "Usage: make usb-img GGUF=/path/to/model.gguf [PLE_GGUF=/path/to/ple.gguf] [TARGET=nvidia-ga10x] [USB_OUT=out-usb.img]"; exit 1; fi
+	bash qwen35/pack_usb.sh "$(GGUF)" "$(USB_OUT)" build/BOOTX64_QWEN35.EFI build/GSP.DAT "$(PLE_GGUF)"
+
+# TARGET_DEFINES selects the target's GSP signature section in radix3.asm; the chip stamp
+# rebuilds these objects when TARGET switches between GA102 and AD102.
 
 # Bare-metal network images (firmware UEFI SNP by default; IPXE_EFI is strictly opt-in for AQC113/I225-V).
 IPXE_EFI ?=

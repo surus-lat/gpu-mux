@@ -44,7 +44,24 @@ entry:
     mov [system_table],rdx
     mov rax,[rdx+96]
     mov [bs],rax
+    ; Detect hypervisor (CPUID.1:ECX[31]) so bare-metal hardware skips VM-only paths
+    push rbx
+    mov eax,1
+    cpuid
+    bt ecx,31
+    setc al
+    mov [is_hypervisor],al
+    pop rbx
     call serial_init
+    ; On real hardware (or when COM1 is absent), mirror pre-EBS logs to UEFI ConOut.
+    ; Under OVMF with COM1, ConOut already mirrors to serial, so skip to avoid duplicates.
+    cmp byte [is_hypervisor],0
+    je .en_conout
+    cmp byte [serial_present],0
+    jne .skip_conout
+.en_conout:
+    mov byte [efi_conout_en],1
+.skip_conout:
     say welcome
     lea rax,[entry]
     cmp [data_page],rax
@@ -110,6 +127,67 @@ entry:
     lea rdx,[protocol]
     boot_call 320
     checked
+%ifdef QWEN35_ENGINE
+    ; Split-pane Zero-App OS needs >= 1280x800; real AMI UEFI often boots in
+    ; 1024x768 or 800x600. Pick the smallest GOP mode >= 1280x800 with valid FB.
+    mov r12,[protocol]                  ; EFI_GRAPHICS_OUTPUT_PROTOCOL*
+    mov rax,[r12+24]                    ; Mode*
+    mov r13d,[rax+0]                    ; MaxMode
+    mov r14d,0xffffffff                 ; best_mode
+    mov r15,0xffffffffffffffff          ; best_area
+    xor ebx,ebx                         ; m = 0
+.gop_scan:
+    cmp ebx,r13d
+    jae .gop_scan_done
+    mov rdi,r12                         ; This
+    mov esi,ebx                         ; ModeNumber
+    lea rdx,[file_info]                 ; &SizeOfInfo
+    lea rcx,[file_info+8]               ; &Info
+    mov qword [file_info+8],0
+    mov rax,[r12+0]                     ; QueryMode
+    call efi_call
+    test rax,rax
+    js .gop_next
+    mov rsi,[file_info+8]
+    test rsi,rsi
+    jz .gop_next
+    mov eax,[rsi+4]                     ; HorizontalResolution
+    mov ecx,[rsi+8]                     ; VerticalResolution
+    mov edx,[rsi+12]                    ; PixelFormat
+    push rax
+    push rcx
+    push rdx
+    mov rdi,rsi
+    boot_call 72                        ; FreePool(Info)
+    pop rdx
+    pop rcx
+    pop rax
+    cmp edx,2
+    ja .gop_next
+    cmp eax,1280
+    jb .gop_next
+    cmp ecx,800
+    jb .gop_next
+    imul rax,rcx                        ; area = W * H
+    cmp rax,r15
+    jae .gop_next
+    mov r15,rax
+    mov r14d,ebx
+.gop_next:
+    inc ebx
+    jmp .gop_scan
+.gop_scan_done:
+    cmp r14d,0xffffffff
+    je .gop_mode_ok
+    mov rax,[r12+24]
+    cmp r14d,[rax+4]                    ; already active?
+    je .gop_mode_ok
+    mov rdi,r12
+    mov esi,r14d
+    mov rax,[r12+8]                     ; SetMode
+    call efi_call
+.gop_mode_ok:
+%endif
     mov rax,[protocol]
     mov rax,[rax+24]
     mov rdx,[rax+24]
@@ -156,6 +234,18 @@ entry:
     call scan_pci
     call read_bar_resources
     call report_pci
+    ; Allocate 256 KiB DMA block below 4 GiB for USB xHCI keyboard (best-effort)
+    mov eax,0xfffff000
+    mov [xhci_dma_pa],rax
+    mov edi,1                           ; AllocateMaxAddress (< 4 GiB)
+    mov esi,2                           ; EfiLoaderData
+    mov edx,64                          ; 64 pages = 256 KiB
+    lea rcx,[xhci_dma_pa]
+    boot_call 40
+    test rax,rax
+    jns .xhci_dma_ok
+    mov qword [xhci_dma_pa],0
+.xhci_dma_ok:
     ; Allocate page tables before the final memory-map transaction.
     xor edi,edi
     mov esi,2
@@ -185,6 +275,7 @@ entry:
     lea rcx,[map_ptr]
     boot_call 40
     checked
+    mov byte [efi_conout_en],0          ; Stop UEFI ConOut before final GetMemoryMap/ExitBootServices
 .retry:
     mov rax,[map_capacity]
     mov [map_len],rax
@@ -200,7 +291,10 @@ entry:
     checked
     mov rdi,[handle]
     mov rsi,[map_key]
-    ; Deterministically exercise OVMF's real invalid-key return once.
+    ; Exercise OVMF's invalid-key retry only under a hypervisor; real AMI/Insyde
+    ; UEFI firmware receives the valid map_key directly on the first call.
+    cmp byte [is_hypervisor],0
+    je .exit
     cmp byte [retry_seen],0
     jne .exit
     xor rsi,1
@@ -229,6 +323,11 @@ entry:
     call clear_screen
     mov byte [draw_enabled],1
     say console_ready
+    call xhci_kbd_init
+    cmp byte [xhci_active],0
+    je .xhci_done
+    say xhci_ready_msg
+.xhci_done:
 %ifndef QWEN35_ENGINE
     call net_stack_init
 %endif
@@ -475,6 +574,7 @@ check_model:
 %include "discovery.inc"
 %include "runtime.inc"
 %include "console.inc"
+%include "drivers/usb_xhci/xhci_kbd.inc"
 %define GUEST 1
 %include "hal/gpu_ops.inc"
 %include "hal/net_ops.inc"

@@ -60,6 +60,7 @@ k_frame: db `Conventional frame write/read PA=`,0
 pass_msg: db `R610 / GMMUv2 / Radix3 selftest PASS\r\n`,0
 fail_test: db `selftest FAIL\r\n`,0
 console_ready: db `COM1 RX/TX and GOP console online\r\n`,0
+xhci_ready_msg: db `USB: xHCI HID keyboard ready\r\n`,0
 prompt: db `m0> `,0
 help_msg: db `help memmap pci acpi pat payload selftest gpu net reboot shutdown\r\n`,0
 unknown: db `Unknown command\r\n`,0

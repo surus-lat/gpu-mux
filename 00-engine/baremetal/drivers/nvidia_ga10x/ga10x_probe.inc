@@ -81,6 +81,22 @@ gpu_probe:
 
 .bar0_regs:
     mov r14,[gpu_bar0]
+    ; If UEFI GOP framebuffer lives in this GPU's BAR1, snapshot BAR1_BLOCK so
+    ; console output can immediately restore physical VRAM access if GSP-RM
+    ; rebinds BAR1 during init.
+    mov rax,[gpu_pci_record]
+    test rax,rax
+    jz .no_bar1_watch
+    mov eax,[rax]
+    cmp eax,[gop_owner]
+    jne .no_bar1_watch
+    mov eax,[r14+0x00b80f40]
+    mov [bar1_saved_vreg],eax
+    mov eax,[r14+0x00001704]
+    mov [bar1_saved_pbus],eax
+    mov dword [bar1_restore_cnt],0
+    mov byte [bar1_watch_en],1
+.no_bar1_watch:
     show64 k_gpu_bar0,r14
     show64 k_gpu_bar1,[gpu_bar1]
     show64 k_gpu_bar3,[gpu_bar3]

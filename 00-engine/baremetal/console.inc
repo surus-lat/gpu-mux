@@ -1,4 +1,19 @@
 serial_init:
+    ; Probe 16550 UART scratch register (0x3ff) so real motherboards without
+    ; COM1 do not spin on LSR or flood phantom 0xFF RX bytes.
+    mov byte [serial_present],0
+    mov dx,0x3ff
+    mov al,0xa5
+    out dx,al
+    in al,dx
+    cmp al,0xa5
+    jne .no_uart
+    mov al,0x5a
+    out dx,al
+    in al,dx
+    cmp al,0x5a
+    jne .no_uart
+    mov byte [serial_present],1
     mov dx,0x3f9
     xor al,al
     out dx,al
@@ -20,24 +35,79 @@ serial_init:
     mov dx,0x3fc
     mov al,0x0b
     out dx,al
+.no_uart:
     ret
 ; Emit preserves all integer registers. The exception path uses UART alone.
 emit_serial_only:
+    cmp byte [serial_present],0
+    je .done
+    push rcx
     push rdx
     push rax
+    mov ecx,65536
     mov dx,0x3fd
 .wait:
     in al,dx
     test al,32
-    jz .wait
-    pop rax
+    jnz .send
+    dec ecx
+    jnz .wait
+    jmp .out
+.send:
+    mov rax,[rsp]
     mov dx,0x3f8
     out dx,al
+.out:
+    pop rax
     pop rdx
+    pop rcx
+.done:
+    ret
+
+; Pre-ExitBootServices UEFI ConOut character output (preserves all GPRs).
+emit_efi_conout:
+    push rax
+    push rcx
+    push rdx
+    push rdi
+    push rsi
+    push r8
+    push r9
+    push r10
+    push r11
+    sub rsp,16
+    movzx edx,al
+    mov [rsp],dx
+    mov word [rsp+2],0
+    mov rax,[system_table]
+    test rax,rax
+    jz .ce_done
+    mov rdi,[rax+64]                    ; SystemTable->ConOut
+    test rdi,rdi
+    jz .ce_done
+    mov rsi,rsp
+    mov rax,[rdi+8]                     ; ConOut->OutputString
+    call efi_call
+.ce_done:
+    add rsp,16
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rsi
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rax
     ret
 
 emit:
     call emit_serial_only
+    cmp byte [efi_conout_en],0
+    je .chk_draw
+    call emit_efi_conout
+    ret
+.chk_draw:
     cmp byte [draw_enabled],0
     je .ret
     push rax
@@ -497,9 +567,13 @@ read_key_dual:
     push rdx
     push r12
 .poll:
-    ; 1. Check COM1 UART RX ready
+    ; 1. Check COM1 UART RX ready (only when UART hardware was detected)
+    cmp byte [serial_present],0
+    je .chk_ps2
     mov dx,0x3fd
     in al,dx
+    cmp al,0xff
+    je .chk_ps2
     test al,1
     jz .chk_ps2
     mov dx,0x3f8
@@ -551,10 +625,12 @@ read_key_dual:
     jmp .poll
 
 .chk_ps2:
-    ; 2. Check PS/2 keyboard output buffer full (bit 0 = 1, bit 5 AUX/mouse = 0)
+    ; 2. Check PS/2 keyboard output buffer full (skip 0xFF floating bus on USB-only boards)
     in al,0x64
+    cmp al,0xff
+    je .chk_usb
     test al,1
-    jz .idle
+    jz .chk_usb
     test al,0x20
     jnz .drain_aux
     in al,0x60
@@ -625,6 +701,12 @@ read_key_dual:
 .sh_off:
     mov byte [ps2_shift],0
     jmp .poll
+.chk_usb:
+    ; 3. Poll USB xHCI HID Boot Keyboard (real hardware without PS/2 / COM1)
+    call xhci_kbd_poll
+    test al,al
+    jnz .done
+    jmp .idle
 .ct_on:
     mov byte [ps2_ctrl],1
     jmp .poll
@@ -762,10 +844,51 @@ puts:
     pop rdi
     ret
 nl:
+    call gpu_restore_bar1_fb
     mov al,13
     call emit
     mov al,10
     jmp emit
+
+; Restore physical BAR1 -> VRAM 0..256 MiB mapping if GSP-RM rebound BAR1_BLOCK
+; on a single-GPU bare-metal system whose UEFI GOP framebuffer lives in BAR1.
+gpu_restore_bar1_fb:
+    cmp byte [bar1_watch_en],0
+    je .ret
+    push rax
+    push rcx
+    push rdx
+    mov rax,[gpu_bar0]
+    test rax,rax
+    jz .done
+    mov edx,[bar1_saved_vreg]
+    cmp [rax+0x00b80f40],edx
+    jne .rebind
+    mov ecx,[bar1_saved_pbus]
+    cmp [rax+0x00001704],ecx
+    je .done
+.rebind:
+    ; GSP-RM changed BAR1_BLOCK -> force PHYSICAL|VID_MEM|PTR=0
+    mov dword [rax+0x00b80f40],0
+    mov dword [rax+0x00001704],0
+    mfence
+    mov ecx,1000000
+.wait_bind:
+    test dword [rax+0x00b80f50],3
+    jz .bind_ok
+    pause
+    dec ecx
+    jnz .wait_bind
+.bind_ok:
+    mov dword [bar1_saved_vreg],0
+    mov dword [bar1_saved_pbus],0
+    inc dword [bar1_restore_cnt]
+.done:
+    pop rdx
+    pop rcx
+    pop rax
+.ret:
+    ret
 hex:
     push rbx
     push rcx
@@ -969,12 +1092,24 @@ guest_test:
     say fail_test
     ret
 shell:
+    call gpu_restore_bar1_fb
     say prompt
     xor ebx,ebx
 .read:
+    cmp byte [serial_present],0
+    je .chk_usb_sh
     mov dx,0x3fd
     in al,dx
+    cmp al,0xff
+    je .chk_usb_sh
     test al,1
+    jz .chk_usb_sh
+    mov dx,0x3f8
+    in al,dx
+    jmp .ready
+.chk_usb_sh:
+    call xhci_kbd_poll
+    test al,al
     jnz .ready
     push r12
     call net_now_ms
@@ -993,8 +1128,6 @@ shell:
     pop r12
     jmp .read
 .ready:
-    mov dx,0x3f8
-    in al,dx
     cmp al,13
     je .line
     cmp al,10
@@ -1050,6 +1183,7 @@ shell:
     say unknown
     jmp shell
 clear_screen:
+    call gpu_restore_bar1_fb
     mov rdi,[fb]
     mov rcx,[fb_size]
     shr rcx,2

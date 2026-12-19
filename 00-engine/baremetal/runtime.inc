@@ -366,7 +366,16 @@ build_tables:
     mov r8d,4096
     mov r9d,UC_BITS
     call map_pages
-    ; Also ensure NIC ECAM page is mapped UC even if NIC sits on bus >= 16
+    ; Also ensure GPU/NIC/xHCI ECAM pages are mapped UC even on bus >= 16
+    mov rdi,[gpu_ecam]
+    test rdi,rdi
+    jz .no_gpu_ecam
+    and rdi,-4096
+    mov rsi,rdi
+    mov r8d,1
+    mov r9d,UC_BITS
+    call map_pages
+.no_gpu_ecam:
     mov rdi,[net_ecam]
     test rdi,rdi
     jz .no_net_ecam
@@ -376,6 +385,23 @@ build_tables:
     mov r9d,UC_BITS
     call map_pages
 .no_net_ecam:
+    xor ebx,ebx
+.xhci_ecam_lp:
+    cmp ebx,[xhci_count]
+    jae .xhci_ecam_done
+    lea rax,[xhci_ecam]
+    mov rdi,[rax+rbx*8]
+    test rdi,rdi
+    jz .xhci_ecam_nxt
+    and rdi,-4096
+    mov rsi,rdi
+    mov r8d,1
+    mov r9d,UC_BITS
+    call map_pages
+.xhci_ecam_nxt:
+    inc ebx
+    jmp .xhci_ecam_lp
+.xhci_ecam_done:
     mov rdi,[fb]
     mov r8,[fb_size]
     add r8,rdi

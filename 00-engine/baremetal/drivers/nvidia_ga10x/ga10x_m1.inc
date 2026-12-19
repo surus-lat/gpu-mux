@@ -975,10 +975,14 @@ ga102_run_fwsec_frts:
     mov [rdi+92],eax                    ; PCISubDeviceID
     movzx eax,byte [rbx+0x08]
     mov [rdi+96],eax                    ; PCIRevisionID
+    ; Keep the verified compute-only GspSystemInfo profile on both VM and real
+    ; single-GPU hardware: avoids unaligned consoleMemSize / missing upstream
+    ; root-port PCIe caps / Display handover disrupting UEFI GOP scanout.
+    ; m2_vram_base starts at 64 MiB, preserving the UEFI GOP framebuffer at 0.
     mov byte [rdi+100],0                ; bGpuBehindBridge = 0
     mov byte [rdi+101],1                ; bFlrSupported = 1
     mov byte [rdi+102],0                ; bIsPrimary = 0
-    mov byte [rdi+103],1                ; bIsPassthru = 1 (VFIO passthrough)
+    mov byte [rdi+103],1                ; bIsPassthru = 1
     mov dword [rdi+104],3               ; hypervisorType = OS_HYPERVISOR_KVM (3)
     mov qword [rdi+108],4096            ; hostPageSize
 
@@ -1100,6 +1104,7 @@ ga102_run_fwsec_frts:
     jz .ev_spin
 
     ; Got a GSP message! Print fn, len, res
+    call gpu_restore_bar1_fb
     mov ebx,[gsp_rx_wire+16+12]         ; R610_RPC.function
     show32 k_m1_ev_fn,ebx
     show32 k_m1_ev_len,[gsp_rx_wire+16+8]
@@ -1129,6 +1134,7 @@ ga102_run_fwsec_frts:
     mov rbx,30000000000
     cmp rax,rbx
     jb .poll_ev
+    call gpu_restore_bar1_fb
     say k_m1_init_to
     show32 k_m1_gsp_rv,[r14+GSP_RISCV_BASE+RISCV_CPUCTL]
     show32 k_gsp_mb0,[r14+GSP_FLCN_BASE+FLCN_MAILBOX0]
@@ -1137,6 +1143,7 @@ ga102_run_fwsec_frts:
     jmp .done
 
 .init_done:
+    call gpu_restore_bar1_fb
     say k_m1_init_done
     mov esi,[gsp_rx_wire+16+16]
     mov rax,rsi

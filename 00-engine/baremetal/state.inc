@@ -75,7 +75,11 @@ gpu_bar0: resq 1
 gpu_bar1: resq 1
 gpu_bar3: resq 1
 gpu_pci_id: resd 1
-resd 1
+bar1_saved_vreg: resd 1
+bar1_saved_pbus: resd 1
+bar1_restore_cnt: resd 1
+bar1_watch_en: resb 1
+resb 7
 gpu_name_ptr: resq 1
 gpu_arch_ptr: resq 1
 gpu_tdp_ptr: resq 1
@@ -416,6 +420,21 @@ reserve_align 4096
 net_tcp_rx_bufs:    resb TCP_MAX_CONNS * TCP_RX_BUF_CAP
 reserve_align 4096
 net_tcp_tx_bufs:    resb 32 * 16384
+; --- Real-Hardware Boot & USB xHCI Keyboard State ---
+serial_present:     resb 1
+efi_conout_en:      resb 1
+is_hypervisor:      resb 1
+xhci_active:        resb 1
+xhci_count:         resd 1
+xhci_ecam:          resq 2
+xhci_bar0:          resq 2
+xhci_dma_pa:        resq 1
+xhci_kbuf_head:     resd 1
+xhci_kbuf_tail:     resd 1
+xhci_kbuf:          resb 64
+xhci_prev_rep:      resb 8
+xhci_mods:          resb 1
+resb 7
 %ifdef QWEN35_ENGINE
 ; --- Self-Evolving Bare-Metal OS V1 State (HAL + Theme + WM + AppFS + Agent + TinyC) ---
 reserve_align 64

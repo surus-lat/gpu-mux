@@ -8,10 +8,10 @@
 ;    the bare-metal gpu_alloc / gpu_dma_copy / gpu_submit_compute / GOP UI ABI.
 ; ============================================================================
 
-%define Q35_SUPER_OFF       0x06800000          ; 104 MiB fixed superblock offset in ISO
+%define Q35_SUPER_OFF       0x06800000          ; 104 MiB fixed superblock offset in ISO/USB
 %define Q35_ARENA_PAGES     8192                ; 32 MiB CPU arena mapped at VA 0x400000
 %define Q35_SYSPOOL_PAGES   16384               ; 64 MiB identity-mapped coherent sysmem pool
-%define Q35_READ_CHUNK      (16 * 1024 * 1024)  ; 16 MiB BlockIO streaming chunks
+%define Q35_READ_CHUNK      (2 * 1024 * 1024)   ; 2 MiB BlockIO chunks (safe for real UEFI USB xHCI)
 
 ; ----------------------------------------------------------------------------
 ; load_qwen35_payloads() - called BEFORE ExitBootServices (replaces M0 MODEL.DAT)
@@ -277,11 +277,11 @@ load_qwen35_payloads:
     shr rax,20
     mov rcx,rax
     sub rcx,[q35_done_mb]
-    cmp rcx,512
+    cmp rcx,256
     jb .rd_lp
     mov [q35_done_mb],rax
     mov al,'.'
-    call emit_serial_only
+    call emit
     jmp .rd_lp
 .rd_done:
     pop rbp

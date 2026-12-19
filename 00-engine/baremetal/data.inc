@@ -71,6 +71,7 @@ k_xk_rst:   db ` reset-timeout`,0
 k_xk_cnr:   db ` not-ready`,0
 k_xk_run:   db ` run-timeout`,0
 k_xk_nokbd: db ` - no keyboard\r\n`,0
+k_xk_hub:   db `hub`,0
 k_xk_nodma: db `USB: no DMA memory for xHCI\r\n`,0
 k_xk_noctl: db `USB: no xHCI controller found\r\n`,0
 prompt: db `m0> `,0

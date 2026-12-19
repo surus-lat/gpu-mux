@@ -26,7 +26,11 @@
 %define LLM_OPS_GET_INFO        56
 %define LLM_OPS_CTX_SWITCH      64
 %define LLM_OPS_CTX_RESET       72
-%define LLM_OPS_TABLE_SIZE      80
+%define LLM_OPS_DECODE_BATCH2   80
+%define LLM_OPS_SEQ_PREP        88
+%define LLM_OPS_SEQ_OUT_A       96
+%define LLM_OPS_SEQ_OUT_B       104
+%define LLM_OPS_TABLE_SIZE      112
 
 ; Model metadata struct filled by LLM_OPS_GET_INFO (128 bytes):
 %define LLM_INFO_NAME_PTR       0       ; u64 -> NUL-terminated dynamic GGUF name
@@ -141,6 +145,41 @@ llm_hal_ctx_switch:
 
 llm_hal_ctx_reset:
     mov rax,[llm_ops_table+LLM_OPS_CTX_RESET]
+    test rax,rax
+    jz .ret
+    jmp rax
+.ret:
+    ret
+
+; P1 seq-batched decode (optional ops, NULL-safe for older engines)
+llm_hal_decode_batch2:
+    mov rax,[llm_ops_table+LLM_OPS_DECODE_BATCH2]
+    test rax,rax
+    jz .neg
+    jmp rax
+.neg:
+    mov eax,-1
+    ret
+
+llm_hal_seq_prep:
+    mov rax,[llm_ops_table+LLM_OPS_SEQ_PREP]
+    test rax,rax
+    jz .neg
+    jmp rax
+.neg:
+    mov rax,-1
+    ret
+
+llm_hal_seq_out_a:
+    mov rax,[llm_ops_table+LLM_OPS_SEQ_OUT_A]
+    test rax,rax
+    jz .ret
+    jmp rax
+.ret:
+    ret
+
+llm_hal_seq_out_b:
+    mov rax,[llm_ops_table+LLM_OPS_SEQ_OUT_B]
     test rax,rax
     jz .ret
     jmp rax

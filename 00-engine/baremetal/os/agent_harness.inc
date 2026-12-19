@@ -2483,9 +2483,29 @@ agent_run_steps:
     mov [rsp+24],eax
 .no_t0:
 .seg_decnext:
+    ; P1 seq-batched: when a same-slot granite partner is live, this
+    ; decode step becomes one bm_decode_batch2 round advancing both
+    ; sequences (A adopts out[0], B's token goes to its own buffer).
+    cmp byte [seqb_batched],0
+    je .bat_single
+    cmp byte [g_http_nested],0
+    jne .bat_single
+    cmp byte [ag_seg_mode],0
+    jne .bat_single
+    cmp dword [rsp+40],0
+    je .bat_single
+    mov edi,r13d
+    call http_seqb_batched_step
+    test eax,eax
+    jnz .bat_adopt
+.bat_single:
     mov edi,r13d
     call llm_hal_decode_step
     mov r13d,eax
+    jmp .bat_timed
+.bat_adopt:
+    mov r13d,[seqb_bat_nextA]
+.bat_timed:
     mov dx,[timer_port]
     test dx,dx
     jz .dec_lp
@@ -2657,6 +2677,43 @@ agent_run_steps:
     mov byte [agent_need_im_end],1
 
 .fin_all:
+    ; P1 seq-batched: A finished while B is still live in the seq
+    ; arena -> migrate B to ctx1 and drive it to completion nested
+    ; (or finish it straight from its buffer if its pending token is
+    ; already EOS). A globals are restored by the nested section.
+    cmp byte [seqb_batched],0
+    je .fin_nobat
+    cmp byte [g_http_nested],0
+    jne .fin_nobat
+    cmp dword [rsp+40],0
+    je .fin_nobat
+    mov byte [seqb_batched],0
+    mov eax,[seqb_cur_tok]
+    cmp eax,[llm_info_cur+LLM_INFO_TOK_IM_END]
+    je .fin_bat_eos
+    mov ecx,[llm_info_cur+LLM_INFO_TOK_EOS]
+    test ecx,ecx
+    jz .fin_bat_drive
+    cmp eax,ecx
+    je .fin_bat_eos
+    jmp .fin_bat_drive
+.fin_bat_eos:
+    xor esi,esi
+    call http_seqb_batched_finish
+    mov byte [seqb_valid],0
+    jmp .fin_nobat
+.fin_bat_drive:
+    mov rdi,[seqb_posB]
+    call llm_hal_seq_out_b
+    call http_seqb_drive_ctx1
+.fin_nobat:
+    ; Release the batched-session outer pin at generation end (not at
+    ; B finish/migrate: A keeps generating afterwards and must stay
+    ; pinned against TCP idle eviction until here).
+    cmp byte [g_http_nested],0
+    jne .fin_keeppin
+    mov qword [http_outer_tcb],0
+.fin_keeppin:
     mov byte [g_http_gen_active],0
     cmp byte [ag_coding_shown],0
     je .fa_no_cod

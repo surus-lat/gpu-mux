@@ -296,7 +296,7 @@ bm_sys_cur:     resq 1
 bm_sys_end:     resq 1
 bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
-q35_env:        resq 49
+q35_env:        resq 50
 ; --- q35_env extended 2026-12-15 (Agent C, feat/cohere-audioep): resq 38->40, then ->48 for D5 slots +336/+344/+352.
 ; --- D7 (2026-12-16): +368 ENV_AUDIO_RESET (loader->engine), +376 ENV_SESS_PTR (engine->loader). 48 slots cover +0..+383: no resize.
 ; Existing slots (verified in use): +0..+264 loader boot-time setup
@@ -419,7 +419,7 @@ net_tcp_tx_bufs:    resb 32 * 16384
 %ifdef QWEN35_ENGINE
 ; --- Self-Evolving Bare-Metal OS V1 State (HAL + Theme + WM + AppFS + Agent + TinyC) ---
 reserve_align 64
-llm_ops_table:      resq 10
+llm_ops_table:      resq 14
 llm_info_cur:       resb 128
 os_theme:           resb 96
 wm_last_tick_ms:    resq 1
@@ -571,6 +571,18 @@ seqb_last_token:   resd 1
 resd 1
 seqb_msgs:         resb 64 * 24
 seqb_req:          resb 40
+; --- P1 seq-batched (bm_decode_batch2): B session in seq KV arena ---
+seqb_batched:    resb 1
+resb 7
+seqb_posA:       resq 1
+seqb_posB:       resq 1
+seqb_cur_tok:    resq 1
+seqb_bat_nextA:  resd 1
+resd 3
+seqb_bat_ids:    resd 2
+seqb_bat_out:    resd 2
+seqb_ids:        resd 4096
+seqb_gen_buf:    resb 32768
 adm_path_slot:      resd 1
 adm_slot_id:        resd 1
 http_x_endpoint_ptr: resq 1

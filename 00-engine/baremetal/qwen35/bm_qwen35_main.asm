@@ -119,6 +119,10 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define LLM_OPS_GET_INFO        56
 %define LLM_OPS_CTX_SWITCH      64
 %define LLM_OPS_CTX_RESET       72
+%define LLM_OPS_DECODE_BATCH2   80
+%define LLM_OPS_SEQ_PREP        88
+%define LLM_OPS_SEQ_OUT_A       96
+%define LLM_OPS_SEQ_OUT_B       104
 
 %define LLM_INFO_NAME_PTR       0
 %define LLM_INFO_ARCH_PTR       8
@@ -47671,6 +47675,14 @@ vis_after_pipeline:
     mov [rbx+LLM_OPS_CTX_SWITCH],rcx
     lea rcx,[bm_llm_ctx_reset]
     mov [rbx+LLM_OPS_CTX_RESET],rcx
+    lea rcx,[bm_llm_decode_batch2]
+    mov [rbx+LLM_OPS_DECODE_BATCH2],rcx
+    lea rcx,[bm_llm_seq_prep]
+    mov [rbx+LLM_OPS_SEQ_PREP],rcx
+    lea rcx,[bm_llm_seq_out_a]
+    mov [rbx+LLM_OPS_SEQ_OUT_A],rcx
+    lea rcx,[bm_llm_seq_out_b]
+    mov [rbx+LLM_OPS_SEQ_OUT_B],rcx
 .skip_ops:
     call bm_seq_smoke
 
@@ -48009,6 +48021,89 @@ bm_llm_decode_step:
     mov rdx,[position]
     mov [rcx+HM_CTX_POS],rdx
     pop rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; eax/rax wrappers for P1 seq-batched decode (host_graph impls)
+bm_llm_decode_batch2:
+    push rbx
+    cmp byte [vram_blob],0
+    je .llm_wts_base
+    mov rax,[ctx_active]
+    mov rax,[ctx_wts+rax*8]
+    jmp .llm_wts_set
+.llm_wts_base:
+    mov rax,[wts_base]
+.llm_wts_set:
+    mov [weights],rax
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call bm_decode_batch2
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+bm_llm_seq_prep:
+    push rbx
+    cmp byte [vram_blob],0
+    je .llm_wts_base
+    mov rax,[ctx_active]
+    mov rax,[ctx_wts+rax*8]
+    jmp .llm_wts_set
+.llm_wts_base:
+    mov rax,[wts_base]
+.llm_wts_set:
+    mov [weights],rax
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call bm_seq_prep_impl
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+bm_llm_seq_out_a:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call bm_seq_out_a_impl
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+bm_llm_seq_out_b:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    call bm_seq_out_b_impl
     pop r15
     pop r14
     pop r13

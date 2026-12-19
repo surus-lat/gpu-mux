@@ -1336,7 +1336,13 @@ wm_read_chat_line:
     mov r13d,esi
     xor ebx,ebx
 .rd:
-    call read_key_dual
+    ; Idle: service the network between key polls (HTTP/ARP must work
+    ; while waiting at the prompt, not only during generations).
+    ; try_read_key_dual returns eax=0 when no key is pending.
+    call net_poll
+    call try_read_key_dual
+    test eax,eax
+    jz .rd
     movzx eax,al
 
     ; === Global Split-Pane Hotkeys (intercepted in ANY focus mode!) ===

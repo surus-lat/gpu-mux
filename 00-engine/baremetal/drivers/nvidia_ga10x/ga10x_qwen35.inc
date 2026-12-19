@@ -444,6 +444,7 @@ ga102_run_qwen35:
     ; Populate bm_env struct
     lea rbx,[q35_env]
     mov qword [rbx+384],0
+    mov qword [rbx+392],0
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

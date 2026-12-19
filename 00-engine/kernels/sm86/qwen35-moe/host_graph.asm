@@ -7,6 +7,7 @@ k_up_bad: db "UPBAD",10,0
 k_gh_lg: db "LG=",0
 k_gh_hd: db " HD=",0
 k_db2_bat: db "DB2BAT ",0
+k_db2_chk: db "DB2CHK ",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
 emb_name: db 'token_embd.weight',0
@@ -69,6 +70,16 @@ seqtab_va:   resq 1
 seq_state_va: resq 1
 seqtab_cpu:  resb 32
 seq_kv_ptrs: resq 64*2
+seq_mig_dst:   resq 1
+seq_mig_src:   resq 1
+seq_mig_srcoff: resq 1
+seq_zero_va:   resq 1
+seq_cp_dst:    resq 1
+seq_cp_src:    resq 1
+seq_cp_left:   resq 1
+seq_cp_rows:   resq 1
+seq_noflush:   resb 1
+resb 7
 seq_kv_done: resb 1
 seq_ids:     resd 2
 seq_out:     resd 2
@@ -79,6 +90,25 @@ db2_ids:     resd 64
 db2_idsB:    resd 64
 db2_nA:      resq 1
 db2_nB:      resq 1
+db2_dbg:     resb 1
+resb 7
+db2_row:     resq 1
+db2_idsp:    resq 1
+db2_outp:    resq 1
+db2_posA:    resq 1
+db2_posB:    resq 1
+seq_pos_tmp: resq 1
+seq_mig_i:   resq 1
+seq_slice_bytes: resq 1
+seq_pf_ptr:  resq 1
+seq_pf_rem:  resq 1
+seq_pf_chunk: resq 1
+seq_out_first: resq 1
+seq_out_posb: resq 1
+seq_first_tmp: resq 1
+seq_refA:    resq 1
+seq_refB:    resq 1
+db2_refids:  resd 2
 ctx_active:  resq 1
 ; Per-context baked decode pools: switching contexts swaps [dec_pool] /
 ; [dec_long] / [dec_linked] instead of rebuilding the whole graph (the
@@ -3778,10 +3808,10 @@ bm_decode_batch2:
     push r13
     push r14
     push r15
-    mov rbx,rdi
-    mov rbp,rsi
-    mov r14,rdx
-    mov r15,rcx
+    mov [db2_idsp],rdi
+    mov [db2_outp],rsi
+    mov [db2_posA],rdx
+    mov [db2_posB],rcx
     cmp byte [is_granite],0
     jne .db2_go
     mov eax,-1
@@ -3793,57 +3823,425 @@ bm_decode_batch2:
     mov eax,-1
     jmp .db2_ret
 .db2_ok:
-    mov rax,[max_seq]
-    imul rax,[nkv]
-    imul rax,[hdim]
-    mov qword [seqtab_cpu],0
-    mov [seqtab_cpu+4],r14d
-    mov [seqtab_cpu+16],rax
-    mov [seqtab_cpu+20],r15d
-    mov rdi,[token_ids_va]
-    mov rsi,rbx
-    mov ecx,8
-    cld
-    rep movsb
-    mov rdi,[seqtab_va]
-    lea rsi,[seqtab_cpu]
-    mov ecx,32
-    rep movsb
-    mov rdi,[seq_state_va]
-    mov [rdi+4],r14d
-    mov [rdi+36],r15d
-    xor r12d,r12d
-.db2_hrow:
-    mov rax,[dim]
-    imul rax,r12
-    shl rax,2
-    add rax,[sx]
-    mov [head_in],rax
-    call greedy_head
-    mov [rbp+r12*4],eax
-    cmp r12,1
-    jne .db2_hrow
-    lea rdi,[k_db2_bat]
-    call sys_write_str
-    mov eax,[rbp]
-    call eng_hex32
-    mov eax,[rbp+4]
-    call eng_hex32
-    inc r12
-    cmp r12,2
-    jb .db2_hrow
-    mov qword [seq_mode],0
+    ; swap seq arena INTO state_ptrs (this routine owns swap in/out;
+    ; callers must NOT pre-swap)
     xor ecx,ecx
-.db2_swapb:
+.db2_swapin:
     mov rax,[state_ptrs+rcx*8]
     mov rdx,[seq_kv_ptrs+rcx*8]
     mov [state_ptrs+rcx*8],rdx
     mov [seq_kv_ptrs+rcx*8],rax
     inc rcx
     cmp rcx,128
-    jb .db2_swapb
+    jb .db2_swapin
+    ; seqtab {u64 kv_off_elems, u32 start_pos, u32 pad} x2 (16B stride)
+    mov rax,[max_seq]
+    imul rax,[nkv]
+    imul rax,[hdim]
+    mov qword [seqtab_cpu],0
+    mov rax,[db2_posA]
+    mov [seqtab_cpu+4],eax
+    mov rax,[max_seq]
+    imul rax,[nkv]
+    imul rax,[hdim]
+    mov [seqtab_cpu+16],rax
+    mov rax,[db2_posB]
+    mov [seqtab_cpu+20],eax
+    mov rdi,[seqtab_va]
+    lea rsi,[seqtab_cpu]
+    mov ecx,32
+    cld
+    rep movsb
+    ; seq_state blocks (32B each): +0 tok_id, +4 start_pos, +8 = 1
+    mov rdi,[seq_state_va]
+    mov rax,[db2_idsp]
+    mov eax,[rax]
+    mov [rdi],eax
+    mov rax,[db2_posA]
+    mov [rdi+4],eax
+    mov dword [rdi+8],1
+    mov rax,[db2_idsp]
+    mov eax,[rax+4]
+    mov [rdi+32],eax
+    mov rax,[db2_posB]
+    mov [rdi+36],eax
+    mov dword [rdi+40],1
+    ; ids -> token_ids_va (forward() dynamic path layout)
+    mov rdi,[token_ids_va]
+    mov rsi,[db2_idsp]
+    mov ecx,8
+    cld
+    rep movsb
+    mov qword [batch],2
+    mov qword [seq_mode],1
+    call compute_rope_angles_seq
+    sfence
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    mov rdi,[token_ids_va]
+    call emit_forward_layers
+    call flush_graph
+    ; heads per row; row counter in MEMORY (greedy_head/flush may
+    ; clobber r12 and other caller-saved regs)
+    mov qword [db2_row],0
+.db2_hrow:
+    mov rax,[db2_row]
+    imul rax,[dim]
+    shl rax,2
+    add rax,[sx]
+    mov [head_in],rax
+    call greedy_head
+    mov rcx,[db2_row]
+    mov rdx,[db2_outp]
+    mov [rdx+rcx*4],eax
+    inc qword [db2_row]
+    cmp qword [db2_row],2
+    jb .db2_hrow
+    cmp byte [db2_dbg],0
+    je .db2_nodbg
+    lea rdi,[k_db2_bat]
+    call sys_write_str
+    mov rdx,[db2_outp]
+    mov eax,[rdx]
+    call eng_hex32
+    mov rdx,[db2_outp]
+    mov eax,[rdx+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.db2_nodbg:
+    mov qword [seq_mode],0
+    mov qword [batch],1
+    xor ecx,ecx
+.db2_swapout:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .db2_swapout
     xor eax,eax
 .db2_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; Slice byte size of one seq KV slice (kvwidth * max_seq * 4).
+seq_slice_bytes_calc:
+    mov rax,[kvwidth]
+    imul rax,[max_seq]
+    shl rax,2
+    ret
+
+; CE-copy len*pos of K/V between two state-pointer arrays.
+; Memory counter seq_mig_i (CE calls may clobber regs). Args (memory):
+; seq_mig_dst = dst array base label, seq_mig_src = src array base label,
+; seq_mig_srcoff = byte offset added to src entries (0 or slice_bytes),
+; seq_pos_tmp = valid positions to copy.
+seq_copy_compute:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    push r8
+    mov [seq_cp_dst],rdi
+    mov [seq_cp_src],rsi
+    mov [seq_cp_left],rdx
+    test rdx,rdx
+    jz .scc_ret
+    cmp qword [seq_zero_va],0
+    jne .scc_setup
+    mov edi,8192
+    mov esi,2|8|16
+    call alloc_checked
+    mov [seq_zero_va],rax
+    mov rdi,rax
+    xor eax,eax
+    mov ecx,1024
+    cld
+    rep stosq
+.scc_setup:
+    mov r12,[seq_cp_dst]
+    mov r13,[seq_cp_src]
+    mov r14,[seq_cp_left]
+.scc_lp:
+    test r14,r14
+    jz .scc_ret
+    mov rax,r14
+    add rax,2047
+    shr rax,11
+    cmp rax,4096
+    jbe .scc_rows_ok
+    mov eax,4096
+.scc_rows_ok:
+    mov r15,rax
+    lea rdi,[args]
+    xor eax,eax
+    mov ecx,32
+    cld
+    rep stosq
+    mov [args+0x00],r13
+    mov rax,[seq_zero_va]
+    mov [args+0x08],rax
+    mov [args+0x10],r12
+    mov dword [args+0x18],2048
+    mov dword [args+0x1c],2048
+    mov dword [args+0x20],0
+    mov dword [args+0x24],2048
+    mov dword [args+0x28],2048
+    mov dword [args+0x2c],2048
+    mov dword [args+0x30],2048
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
+    mov [grid_y],r15d
+    mov dword [grid_z],1
+    push r12
+    push r13
+    push r14
+    push r15
+    OP_EX k_vit_add,1,32,48,1024
+    cmp byte [seq_noflush],0
+    jne .scc_noflush
+    call flush_graph
+.scc_noflush:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    mov rax,r15
+    shl rax,11
+    mov rcx,rax
+    cmp rcx,r14
+    jbe .scc_sub_ok
+    mov rcx,r14
+.scc_sub_ok:
+    sub r14,rcx
+    shl rax,2
+    add r12,rax
+    add r13,rax
+    jmp .scc_lp
+.scc_ret:
+    pop r8
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+seq_migrate_kv:
+    mov byte [seq_noflush],1
+    mov qword [seq_mig_i],0
+.smig_lp:
+    mov rcx,[seq_mig_i]
+    cmp rcx,[nlayer]
+    jae .smig_done
+    mov rax,[kvwidth]
+    imul rax,[seq_pos_tmp]
+    mov rdx,rax
+    mov rax,[seq_mig_dst]
+    mov r8,rcx
+    shl r8,4
+    mov rdi,[rax+r8]
+    mov rax,[seq_mig_src]
+    mov rsi,[rax+r8]
+    add rsi,[seq_mig_srcoff]
+    call seq_copy_compute
+    mov rax,[kvwidth]
+    imul rax,[seq_pos_tmp]
+    mov rdx,rax
+    mov rax,[seq_mig_dst]
+    mov rdi,[rax+r8+8]
+    mov rax,[seq_mig_src]
+    mov rsi,[rax+r8+8]
+    add rsi,[seq_mig_srcoff]
+    call seq_copy_compute
+    inc qword [seq_mig_i]
+    jmp .smig_lp
+.smig_done:
+    mov byte [seq_noflush],0
+    call flush_graph
+    ret
+
+; bm_seq_prep_impl(rdi=B_ids, rsi=B_count, rdx=&first_tok_B, rcx=&posB)
+; -> rax = posA (current [position]) or -1 if seq mode unavailable.
+; Migrates the ACTIVE context KV (state_ptrs, valid len = [position])
+; into seq slice0, prefills B into seq slice1 (offset trick + forward),
+; samples B's first token. Restores state_ptrs/[position] on exit.
+bm_seq_prep_impl:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [seq_pf_ptr],rdi
+    mov [seq_pf_rem],rsi
+    mov [seq_out_first],rdx
+    mov [seq_out_posb],rcx
+    cmp byte [is_granite],0
+    je .prep_fail
+    cmp byte [g_img_inject],0
+    jne .prep_fail
+    call bm_seq_kv_alloc
+    cmp byte [seq_kv_done],1
+    jne .prep_fail
+    mov rax,[position]
+    mov [seq_pos_tmp],rax
+    call seq_slice_bytes_calc
+    mov [seq_slice_bytes],rax
+    ; migrate active ctx KV -> seq slice0
+    lea rax,[state_ptrs]
+    mov [seq_mig_src],rax
+    lea rax,[seq_kv_ptrs]
+    mov [seq_mig_dst],rax
+    mov qword [seq_mig_srcoff],0
+    call seq_migrate_kv
+    ; swap seq arena in + offset all entries to slice1
+    xor ecx,ecx
+.prep_swap:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .prep_swap
+    mov rax,[seq_slice_bytes]
+    xor ecx,ecx
+.prep_off:
+    add [state_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .prep_off
+    mov qword [position],0
+    mov qword [batch],1
+.prep_pf:
+    mov rax,[seq_pf_rem]
+    test rax,rax
+    jz .prep_pf_done
+    mov ecx,128
+    cmp rax,rcx
+    cmovae rax,rcx
+    mov [seq_pf_chunk],rax
+    mov rsi,[seq_pf_ptr]
+    mov edx,eax
+    call forward
+    mov rax,[seq_pf_chunk]
+    sub [seq_pf_rem],rax
+    shl rax,2
+    add [seq_pf_ptr],rax
+    jmp .prep_pf
+.prep_pf_done:
+    call greedy_head
+    mov [seq_first_tmp],rax
+    mov rax,[seq_first_tmp]
+    mov rcx,[seq_out_first]
+    mov [rcx],rax
+    mov rax,[position]
+    mov rcx,[seq_out_posb]
+    mov [rcx],rax
+    mov rax,[seq_slice_bytes]
+    xor ecx,ecx
+.prep_unoff:
+    sub [state_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .prep_unoff
+    xor ecx,ecx
+.prep_swapback:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .prep_swapback
+    mov rax,[seq_pos_tmp]
+    mov [position],rax
+    mov qword [seq_mode],0
+    mov qword [batch],1
+    mov rax,[seq_pos_tmp]
+    jmp .prep_ret
+.prep_fail:
+    mov rax,-1
+.prep_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; bm_seq_out_a_impl(rdi=posA): copy seq slice0 back into the ACTIVE
+; context KV (state_ptrs) and restore [position]=posA. Used when the
+; batched partner (B) finished first; A resumes single-seq decode.
+bm_seq_out_a_impl:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [seq_pos_tmp],rdi
+    call bm_seq_kv_alloc
+    cmp byte [seq_kv_done],1
+    jne .soa_ret
+    lea rax,[seq_kv_ptrs]
+    mov [seq_mig_src],rax
+    lea rax,[state_ptrs]
+    mov [seq_mig_dst],rax
+    mov qword [seq_mig_srcoff],0
+    call seq_migrate_kv
+    mov rax,[seq_pos_tmp]
+    mov [position],rax
+.soa_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; bm_seq_out_b_impl(rdi=posB): copy seq slice1 into ctx1 KV buffers
+; (via bm_ctx_switch(1) so ctx_ptrs2 is allocated + active), set
+; [position]=posB, switch back to ctx0 (position saved to ctx_pos2).
+; Caller then drives B on ctx1 via the existing segmented path.
+bm_seq_out_b_impl:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [seq_pos_tmp],rdi
+    call bm_seq_kv_alloc
+    cmp byte [seq_kv_done],1
+    jne .sob_ret
+    call seq_slice_bytes_calc
+    mov [seq_slice_bytes],rax
+    mov edi,1
+    call bm_ctx_switch
+    lea rax,[seq_kv_ptrs]
+    mov [seq_mig_src],rax
+    lea rax,[state_ptrs]
+    mov [seq_mig_dst],rax
+    mov rax,[seq_slice_bytes]
+    mov [seq_mig_srcoff],rax
+    call seq_migrate_kv
+    mov rax,[seq_pos_tmp]
+    mov [position],rax
+    xor edi,edi
+    call bm_ctx_switch
+.sob_ret:
     pop r15
     pop r14
     pop r13
@@ -3857,6 +4255,7 @@ bm_decode_batch2:
 ; 4 batched decode rounds. Each round prints one DB2BAT line with
 ; both tokens (they must match). Restores normal arena + position=0.
 k_db2_prA: db "The capital of France is",0
+k_db2_prB: db "The capital of Germany is",0
 
 bm_seq_smoke:
     cmp byte [is_granite],0
@@ -3905,6 +4304,7 @@ bm_seq_smoke:
     imul rax,[hdim]
     shl rax,2
     mov r12,rax
+    mov [seq_slice_bytes],rax
     xor ecx,ecx
 .smk_off:
     add [state_ptrs+rcx*8],r12
@@ -3912,8 +4312,8 @@ bm_seq_smoke:
     cmp rcx,128
     jb .smk_off
     mov qword [position],0
-    lea rsi,[k_db2_prA]
-    mov edx,24
+    lea rsi,[k_db2_prB]
+    mov edx,25
     lea rdi,[db2_idsB]
     call encode_text
     mov rax,rdi
@@ -3926,11 +4326,7 @@ bm_seq_smoke:
     call forward
     call greedy_head
     mov [seq_tokB],rax
-    mov rax,[max_seq]
-    imul rax,[nkv]
-    imul rax,[hdim]
-    shl rax,2
-    mov r12,rax
+    mov r12,[seq_slice_bytes]
     xor ecx,ecx
 .smk_unoff:
     sub [state_ptrs+rcx*8],r12
@@ -3946,6 +4342,74 @@ bm_seq_smoke:
     inc rcx
     cmp rcx,128
     jb .smk_swapmid
+    ; ---- single-seq refs per slice via dynamic forward(batch=2 dup) ----
+    ; slice0 ref: swap arena in (offset 0), forward({tokA,tokA},2) at nA,
+    ; head_in=sx row0 -> greedy = refA. Extra KV write at nA+1 harmless.
+    xor ecx,ecx
+.smk_sw1:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .smk_sw1
+    mov rax,[seq_tokA]
+    mov [db2_refids],eax
+    mov [db2_refids+4],eax
+    mov rax,[db2_nA]
+    mov [position],rax
+    lea rsi,[db2_refids]
+    mov edx,2
+    call forward
+    mov rax,[sx]
+    mov [head_in],rax
+    call greedy_head
+    mov [seq_refA],rax
+    ; slice1 ref: offset +slice, forward({tokB,tokB},2) at nB
+    mov r12,[seq_slice_bytes]
+    xor ecx,ecx
+.smk_off1:
+    add [state_ptrs+rcx*8],r12
+    inc rcx
+    cmp rcx,128
+    jb .smk_off1
+    mov rax,[seq_tokB]
+    mov [db2_refids],eax
+    mov [db2_refids+4],eax
+    mov rax,[db2_nB]
+    mov [position],rax
+    lea rsi,[db2_refids]
+    mov edx,2
+    call forward
+    mov rax,[sx]
+    mov [head_in],rax
+    call greedy_head
+    mov [seq_refB],rax
+    mov r12,[seq_slice_bytes]
+    xor ecx,ecx
+.smk_unoff1:
+    sub [state_ptrs+rcx*8],r12
+    inc rcx
+    cmp rcx,128
+    jb .smk_unoff1
+    xor ecx,ecx
+.smk_sw2:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .smk_sw2
+    lea rdi,[k_db2_chk]
+    call sys_write_str
+    mov eax,[seq_refA]
+    call eng_hex32
+    mov eax,[seq_refB]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
     mov eax,[seq_tokA]
     mov [seq_ids],eax
     mov eax,[seq_tokB]
@@ -3953,6 +4417,7 @@ bm_seq_smoke:
     mov r13,[db2_nA]
     mov r14,[db2_nB]
     mov r15,4
+    mov byte [db2_dbg],1
 .smk_round:
     lea rdi,[seq_ids]
     lea rsi,[seq_out]
@@ -3967,6 +4432,7 @@ bm_seq_smoke:
     inc r14
     dec r15
     jnz .smk_round
+    mov byte [db2_dbg],0
     mov qword [position],0
     mov qword [seq_mode],0
 .smk_pop:

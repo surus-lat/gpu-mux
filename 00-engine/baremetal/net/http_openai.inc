@@ -14,6 +14,9 @@
 %define HTTP_MSG_ENTRY_SZ   24          ; { dq role; dq text_ptr; dq text_len; }
 %define HTTP_MSG_TEXT_CAP   16384
 %define HTTP_GEN_BUF_CAP    32768
+%ifndef HM_CTX_POS
+%define HM_CTX_POS 0
+%endif
 %define HTTP_RESP_BUF_CAP   131072
 %define HTTP_SSE_BUF_CAP    2048
 
@@ -1437,7 +1440,11 @@ http_handle_chat:
 .seqb_ok:
     ; Non-streaming B: register as pending ctx1 sequence, run its first
     ; quantum now, and drive the rest from the outer run's token loop.
+    call http_seqb_batched_register
+    test eax,eax
+    jnz .reg_defer
     call http_seqb_register
+.reg_defer:
     mov byte [g_http_defer_close],1
     xor eax,eax
     jmp .done
@@ -2504,6 +2511,462 @@ http_seqb_finish:
     pop r14
     pop r13
     pop r12
+    pop rbx
+    ret
+
+
+; ============================================================================
+; P1 seq-batched partner (seqb_batched): B (same slot 0, granite,
+; non-streaming) lives in seq KV slice1 while A continues in slice0;
+; each A decode step becomes one bm_decode_batch2 round advancing both.
+; B text accumulates in the dedicated seqb_gen_buf (never http_gen_buf,
+; which belongs to A's in-flight generation). EOS/length finish of B
+; migrates A back to its ctx (llm_hal_seq_out_a) and A resumes single-
+; seq decode. A finishing first migrates B to ctx1 (llm_hal_seq_out_b)
+; and drives it to completion nested (http_seqb_drive_ctx1).
+; ============================================================================
+
+; http_seqb_batched_register: eax=1 handled (batched engaged or fallback
+; first segment done), eax=0 not eligible (caller uses http_seqb_register).
+http_seqb_batched_register:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,40
+    ; Same-slot gate: explicit slot 0, or legacy unconstrained (-1 =
+    ; single-engine boot primary on ctx0). Anything else (slot >= 1)
+    ; falls back to the segmented ctx1 path.
+    ; Batched path is opt-in (env+392): nested-context flushes after
+    ; prep can stall the GPU channel on some boots (HW-observed), so
+    ; the proven segmented ctx1 path remains the default.
+    cmp qword [q35_env+392],0
+    je .breg_no
+    cmp dword [http_active_slot],0
+    je .breg_slot_ok
+    cmp dword [http_active_slot],-1
+    jne .breg_no
+.breg_slot_ok:
+    cmp dword [g_http_cur_slot],0
+    jne .breg_no
+    cmp byte [g_http_image],0
+    jne .breg_no
+    cmp byte [ag_step_tools],0
+    jne .breg_no
+    ; Outer must be an HTTP generation (not a TUI turn): batched rounds
+    ; are driven from the HTTP decode loop (.seg_decnext is_http gate)
+    ; and B would be stranded if a TUI turn finished first.
+    cmp byte [ag_step_http],1
+    jne .breg_no
+    ; A must be past prefill (decode phase): migration copies A KV
+    ; at [position]; B arriving during A chunked prefill falls back
+    ; to the ctx-switch segmented path.
+    mov rax,[q35_hud_metrics+HM_CTX_POS]
+    cmp rax,[ag_tot_prompt_toks]
+    jb .breg_no
+    mov rax,[llm_info_cur+LLM_INFO_ARCH_PTR]
+    test rax,rax
+    jz .breg_no
+    cmp byte [rax],0x67
+    jne .breg_no
+    cmp byte [rax+1],0x72
+    jne .breg_no
+    cmp byte [rax+2],0x61
+    jne .breg_no
+    cmp byte [rax+3],0x6e
+    jne .breg_no
+    cmp byte [rax+4],0x69
+    jne .breg_no
+    cmp byte [rax+5],0x74
+    jne .breg_no
+    cmp byte [rax+6],0x65
+    jne .breg_no
+    cmp byte [rax+7],0
+    jne .breg_no
+    mov r12,rbx
+    lea rsi,[http_msgs]
+    lea rdi,[seqb_msgs]
+    mov ecx,64 * 24
+    cld
+    rep movsb
+    mov rax,[http_req_msg_count]
+    mov [seqb_msg_count],rax
+    mov rax,[http_req_max_tokens]
+    mov [seqb_max_tokens],rax
+    mov [seqb_tcb],r12
+    mov byte [seqb_valid],1
+    mov byte [seqb_started],1
+    mov byte [seqb_done],0
+    mov byte [seqb_batched],1
+    ; Pin A's TCB for the whole batched session: B dispatch overwrote
+    ; http_cur_tcb, and without nested_begin nothing pins http_outer_tcb
+    ; -> TCP idle eviction RSTs A mid-generation (seen on HW).
+    mov rax,[http_gen_req+HREQ_CB_CTX]
+    mov [http_outer_tcb],rax
+    mov qword [seqb_generated],0
+    mov qword [seqb_prompt_total],0
+    mov dword [seqb_gen_len],0
+    mov dword [seqb_utf8_len],0
+    mov qword [seqb_posA],0
+    mov qword [seqb_posB],0
+    mov qword [seqb_cur_tok],0
+    lea rax,[seqb_ids]
+    mov [rsp+0],rax
+    mov qword [rsp+8],4096
+    lea r13,[seqb_msgs]
+    xor r14d,r14d
+    xor ecx,ecx
+.breg_sys:
+    cmp rcx,[seqb_msg_count]
+    jae .breg_sys_done
+    imul rax,rcx,24
+    cmp qword [r13+rax],0
+    jne .breg_sys_nxt
+    mov r14d,1
+    jmp .breg_sys_done
+.breg_sys_nxt:
+    inc rcx
+    jmp .breg_sys
+.breg_sys_done:
+    mov edi,r14d
+    call http_tools_allowed
+    mov [rsp+16],rax
+    test eax,eax
+    jz .breg_msgs
+    mov rdi,[agent_fam_ptr]
+    xor esi,esi
+    lea rdx,[k_agent_sys_prompt]
+    mov ecx,K_AGENT_SYS_PROMPT_LEN
+    mov r8,[rsp+0]
+    mov r9,[rsp+8]
+    call chat_fam_emit_turn
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+.breg_msgs:
+    xor rbp,rbp
+.breg_msg_lp:
+    cmp rbp,[seqb_msg_count]
+    jae .breg_open
+    imul rax,rbp,24
+    mov esi,[r13+rax+0]
+    mov rdx,[r13+rax+8]
+    mov rcx,[r13+rax+16]
+    mov rdi,[agent_fam_ptr]
+    mov r8,[rsp+0]
+    mov r9,[rsp+8]
+    call chat_fam_emit_turn
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+    inc rbp
+    jmp .breg_msg_lp
+.breg_open:
+    mov rdi,[agent_fam_ptr]
+    mov esi,1
+    mov rdx,[rsp+0]
+    mov rcx,[rsp+8]
+    call chat_fam_emit_asst_open
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+    mov rax,[rsp+0]
+    lea rcx,[seqb_ids]
+    sub rax,rcx
+    shr rax,2
+    mov [seqb_prompt_total],rax
+    lea rdi,[seqb_ids]
+    mov rsi,[seqb_prompt_total]
+    lea rdx,[seqb_cur_tok]
+    lea rcx,[seqb_posB]
+    call llm_hal_seq_prep
+    test rax,rax
+    js .breg_fallback
+    mov [seqb_posA],rax
+    mov eax,[seqb_cur_tok]
+    mov [seqb_last_token],eax
+    mov eax,1
+    jmp .breg_ret
+.breg_fallback:
+    mov byte [seqb_batched],0
+    mov byte [seqb_started],0
+    call http_nested_begin
+    call http_seqb_body
+    call http_nested_end
+    cmp byte [seqb_done],0
+    je .breg_fb_ok
+    mov byte [seqb_valid],0
+.breg_fb_ok:
+    mov eax,1
+    jmp .breg_ret
+.breg_no:
+    xor eax,eax
+.breg_ret:
+    add rsp,40
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; Append one B token's text to seqb_gen_buf. edi=tok -> eax=1.
+http_seqb_batched_emit:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12d,edi
+    mov edi,r12d
+    call llm_hal_decode_piece
+    mov r13,rax
+    mov r14,rdx
+    mov eax,[seqb_gen_len]
+    mov ecx,HTTP_GEN_BUF_CAP
+    sub ecx,eax
+    jbe .bemit_cnt
+    cmp r14,rcx
+    cmova r14,rcx
+    lea rdi,[seqb_gen_buf]
+    add rdi,rax
+    mov rsi,r13
+    mov rcx,r14
+    cld
+    rep movsb
+    mov eax,r14d
+    add [seqb_gen_len],eax
+.bemit_cnt:
+    inc qword [seqb_generated]
+    mov [seqb_last_token],r12d
+    mov eax,1
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+; Build + send B's non-streaming completion from seqb buffers.
+; esi = finish reason (0=stop, 1=length). Sets seqb_done.
+http_seqb_batched_finish:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12d,esi
+    mov rax,[seqb_prompt_total]
+    mov [http_gen_stats+HSTAT_PROMPT_TOKS],rax
+    mov rax,[seqb_generated]
+    mov [http_gen_stats+HSTAT_COMP_TOKS],rax
+    mov qword [http_gen_stats+HSTAT_FINISH],0
+    cmp r12d,1
+    jne .bfin_fr0
+    mov qword [http_gen_stats+HSTAT_FINISH],1
+.bfin_fr0:
+    mov qword [http_gen_stats+HSTAT_TPS10],0
+    lea rdi,[http_resp_buf]
+    lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
+    lea rsi,[k_cmpl_0a]
+    call http_buf_puts
+%ifdef QWEN35_ENGINE
+    mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
+    test rsi,rsi
+    jnz .bfin_mn
+%endif
+    lea rsi,[k_models_def]
+.bfin_mn:
+    call http_buf_puts
+    lea rsi,[k_cmpl_0b]
+    call http_buf_puts
+    lea rsi,[seqb_gen_buf]
+    mov edx,[seqb_gen_len]
+    call json_escape_append
+    lea rsi,[k_cmpl_1]
+    call http_buf_puts
+    lea rsi,[k_fin_stop]
+    cmp r12d,1
+    jne .bfin_frok
+    lea rsi,[k_fin_length]
+.bfin_frok:
+    call http_buf_puts
+    lea rsi,[k_cmpl_2]
+    call http_buf_puts
+    mov rax,[seqb_prompt_total]
+    call http_buf_u64
+    lea rsi,[k_cmpl_3]
+    call http_buf_puts
+    mov rax,[seqb_generated]
+    call http_buf_u64
+    lea rsi,[k_cmpl_4]
+    call http_buf_puts
+    mov rax,[seqb_prompt_total]
+    add rax,[seqb_generated]
+    call http_buf_u64
+    lea rsi,[k_cmpl_5]
+    call http_buf_puts
+    lea rcx,[http_resp_buf]
+    mov r8,rdi
+    sub r8,rcx
+    mov rdi,[seqb_tcb]
+    lea rsi,[k_http_200]
+    lea rdx,[k_ct_json]
+    call http_send_simple
+    mov rax,[seqb_tcb]
+    mov edi,[rax+TCB_RIP]
+    mov rsi,[seqb_generated]
+    xor edx,edx
+    call http_log_chat_done
+    mov rdi,[seqb_tcb]
+    call tcp_flush_and_close
+    inc qword [http_req_count]
+    mov byte [seqb_done],1
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+; Drive B (already migrated to ctx1 buffers, seqb_cur_tok pending) to
+; completion on ctx1 via the existing segmented body, staying inside
+; one nested section so B text in http_gen_buf is continuous.
+http_seqb_drive_ctx1:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov eax,[seqb_cur_tok]
+    cmp eax,[llm_info_cur+LLM_INFO_TOK_IM_END]
+    je .bdrv_eos
+    mov ecx,[llm_info_cur+LLM_INFO_TOK_EOS]
+    test ecx,ecx
+    jz .bdrv_noeos
+    cmp eax,ecx
+    je .bdrv_eos
+.bdrv_noeos:
+    mov rax,[seqb_generated]
+    cmp rax,[seqb_max_tokens]
+    jae .bdrv_lenfin
+    mov eax,[seqb_cur_tok]
+    mov [seqb_last_token],eax
+    mov byte [seqb_started],1
+    mov byte [seqb_done],0
+    mov qword [http_outer_tcb],0
+    call http_nested_begin
+    lea rsi,[seqb_gen_buf]
+    lea rdi,[http_gen_buf]
+    mov ecx,HTTP_GEN_BUF_CAP
+    cld
+    rep movsb
+    mov eax,[seqb_gen_len]
+    mov [http_gen_len],eax
+    mov dword [http_utf8_len],0
+.bdrv_lp:
+    call http_seqb_body
+    cmp byte [seqb_done],0
+    jne .bdrv_done
+    jmp .bdrv_lp
+.bdrv_done:
+    call http_nested_end
+    mov byte [seqb_valid],0
+    jmp .bdrv_ret
+.bdrv_eos:
+    xor esi,esi
+    call http_seqb_batched_finish
+    mov byte [seqb_valid],0
+    jmp .bdrv_ret
+.bdrv_lenfin:
+    mov esi,1
+    call http_seqb_batched_finish
+    mov byte [seqb_valid],0
+.bdrv_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+; One batched round from A's decode loop. edi = A's current token.
+; Returns eax=1 with [seqb_bat_nextA] = A's next token (adopt it), or
+; eax=0: caller does a normal single decode_step this iteration (B
+; finished/errored and A was migrated back to its ctx).
+http_seqb_batched_step:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [seqb_bat_ids],edi
+    mov eax,[seqb_cur_tok]
+    cmp eax,[llm_info_cur+LLM_INFO_TOK_IM_END]
+    je .bstep_finstop
+    mov ecx,[llm_info_cur+LLM_INFO_TOK_EOS]
+    test ecx,ecx
+    jz .bstep_noeos
+    cmp eax,ecx
+    je .bstep_finstop
+.bstep_noeos:
+    mov rax,[seqb_generated]
+    cmp rax,[seqb_max_tokens]
+    jae .bstep_finlen
+    mov edi,[seqb_cur_tok]
+    call http_seqb_batched_emit
+    mov rax,[seqb_generated]
+    cmp rax,[seqb_max_tokens]
+    jae .bstep_finlen
+    mov eax,[seqb_cur_tok]
+    mov [seqb_bat_ids+4],eax
+    lea rdi,[seqb_bat_ids]
+    lea rsi,[seqb_bat_out]
+    mov rdx,[seqb_posA]
+    mov rcx,[seqb_posB]
+    call llm_hal_decode_batch2
+    test eax,eax
+    js .bstep_fail
+    inc qword [seqb_posA]
+    inc qword [seqb_posB]
+    mov eax,[seqb_bat_out+4]
+    mov [seqb_cur_tok],rax
+    mov eax,[seqb_bat_out]
+    mov [seqb_bat_nextA],eax
+    mov eax,1
+    jmp .bstep_ret
+.bstep_finlen:
+    mov esi,1
+    call http_seqb_batched_finish
+    jmp .bstep_migout
+.bstep_finstop:
+    xor esi,esi
+    call http_seqb_batched_finish
+.bstep_migout:
+    mov rdi,[seqb_posA]
+    call llm_hal_seq_out_a
+    mov byte [seqb_batched],0
+    mov byte [seqb_valid],0
+    xor eax,eax
+    jmp .bstep_ret
+.bstep_fail:
+    mov byte [seqb_batched],0
+    mov rdi,[seqb_posB]
+    call llm_hal_seq_out_b
+    call http_seqb_drive_ctx1
+    xor eax,eax
+.bstep_ret:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     ret
 

@@ -7,16 +7,21 @@
 ;
 ; Expects from loader.asm / discovery.inc / state.inc:
 ;   xhci_count, xhci_ecam[2], xhci_bar0[2] (BAR0 already mapped UC by build_tables)
-;   xhci_dma_pa (256 KiB zeroed/allocated physical DMA block < 4 GiB, 4 KiB aligned)
+;   xhci_dma_pa (XK_DMA_PAGES * 4 KiB physical DMA block < 4 GiB, 4 KiB aligned)
 ;
+; Prints one line per controller, e.g.
+;   USB: xHCI 7a60 spad 31 ports 26 p2:n p4:K
+; (see the step codes at XS_STEP) so a boot log shows why no keyboard was found.
+
 ; Public API:
 ;   xhci_kbd_init() -> initializes first xHCI with a HID boot keyboard
 ;   xhci_kbd_poll() -> returns next ASCII / virtual keycode in al (0 if none)
 ; ============================================================================
 
-; DMA block layout relative to [xhci_dma_pa] (total 256 KiB = 0x40000)
+; DMA block layout relative to [xhci_dma_pa]: 256 KiB of rings/contexts/state,
+; then up to 1023 scratchpad pages (HCSPARAMS2 allows 1023; Intel PCHs use many).
 %define XK_DCBAA        0x00000         ; 4 KiB: Device Context Base Address Array
-%define XK_ERST         0x01000         ; 4 KiB: ERST (+0) & Scratchpad Ptr Array (+0x800)
+%define XK_ERST         0x01000         ; 4 KiB: Event Ring Segment Table
 %define XK_CMD          0x02000         ; 4 KiB: Command Ring (256 * 16B TRBs)
 %define XK_EVT          0x03000         ; 4 KiB: Event Ring (256 * 16B TRBs)
 %define XK_INCTX        0x04000         ; 4 KiB: Input Context
@@ -25,8 +30,14 @@
 %define XK_INTR         0x07000         ; 4 KiB: Interrupt IN Transfer Ring
 %define XK_BUF          0x08000         ; 4 KiB: Descriptor / HID Report DMA buffer (+0 desc, +0x800 rpt)
 %define XK_RPT_OFF      0x08800         ; 8-byte HID Boot Keyboard Report buffer
-%define XK_SPAD         0x10000         ; 128 KiB: 32 * 4 KiB Scratchpad pages
 %define XK_ST           0x30000         ; 4 KiB: Controller runtime state
+%define XK_SPA          0x31000         ; 8 KiB: Scratchpad Buffer Array (1023 pointers)
+%define XK_FIXED        0x40000         ; bytes zeroed per controller
+%define XK_SPAD         0x40000         ; Scratchpad pages (4 KiB each)
+%define XK_SPAD_MAX     1023
+%define XK_DMA_PAGES    ((XK_SPAD/4096)+XK_SPAD_MAX+1)
+xhci_dma_pages equ XK_DMA_PAGES
+XK_SCAN_PASSES equ 8                    ; 300 ms + 7 * 250 ms = ~2 s worst case
 
 ; State offsets relative to DMA base + XK_ST
 %define XS_MMIO         0x00            ; qword MMIO base
@@ -51,22 +62,68 @@
 %define XS_EV_LO        0x60            ; qword Last captured Event TRB param
 %define XS_EV_STS       0x68            ; dword Last Event TRB status
 %define XS_EV_CTL       0x6C            ; dword Last Event TRB control
+%define XS_STEP         0x70            ; dword enumeration step (for the USB: report line)
+%define XS_SCAN         0x74            ; dword port-scan passes done
+%define XS_SEEN         0x78            ; 32-byte (256-bit) bitmask of ports examined (no keyboard)
+%define XS_NEED_RST     0x98            ; 32-byte (256-bit) bitmask of ports needing reset before retry
+
+; Step codes in the report line: p<port>:<code>
+;   K keyboard  n not a boot keyboard  r port reset/enable failed
+;   e<step>c<cc> transfer/command failed (cc = xHCI completion code)
+%define XST_SLOT        2
+%define XST_ADDR        3
+%define XST_DEV8        4
+%define XST_EVAL        5
+%define XST_CFG9        6
+%define XST_CFG         7
+%define XST_SETCFG      9
+%define XST_CFGEP       10
 
 %define XK_PORTSC_KEEP  ((1<<0)|(1<<9)|(0xF<<10)|(7<<25))
 %define XK_PORTSC_CLR   (0x7F<<17)
 
-; Local microsecond / millisecond delay via port 0x80 (~1 us/read on real HW)
+; Microsecond delay. Uses the ACPI PM timer (3.579545 MHz) when the FADT has one;
+; port 0x80 reads (~1 us each on legacy chipsets, unreliable on modern PCHs)
+; are only the fallback. ecx = us (<= 1,000,000). Preserves all registers.
 xk_udelay:
-    ; ecx = us
+    push rax
     push rcx
+    push rdx
+    push rsi
+    push r8
     test ecx,ecx
     jz .done
-.lp:
+    movzx edx,word [timer_port]
+    test edx,edx
+    jz .p80
+    imul rsi,rcx,3665                   ; ticks = us * 3.5791 (3665/1024)
+    shr rsi,10
+    inc esi
+    mov r8d,ecx
+    shl r8,4                            ; bounded poll budget (~16 I/O reads/us) if PM timer stalls
+    add r8,1024
+    in eax,dx
+    mov ecx,eax
+.pm:
+    pause
+    in eax,dx
+    sub eax,ecx
+    and eax,0xffffff
+    cmp eax,esi
+    jae .done
+    dec r8
+    jnz .pm
+    jmp .done
+.p80:
     in al,0x80
     dec ecx
-    jnz .lp
+    jnz .p80
 .done:
+    pop r8
+    pop rsi
+    pop rdx
     pop rcx
+    pop rax
     ret
 
 xk_mdelay:
@@ -84,6 +141,76 @@ xk_mdelay:
 .done:
     pop rcx
     pop rdx
+    ret
+
+; Report helpers for the one-line USB: status (all preserve every GPR).
+%macro XK_SAVE 0
+    push rax
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+%endmacro
+%macro XK_REST 0
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+%endmacro
+xk_say:                                 ; rdi = zero-terminated string
+    XK_SAVE
+    call puts
+    XK_REST
+    ret
+xk_dec:                                 ; eax = unsigned value
+    XK_SAVE
+    mov eax,eax
+    call print_dec
+    XK_REST
+    ret
+xk_chr:                                 ; al = character
+    XK_SAVE
+    call emit
+    XK_REST
+    ret
+xk_hex4:                                ; ax = 16-bit value
+    XK_SAVE
+    mov edx,eax
+    mov ecx,4
+.h:
+    rol dx,4
+    mov eax,edx
+    and eax,15
+    add al,'0'
+    cmp al,'9'
+    jbe .e
+    add al,'a'-'0'-10
+.e:
+    call emit
+    loop .h
+    XK_REST
+    ret
+; " p<port>:" prefix for port r12d
+xk_port_tag:
+    XK_SAVE
+    mov al,' '
+    call emit
+    mov al,'p'
+    call emit
+    mov eax,r12d
+    call print_dec
+    mov al,':'
+    call emit
+    XK_REST
     ret
 
 ; xk_mmio_wait(rdi=addr, esi=mask, edx=val, ecx=timeout_ms) -> eax 0=ok, 1=timeout
@@ -346,9 +473,9 @@ xhci_kbd_init:
 
     mov r15,[xhci_dma_pa]
     test r15,r15
-    jz .done
+    jz .no_dma
     cmp dword [xhci_count],0
-    je .done
+    je .no_ctrl
 
     xor ebp,ebp                         ; controller index
 .next_ctrl:
@@ -363,10 +490,10 @@ xhci_kbd_init:
     test r13,r13
     jz .ctrl_skip
 
-    ; Zero entire 256 KiB DMA block
+    ; Zero rings, contexts, state and the scratchpad array
     mov rdi,r15
     xor eax,eax
-    mov ecx,0x40000/8
+    mov ecx,XK_FIXED/8
     rep stosq
     lea r14,[r15+XK_ST]
     mov [r14+XS_MMIO],r13
@@ -396,6 +523,11 @@ xhci_kbd_init:
     mov ax,[r12+4]
     or ax,6
     mov [r12+4],ax
+
+    lea rdi,[k_xk_hdr]
+    call xk_say
+    mov ax,[r12+2]                      ; PCI device id
+    call xk_hex4
 
     ; Parse Capability registers
     movzx eax,byte [r13]                ; CAPLENGTH
@@ -462,23 +594,28 @@ xhci_kbd_init:
     mov edx,1
     mov ecx,200
     call xk_mmio_wait
+    lea rdi,[k_xk_halt]
     test eax,eax
-    jnz .ctrl_skip
+    jnz .ctrl_fail
     or dword [rbx],2                    ; HCRST = 1
+    mov ecx,2                           ; Intel: no register access for 1 ms after HCRST
+    call xk_mdelay
     mov rdi,rbx
     mov esi,2
     xor edx,edx
-    mov ecx,500
+    mov ecx,1000
     call xk_mmio_wait
+    lea rdi,[k_xk_rst]
     test eax,eax
-    jnz .ctrl_skip
+    jnz .ctrl_fail
     lea rdi,[rbx+4]
     mov esi,(1<<11)                     ; CNR = 0
     xor edx,edx
-    mov ecx,500
+    mov ecx,1000
     call xk_mmio_wait
+    lea rdi,[k_xk_cnr]
     test eax,eax
-    jnz .ctrl_skip
+    jnz .ctrl_fail
 
     ; Configure MaxSlotsEn (cap at 32)
     mov eax,[r14+XS_MAXSLOTS]
@@ -496,12 +633,20 @@ xhci_kbd_init:
     shl ecx,5
     shr eax,27
     or ecx,eax
-    cmp ecx,32
-    ja .ctrl_skip
+    lea rdi,[k_xk_spad]
+    call xk_say
+    mov eax,ecx
+    call xk_dec
     test ecx,ecx
     jz .no_spad
-    lea rdi,[r15+XK_ERST+0x800]
-    mov [r15+XK_DCBAA],rdi              ; DCBAA[0] = scratchpad pointer array
+    push rcx                            ; zero the scratchpad pages in use
+    lea rdi,[r15+XK_SPAD]
+    shl ecx,9                           ; pages * 4096 / 8
+    xor eax,eax
+    rep stosq
+    pop rcx
+    lea rdi,[r15+XK_SPA]
+    mov [r15+XK_DCBAA],rdi              ; DCBAA[0] = scratchpad buffer array
     lea rax,[r15+XK_SPAD]
 .sp_lp:
     mov [rdi],rax
@@ -542,16 +687,27 @@ xhci_kbd_init:
     xor edx,edx
     mov ecx,200
     call xk_mmio_wait
+    lea rdi,[k_xk_run]
     test eax,eax
-    jnz .ctrl_skip
-    mov ecx,50                          ; let ports settle after routing/reset
+    jnz .ctrl_fail
+    lea rdi,[k_xk_ports]
+    call xk_say
+    mov eax,[r14+XS_MAXPORTS]
+    call xk_dec
+    ; USB2 devices reappear only after the controller reset plus connect debounce
+    ; (100 ms+); scan after 300 ms, then rescan unexamined ports every 250 ms.
+    mov ecx,300
     call xk_mdelay
 
+.scan_pass:
     ; Scan all root-hub ports for a HID Boot Keyboard
     mov r12d,1                          ; 1-based port index
 .port_lp:
     cmp r12d,[r14+XS_MAXPORTS]
-    ja .ctrl_halt
+    ja .pass_end
+    lea eax,[r12d-1]
+    bt [r14+XS_SEEN],rax                ; already examined (not a keyboard)
+    jc .port_next
     mov eax,r12d
     dec eax
     shl eax,4
@@ -560,9 +716,16 @@ xhci_kbd_init:
     mov eax,[rbx]
     test eax,1                          ; CCS = Current Connect Status
     jz .port_next
-    ; If not yet enabled (USB2 needs Port Reset; USB3 auto-enables)
+    ; Reset if not yet enabled (USB2 needs Port Reset; USB3 auto-enables) or if
+    ; a previous pass failed after addressing this port (return device to addr 0).
+    push rax
+    lea eax,[r12d-1]
+    btr [r14+XS_NEED_RST],rax
+    pop rax
+    jc .do_reset
     test eax,2                          ; PED
     jnz .port_ready
+.do_reset:
     and eax,XK_PORTSC_KEEP
     or eax,(1<<4)                       ; PR = Port Reset
     mov [rbx],eax
@@ -572,12 +735,12 @@ xhci_kbd_init:
     mov ecx,300
     call xk_mmio_wait
     test eax,eax
-    jnz .port_next
+    jnz .port_rfail
     mov ecx,20
     call xk_mdelay
     mov eax,[rbx]
     test eax,2                          ; PED?
-    jz .port_next
+    jz .port_rfail
 .port_ready:
     ; Clear RW1C change bits
     mov ecx,eax
@@ -590,6 +753,7 @@ xhci_kbd_init:
     test ecx,ecx
     jz .port_next
     push rcx                            ; save speed on stack
+    mov dword [r14+XS_STEP],XST_SLOT
 
     ; Enable Slot command (TRB type 9)
     xor r8d,r8d
@@ -654,6 +818,7 @@ xhci_kbd_init:
     mov dword [rdi+16],8                ; Avg TRB Length = 8
 
     ; Address Device command (TRB type 11)
+    mov dword [r14+XS_STEP],XST_ADDR
     lea r8,[r15+XK_INCTX]
     xor r9d,r9d
     mov r10d,[r14+XS_SLOT]
@@ -670,6 +835,7 @@ xhci_kbd_init:
     ; and run Evaluate Context if bMaxPacketSize0 != 8 (e.g. 16, 32, 64).
     cmp ebx,1
     jne .get_cfg_hdr
+    mov dword [r14+XS_STEP],XST_DEV8
     mov qword [r15+XK_BUF],0
     mov r8,0x0008000001000680           ; GET_DESCRIPTOR(DEVICE, 8)
     mov r9d,8
@@ -704,6 +870,7 @@ xhci_kbd_init:
     mov r10d,[r14+XS_SLOT]
     shl r10d,24
     or r10d,(13<<10)                    ; TRB_EVAL_CTX
+    mov dword [r14+XS_STEP],XST_EVAL
     call xk_cmd
     test eax,eax
     jnz .disable_slot
@@ -715,6 +882,7 @@ xhci_kbd_init:
     xor eax,eax
     mov ecx,512/8
     rep stosq
+    mov dword [r14+XS_STEP],XST_CFG9
     mov r8,0x0009000002000680           ; bmReq=80, bReq=06, wVal=0200, wIdx=0, wLen=9
     mov r9d,9
     mov r10d,1
@@ -728,6 +896,7 @@ xhci_kbd_init:
     jbe .len_ok
     mov r9d,512
 .len_ok:
+    mov dword [r14+XS_STEP],XST_CFG
     push r9                             ; preserve wTotalLength across xk_ctrl_xfer
     mov r8,0x0000000002000680
     mov rax,r9
@@ -803,13 +972,14 @@ xhci_kbd_init:
     jmp .desc_lp
 .desc_done:
     test dh,dh
-    jz .disable_slot                    ; not a boot keyboard
+    jz .not_kbd                         ; not a boot keyboard
     ; Save parsed values on stack: rbx(cfgval=bh), rdx(if=dl, ep=dh), rcx(mps/int)
     push rbx
     push rdx
     push rcx
 
     ; SET_CONFIGURATION(bConfigurationValue = bh)
+    mov dword [r14+XS_STEP],XST_SETCFG
     movzx eax,bh
     shl rax,16
     or rax,0x0000000000000900           ; bmReq=00, bReq=09, wVal=cfg, wIdx=0, wLen=0
@@ -912,6 +1082,7 @@ xhci_kbd_init:
     mov [rdi+16],eax
 
     ; Configure Endpoint command (TRB type 12)
+    mov dword [r14+XS_STEP],XST_CFGEP
     lea r8,[r15+XK_INCTX]
     xor r9d,r9d
     mov r10d,[r14+XS_SLOT]
@@ -924,11 +1095,40 @@ xhci_kbd_init:
     ; Arm first Interrupt IN transfer!
     call xk_arm_int
     mov byte [xhci_active],1
+    call xk_port_tag
+    mov al,'K'
+    call xk_chr
+    call nl
     jmp .done
 
+.not_kbd:
+    lea eax,[r12d-1]
+    bts [r14+XS_SEEN],rax               ; don't re-enumerate it on later passes
+    call xk_port_tag
+    mov al,'n'
+    call xk_chr
+    jmp .slot_off
 .pop3_disable:
     add rsp,24
 .disable_slot:
+    push rax
+    lea eax,[r12d-1]
+    bts [r14+XS_NEED_RST],rax           ; reset port back to Default state before retry
+    pop rax
+    cmp dword [r14+XS_SCAN],XK_SCAN_PASSES-1
+    jb .slot_off                        ; report errors on the last pass only
+    call xk_port_tag
+    push rax
+    mov al,'e'
+    call xk_chr
+    mov eax,[r14+XS_STEP]
+    call xk_dec
+    mov al,'c'
+    call xk_chr
+    pop rax
+    and eax,0xff                        ; completion code (0xff = timeout)
+    call xk_dec
+.slot_off:
     xor r8d,r8d
     xor r9d,r9d
     mov r10d,[r14+XS_SLOT]
@@ -938,17 +1138,61 @@ xhci_kbd_init:
     jmp .port_next
 .port_pop_next:
     pop rax
+    jmp .disable_slot_noslot
+.port_rfail:
+    cmp dword [r14+XS_SCAN],XK_SCAN_PASSES-1
+    jb .port_next
+    call xk_port_tag
+    mov al,'r'
+    call xk_chr
+    jmp .port_next
+.disable_slot_noslot:
+    cmp dword [r14+XS_SCAN],XK_SCAN_PASSES-1
+    jb .port_next
+    call xk_port_tag
+    push rax
+    mov al,'e'
+    call xk_chr
+    mov eax,[r14+XS_STEP]
+    call xk_dec
+    mov al,'c'
+    call xk_chr
+    pop rax
+    and eax,0xff
+    call xk_dec
 .port_next:
     inc r12d
     jmp .port_lp
 
+.pass_end:
+    inc dword [r14+XS_SCAN]
+    cmp dword [r14+XS_SCAN],XK_SCAN_PASSES
+    jae .ctrl_halt
+    mov ecx,250
+    call xk_mdelay
+    jmp .scan_pass
+
 .ctrl_halt:
     ; No keyboard on this controller: halt it cleanly before trying next
+    lea rdi,[k_xk_nokbd]
+    call xk_say
     mov rbx,[r14+XS_OP]
     and dword [rbx],~1
 .ctrl_skip:
     inc ebp
     jmp .next_ctrl
+.ctrl_fail:                             ; rdi = reason
+    call xk_say
+    call nl
+    jmp .ctrl_skip
+.no_dma:
+    lea rdi,[k_xk_nodma]
+    call xk_say
+    jmp .done
+.no_ctrl:
+    lea rdi,[k_xk_noctl]
+    call xk_say
+    jmp .done
 
 .done:
     pop r15

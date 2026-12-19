@@ -234,12 +234,12 @@ entry:
     call scan_pci
     call read_bar_resources
     call report_pci
-    ; Allocate 256 KiB DMA block below 4 GiB for USB xHCI keyboard (best-effort)
+    ; Allocate the xHCI keyboard DMA block below 4 GiB (best-effort)
     mov eax,0xfffff000
     mov [xhci_dma_pa],rax
     mov edi,1                           ; AllocateMaxAddress (< 4 GiB)
     mov esi,2                           ; EfiLoaderData
-    mov edx,64                          ; 64 pages = 256 KiB
+    mov edx,xhci_dma_pages              ; rings/contexts + up to 1023 scratchpad pages
     lea rcx,[xhci_dma_pa]
     boot_call 40
     test rax,rax

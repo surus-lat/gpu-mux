@@ -2117,7 +2117,10 @@ http_nested_begin:
     push r13
     push r14
     push r15
-    mov rax,[http_cur_tcb]
+    ; Outer = the in-flight generation's TCB from its req struct.
+    ; http_cur_tcb already points at the NEW request by dispatch time,
+    ; so pinning it would leave the outer connection evictable.
+    mov rax,[http_gen_req+HREQ_CB_CTX]
     mov [http_outer_tcb],rax
     lea rbx,[nested_scalars]
     mov eax,[http_gen_len]

@@ -21,7 +21,7 @@ OBJS := \
 	$(BUILD)/pretok.o \
 	$(BUILD)/math.o
 
-.PHONY: all clean test-hello test-gguf-cpu test-sampling test-prefill-repeat test-fusion FORCE
+.PHONY: all clean test-hello test-gguf-cpu test-sampling test-prefill-repeat test-fusion FORCE test-emu-audit
 
 all: $(BUILD)/asm-llm-gpu
 
@@ -82,6 +82,13 @@ test-sampling: $(BUILD)/sampling.o $(BUILD)/math.o $(BUILD)/syscalls.o
 	$(LD) -shared -Bsymbolic -z noexecstack -o $(BUILD)/test-sampling.so $^
 	python3 test_sampling.py $(BUILD)/test-sampling.so
 
+
+# The prompt kernels on the SM86 emulator (../../../tools/sass-toolchain/sm86_emu.py):
+# the scoreboard / latency audit over every instruction they execute, and the
+# same output in any CTA order. NumPy, no GPU; about two minutes.
+test-emu-audit: $(BUILD)/kernels_sm86.o
+	python3 -B -m unittest discover -s ../../../tools/sass-toolchain -p test_sm86_emu.py
+	python3 -B audit_emu.py $(BUILD)/kernels_sm86.o
 test-hello: $(BUILD)/nvrm.o | $(BUILD)
 	$(NASM) $(NASMFLAGS) -o $(BUILD)/test_hello.o test_hello.asm
 	$(LD) $(LDFLAGS) -o $(BUILD)/test_hello $(BUILD)/nvrm.o $(BUILD)/test_hello.o

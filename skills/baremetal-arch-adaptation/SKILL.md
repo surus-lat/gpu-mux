@@ -474,3 +474,29 @@ Techniques that cracked it:
 - Encoder RMS eps is 2.44e-10 (tiny): compute variance in f64 on CPU
   paths or accept f32 rounding differences ~1e-6.
 - Debug prints in Ring-0 handlers: `lea rdi,[str]` before a puts-style helper CLOBBERS rdi if rdi is live (chunk offsets, cursors) — the helper only restores rdi to its own entry value (the string). Push/pop live regs around every diagnostic print; a print between a call and its arg save/store can also clobber rax (serial helpers). Cost paid: WAV-walk 400s on >0.35s bodies traced to W1/LP prints (2026-12-15).
+
+
+## P1b batched-decode lessons (2026-12-19)
+
+- Loader asm (relocated image): `[symbol]` becomes RIP-relative, but
+  `[symbol+reg]` falls back to disp32 absolute (base 0) and reads
+  garbage at runtime. Always `lea` the base into a register first
+  and index through it. (Engine binary at fixed VA 0x400000 is the
+  exception.)
+- A batched-step stub that only runs the head on stale activations
+  can look "verified" (identical prompts -> identical tokens).
+  Always compare against single-seq refs per slice (DB2CHK pattern:
+  refs via dynamic forward(batch=2 dup-token) + head_in row0).
+- Chunked copy bookkeeping: subtract clamped floats, not
+  rows*row_width — overshoot makes `left` negative, rows computes
+  0, and grid_y=0 launches stall the channel waits forever.
+- Nested admission pinning: capture the outer TCB from
+  http_gen_req+HREQ_CB_CTX; http_cur_tcb already points at the new
+  request. Release the pin at generation end (.fin_all), not at
+  partner finish — the outer keeps generating in between.
+- Idle prompt loop must net_poll (try_read_key_dual + net_poll);
+  HTTP/ARP otherwise only works while a generation runs.
+- Nested-context flush_graph submits can stall on semaphore
+  timeouts (~21 s each, boot-variant) while identical submits in
+  the agent loop signal instantly; batch copies into one flush and
+  gate risky paths default-off (env+392) behind the proven path.

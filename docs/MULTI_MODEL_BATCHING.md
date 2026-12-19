@@ -728,3 +728,43 @@ append continues whatever is accumulated (documented behaviour).
   bm_decode_batch2 from HTTP (two chats advancing in the same wall
   window), qwen35 gated/recurrent seq variants, Cohere concurrent
   transcribe vs chat, final template repack (<=3 GB, cohere+granite).
+
+### P1b — batched decode wired to HTTP (7874952 + db028ef, 2026-12-19)
+
+Correction to the 1575a56 closure above: that bm_decode_batch2 never
+emitted a forward pass (head-only on stale sx), so the repeated
+0x289 smoke tokens were an artifact, not continuations. Rewritten as
+a real batched step: swap seq arena in, fill seqtab/seq_state, seq
+RoPE, emit_forward_layers with seq_mode=1 (QK _seq kernels +
+per-seq k_attn128 double-launch), per-row greedy heads (memory
+counter), swap out. New HAL ops +80..104: decode_batch2, seq_prep
+(migrate active KV to slice0, prefill partner into slice1),
+seq_out_a/b. Migration uses compute copies (k_vit_add + sysmem
+zero, one batched flush) — CE VRAM->VRAM bursts wedge in the nested
+HTTP context on some boots (semaphore timeouts ~21 s/copy).
+
+HTTP integration: same-slot/legacy granite partner advances from the
+outer decode loop (.seg_decnext adopts out[0]); B text in dedicated
+seqb_gen_buf; B EOS/length migrates A back (seq_out_a); A finishing
+first migrates B to ctx1 and drives it nested. Outer TCB pinned via
+http_outer_tcb (captured from http_gen_req CB_CTX in nested_begin —
+http_cur_tcb already points at the new request by dispatch time)
+until .fin_all. Idle TUI loop now net_polls (HTTP/ARP at prompt).
+
+HW evidence (RTX 3090, gate env+392=1): smoke v2 DB2CHK round1 ==
+single-seq refs per slice with DIFFERENT prompts (France 0x289,
+Germany 0xc6); HTTP pair BMAX=2 both 200 (A dt ~157-183 s incl.
+prep flush stalls, B dt ~117 s); BMAX=250 boot-variant (some boots
+prep/round flushes crawl on semaphore timeouts and the channel
+stays degraded afterwards — SINGLE_C 40 tok/44 s vs 250 tok/4 s
+baseline). Batched path therefore gated env+392 default OFF;
+segmented ctx1 interleave remains the production default.
+
+Templates on Proxmox (all <=3 GB): gpumux-full.iso = dual
+granite+qwen 2.7 GB sha256 44d7f423... (final; probe_b regression
+green: HEALTH, ep-a/ep-b create+PUT, alternating chats 200, no
+exceptions); gpumux-cohere.iso (Cohere test, D7-verified);
+gpumux-granite-batched.iso (granite-only batched demo).
+Still pending: prep/round flush-stall root cause, qwen35 seq
+variants, cohere concurrent transcribe vs chat, vision output-level
+verification.

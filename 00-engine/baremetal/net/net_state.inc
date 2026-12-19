@@ -161,3 +161,4 @@ net_udp_tx_buf: resb 64
 net_up: resb 64
 sha_h: resb 64
 sha_w: resb 64
+http_model_name:    resq 1

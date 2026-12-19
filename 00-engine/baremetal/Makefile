@@ -13,7 +13,7 @@ GGUF ?=
 ISO_OUT ?= build/llm-asm-$(TARGET).iso
 NVIDIA ?= build/open-gpu-kernel-modules-610.43.02
 
-.PHONY: all qwen35-efi iso media boot verify test-net clean fuzz fuzz-replay
+.PHONY: all qwen35-efi iso media boot verify test-net clean fuzz fuzz-replay bmnet bmnet-test
 
 all: build/BOOTX64.EFI build/libgpu.so
 
@@ -49,6 +49,58 @@ iso: build/BOOTX64_QWEN35.EFI
 	@if [ -z "$(GGUF)" ]; then echo "Usage: make iso GGUF=/path/to/model.gguf [PLE_GGUF=/path/to/ple.gguf] [TARGET=nvidia-ga10x] [ISO_OUT=out.iso]"; exit 1; fi
 	bash qwen35/pack_iso.sh "$(GGUF)" "$(ISO_OUT)" build/BOOTX64_QWEN35.EFI build/GSP.DAT "$(PLE_GGUF)"
 
+# Bare-metal network images (firmware UEFI SNP by default; IPXE_EFI is strictly opt-in for AQC113/I225-V).
+IPXE_EFI ?=
+
+.PHONY: build/ipxe.flag.force
+build/%/optical/ipxe.flag: build/ipxe.flag.force
+	mkdir -p $(@D)
+	@printf '%s\n' '$(IPXE_EFI)' > $@.tmp
+	@cmp -s $@ $@.tmp 2>/dev/null && rm -f $@.tmp || mv -f $@.tmp $@
+
+build/%/optical/esp.img: build/%/BOOTX64.EFI build/%/optical/ipxe.flag $(IPXE_EFI)
+	mkdir -p $(@D)
+	rm -f $@
+	truncate -s 4M $@
+	mkfs.fat -F 12 -n LLMASM $@ >/dev/null
+	mmd -i $@ ::/EFI ::/EFI/BOOT
+	mcopy -i $@ $< ::/EFI/BOOT/
+	@if [ -n "$(IPXE_EFI)" ]; then mmd -i $@ ::/EFI/NET && mcopy -i $@ $(IPXE_EFI) ::/EFI/NET/IPXE.EFI; fi
+
+build/%/boot.iso: build/%/optical/esp.img
+	xorriso -as mkisofs -quiet -V LLMASM -e esp.img -no-emul-boot -o $@ $(<D)
+
+build/%/boot.img: build/%/optical/esp.img
+	rm -f $@
+	truncate -s 6M $@
+	sgdisk -o -n 1:2048:+4M -t 1:ef00 -c 1:LLMASM $@ >/dev/null
+	dd if=$< of=$@ bs=1M seek=1 conv=notrunc status=none
+
+
+# M4a LAN API, network slice (bmnet.asm): net/ on a UEFI SNP, mock engine.
+BMNET_DEFS ?=
+BMNET_TAG ?=
+BMNET := build/bmnet$(BMNET_TAG)
+
+bmnet: $(BMNET)/boot.iso $(BMNET)/boot.img
+
+bmnet-test: $(BMNET)/boot.iso
+	python3 tests/net_qemu.py $< $(BMNET)/qemu.log --nic e1000 --rom --fwd 18080 \
+	  --on "Serving on port 8080" --run "python3 tests/bmnet_check.py http://127.0.0.1:18080 --log $(BMNET)/qemu.log" \
+	  --send q --until "ResetSystem(cold)" --timeout 180
+
+.PHONY: $(BMNET)/nasm.flags.force
+$(BMNET)/nasm.flags: $(BMNET)/nasm.flags.force
+	mkdir -p $(BMNET)
+	@printf '%s\n' '$(BMNET_DEFS)' > $@.tmp
+	@cmp -s $@ $@.tmp 2>/dev/null && rm -f $@.tmp || mv -f $@.tmp $@
+
+$(BMNET)/BOOTX64.EFI: bmnet.asm efi_header.inc hal/net_ops.inc $(wildcard drivers/net_snp/*.inc net/*.inc) $(BMNET)/nasm.flags
+	mkdir -p $(@D)
+	nasm -Werror $(BMNET_DEFS) -f bin $< -o $@
+
+.PRECIOUS: build/%/optical/esp.img build/%/optical/ipxe.flag
+
 build/%.o: $(DRV_DIR)/%.asm $(DRV_DIR)/r610_structs.inc | build
 	nasm -Wall -Werror -f elf64 $< -o $@
 
@@ -72,7 +124,7 @@ build/test_tiny_c: tests/native_tiny_c.asm os/tiny_c.inc os/tiny_c_state.inc | b
 	nasm -Werror -f elf64 $< -o build/native_tiny_c.o
 	ld -z noexecstack -o $@ build/native_tiny_c.o
 
-build/native_http_sec: tests/native_http_sec.asm net/http_openai.inc net/net_data.inc net/tcp_layout.inc net/web_ui.inc hal/net_layout.inc state.inc os/tiny_c_state.inc build/nasm.flags | build
+build/native_http_sec: tests/native_http_sec.asm net/http_openai.inc net/net_data.inc net/net_state.inc net/tcp_layout.inc net/web_ui.inc hal/net_layout.inc state.inc os/tiny_c_state.inc build/nasm.flags | build
 	nasm -Werror $(NASMFLAGS) -f elf64 $< -o build/native_http_sec.o
 	ld -z noexecstack -o $@ build/native_http_sec.o
 
@@ -106,7 +158,7 @@ verify: build/libgpu.so build/native build/test_tiny_c build/native_http_sec tes
 FUZZ_CC      ?= clang
 FUZZ_DIR     := tests/fuzz
 FUZZ_SECONDS ?= 30
-HTTP_FUZZ_DEPS := net/http_openai.inc net/net_data.inc net/tcp_layout.inc net/web_ui.inc state.inc os/tiny_c_state.inc
+HTTP_FUZZ_DEPS := net/http_openai.inc net/net_data.inc net/net_state.inc net/tcp_layout.inc net/web_ui.inc hal/net_layout.inc state.inc os/tiny_c_state.inc
 DHCP_FUZZ_DEPS := net/udp_dhcp.inc
 
 build/http_shim.o: $(FUZZ_DIR)/http_shim.asm $(HTTP_FUZZ_DEPS) | build

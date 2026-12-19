@@ -1,89 +1,163 @@
-; --- Bare-Metal Network Stack (NIC HAL + ARP/IPv4/ICMP/DHCP/TCP/HTTP) ---
-%include "hal/net_layout.inc"
-reserve_align 64
-net_ops:            resq 1
-net_ecam:           resq 1
-net_pci_record:     resq 1
-net_mmio:           resq 1
-net_name_ptr:       resq 1
-net_pci_id:         resd 1
-net_rx_cur:         resd 1
-net_tx_cur:         resd 1
-net_rx_cur_len:     resd 1
-net_up:             resb 1
-net_dhcp_ok:        resb 1
-net_in_infer:       resb 1
-dhcp_state:         resb 1
-dhcp_bcast:         resb 1
-reserve_align 8
-net_mac:            resb 8
-net_ip:             resd 1
-net_mask:           resd 1
-net_gw:             resd 1
-net_pm_last:        resd 1
-net_ip_id:          resw 1
-resw 1
-dhcp_xid:           resd 1
-dhcp_offered_ip:    resd 1
-dhcp_server_ip:     resd 1
-dhcp_offered_mask:  resd 1
-dhcp_offered_gw:    resd 1
-resd 1
-net_pm_ticks:       resq 1
-net_tsc_base:       resq 1
-net_tsc_per_ms:     resq 1
-hud_idle_skip:      resd 1
-resd 1
-net_rx_pkts:        resq 1
-net_tx_pkts:        resq 1
-http_req_count:     resq 1
-http_gen_fn:        resq 1
-http_model_name:    resq 1
-http_req_max_tokens: resq 1
-http_req_msg_count: resq 1
-http_msg_text_cur:  resq 1
-http_req_stream:    resb 1
-resb 3
-http_utf8_len:      resd 1
-http_gen_len:       resd 1
-resd 1
-http_gen_req:       resq 8
-http_gen_stats:     resq 4
-net_fmt_buf:        resb 64
-http_json_key:      resb 64
-http_json_val:      resb 64
-net_arp_table:      resb 16 * 16
-net_tcp_conns:      resb 32 * 64
-net_arp_tx_buf:     resb 64
-net_dhcp_buf:       resb 512
-http_utf8_carry:    resb 512
-http_hdr_buf:       resb 1024
-http_sse_buf:       resb 2048
-net_rx_frame_buf:   resb 2048
-net_tx_frame_buf:   resb 2048
-net_ip_tx_buf:      resb 2048
-net_udp_tx_buf:     resb 2048
-net_icmp_buf:       resb 2048
-net_tcp_seg_buf:    resb 2048
-http_msgs:          resb 64 * 24
-http_msg_text_buf:  resb 16384
-http_gen_buf:       resb 32768
-http_resp_buf:      resb 65536
-http_token:         resb 33             ; 32 hex digits + NUL, empty on entropy failure
-reserve_align 4096
-net_rx_ring:        resb NET_RX_DESC_CNT * 16
-reserve_align 4096
-net_tx_ring:        resb NET_TX_DESC_CNT * 16
-reserve_align 4096
-net_rx_bufs:        resb NET_RX_DESC_CNT * NET_PKT_BUF_STRIDE
-reserve_align 4096
-net_tx_bufs:        resb NET_TX_DESC_CNT * NET_PKT_BUF_STRIDE
-reserve_align 4096
-net_tcp_rx_bufs:    resb TCP_MAX_CONNS * TCP_RX_BUF_CAP
-reserve_align 4096
-net_tcp_tx_bufs:    resb 32 * 16384
-
-; gpu-mux adaptation: pinned TCB pointers used by net_tcp_tick / http_openai
-; (declared in state.inc for the loader build; stubs for the native tests).
-http_cur_tcb:       resq 1
-http_outer_tcb:     resq 1
+K_AGENT_SYS_PROMPT_LEN: resb 64
+adm_ctx_max: resb 64
+adm_endpoint_id: resb 64
+adm_family: resb 64
+adm_found: resb 64
+adm_input: resb 64
+adm_model: resb 64
+adm_quota_bytes: resb 64
+adm_slot_id: resb 64
+ag_coding_shown: resb 64
+ag_final_tps10: resb 64
+ag_finish_reason: resb 64
+ag_in_think: resb 64
+ag_out_cb: resb 64
+ag_out_ctx: resb 64
+ag_seg_done: resb 64
+ag_seg_mode: resb 64
+ag_seg_resume: resb 64
+ag_seg_token: resb 64
+ag_step_http: resb 64
+ag_step_tools: resb 64
+ag_tag_buf: resb 64
+ag_tag_len: resb 64
+ag_tc_found: resb 64
+ag_tc_state: resb 64
+ag_tot_comp_toks: resb 64
+ag_tot_prompt_toks: resb 64
+agent_fam_ptr: resb 64
+agent_http_generate: resb 64
+agent_need_im_end: resb 64
+agent_run_steps: resb 64
+agent_tc_buf: resb 64
+agent_tc_len: resb 64
+agent_tok_ids: resb 64
+chat_fam_emit_asst_open: resb 64
+chat_fam_emit_turn: resb 64
+endpoint_slots: resb 64
+g_http_cur_slot: resb 64
+g_http_defer_close: resb 64
+g_http_gen_active: resb 64
+g_http_image: resb 64
+g_http_imgpos: resb 64
+g_http_imgpos_valid: resb 64
+g_http_nested: resb 64
+g_wts2_present: resb 64
+http_active_slot: resb 64
+http_aud_blen: resb 64
+http_aud_bptr: resb 64
+http_req_model: resb 64
+http_tools_allowed: resb 64
+http_x_endpoint_len: resb 64
+http_x_endpoint_ptr: resb 64
+http_x_reset: resb 64
+http_x_sha_len: resb 64
+http_x_sha_ptr: resb 64
+k_agent_sys_prompt: resb 64
+llm_info_cur: resb 64
+mux_assign_scratch: resb 64
+mux_gmmu_ctx: resb 64
+mux_map_fn: resb 64
+mux_route_published_slot: resb 64
+mux_sys_va_off: resb 64
+mux_total_pages: resb 64
+nested_save_genbuf: resb 64
+nested_save_msgs: resb 64
+nested_save_tcbuf: resb 64
+nested_save_tokids: resb 64
+nested_scalars: resb 64
+q35_env: resb 64
+q35_hud_metrics: resb 64
+q35_syspool_pa: resb 64
+seqb_bat_ids: resb 64
+seqb_bat_nextA: resb 64
+seqb_bat_out: resb 64
+seqb_batched: resb 64
+seqb_cur_tok: resb 64
+seqb_done: resb 64
+seqb_gen_buf: resb 64
+seqb_gen_len: resb 64
+seqb_generated: resb 64
+seqb_ids: resb 64
+seqb_last_token: resb 64
+seqb_max_tokens: resb 64
+seqb_msg_count: resb 64
+seqb_msgs: resb 64
+seqb_posA: resb 64
+seqb_posB: resb 64
+seqb_prompt_total: resb 64
+seqb_req: resb 64
+seqb_started: resb 64
+seqb_tcb: resb 64
+seqb_utf8_len: resb 64
+seqb_valid: resb 64
+sha_out: resb 64
+slot_va_off: resb 64
+slot_vram_quota_pg: resb 64
+slot_vram_used_pg: resb 64
+vram_page_bitmap: resb 64
+vram_page_owner: resb 64
+adm_path_slot: resb 64
+dhcp_bcast: resb 64
+dhcp_offered_gw: resb 64
+dhcp_offered_ip: resb 64
+dhcp_offered_mask: resb 64
+dhcp_server_ip: resb 64
+dhcp_state: resb 64
+dhcp_xid: resb 64
+http_cur_tcb: resb 64
+http_gen_buf: resb 64
+http_gen_fn: resb 64
+http_gen_len: resb 64
+http_gen_req: resb 64
+http_gen_stats: resb 64
+http_hdr_buf: resb 64
+http_json_key: resb 64
+http_json_val: resb 64
+http_msg_text_buf: resb 64
+http_msg_text_cur: resb 64
+http_msgs: resb 64
+http_outer_tcb: resb 64
+http_req_count: resb 64
+http_req_max_tokens: resb 64
+http_req_msg_count: resb 64
+http_req_stream: resb 64
+http_resp_buf: resb 64
+http_sse_buf: resb 64
+http_token: resb 64
+http_utf8_carry: resb 64
+http_utf8_len: resb 64
+llm_ops_table: resb 64
+net_arp_table: resb 64
+net_arp_tx_buf: resb 64
+net_dhcp_buf: resb 64
+net_dhcp_ok: resb 64
+net_fmt_buf: resb 64
+net_gw: resb 64
+net_icmp_buf: resb 64
+net_in_infer: resb 64
+net_ip: resb 64
+net_ip_id: resb 64
+net_ip_tx_buf: resb 64
+net_mac: resb 64
+net_mask: resb 64
+net_name_ptr: resb 64
+net_pci_id: resb 64
+net_pm_ticks: resb 64
+net_rx_cur_len: resb 64
+net_rx_frame_buf: resb 64
+net_rx_pkts: resb 64
+net_tcp_conns: resb 64
+net_tcp_rx_bufs: resb 64
+net_tcp_seg_buf: resb 64
+net_tcp_tx_bufs: resb 64
+net_tsc_base: resb 64
+net_tsc_per_ms: resb 64
+net_tx_bufs: resb 64
+net_tx_cur: resb 64
+net_tx_frame_buf: resb 64
+net_tx_pkts: resb 64
+net_udp_tx_buf: resb 64
+net_up: resb 64
+sha_h: resb 64
+sha_w: resb 64

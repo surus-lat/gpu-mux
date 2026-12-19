@@ -36,6 +36,15 @@ verify: $(BUILD)/qwen35
 	python3 tests/verify_sass.py $(BUILD)/sm86.bin $(BUILD)/sm86.dis
 	! readelf -l $(BUILD)/qwen35 | grep INTERP
 	wc -c $(BUILD)/sm86.bin $(BUILD)/qwen35
+.PHONY: test-emu test-gguf-ple
+test-emu:
+	$(MAKE) -C ../dense build/kernels_sm86.o
+	python3 -B -m unittest -v tests/test_sass_emu.py
+
+test-gguf-ple: tests/test_gguf_ple.asm gguf_qwen35.asm | $(BUILD)
+	$(ASM) -o $(BUILD)/gguf-ple.o $<
+	ld -z noexecstack $(BUILD)/gguf-ple.o -o $(BUILD)/gguf-ple
+	timeout 10 $(BUILD)/gguf-ple
 GPU ?= 0
 .PHONY: test-max-seq-hint
 test-max-seq-hint: $(BUILD)/qwen35

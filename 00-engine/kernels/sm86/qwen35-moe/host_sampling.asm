@@ -14,6 +14,8 @@ sample_mass:    resq 262144
 sample_ids:     resd 262144
 sample_history: resd 65536
 sample_seen:    resd 8192
+alignb 64
+sample_logit_buf: resd 262144           ; host-RAM copy of the logits (see sample_logits)
 section .text
 
 sampling_decimal:
@@ -107,7 +109,30 @@ sample_logits:
     mov rdx,[vocab]
     shl rdx,2
     call gpu_dma_copy
-    mov r12,[stage]
+    ; [stage] is GPU memory seen through the PCIe BAR: every CPU load is a slow,
+    ; uncached bus read (dword loads made sampling ~10x slower than decoding).
+    ; Copy it once to RAM with 64-byte streaming loads, then work on the copy.
+    mov rsi,[stage]
+    lea rdi,[sample_logit_buf]
+    mov rcx,[vocab]
+    add rcx,15
+    shr rcx,4                           ; 64-byte blocks (vocab <= 262144)
+    jz .copy_done
+.copy:
+    movntdqa xmm0,[rsi]
+    movntdqa xmm1,[rsi+16]
+    movntdqa xmm2,[rsi+32]
+    movntdqa xmm3,[rsi+48]
+    movdqa [rdi],xmm0
+    movdqa [rdi+16],xmm1
+    movdqa [rdi+32],xmm2
+    movdqa [rdi+48],xmm3
+    add rsi,64
+    add rdi,64
+    dec rcx
+    jnz .copy
+.copy_done:
+    lea r12,[sample_logit_buf]
     mov r13d,[vocab]
     cmp dword [repeat_penalty],0x3f800000
     je .heap

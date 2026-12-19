@@ -2308,6 +2308,30 @@ agent_run_steps:
 .dec_lp:
     cmp r13d,[llm_info_cur+LLM_INFO_TOK_IM_END]
     je .step_eos
+    mov eax,[llm_info_cur+LLM_INFO_TOK_EOS]
+    test eax,eax
+    jz .dec_eos0
+    cmp r13d,eax
+    je .step_eos
+.dec_eos0:
+    cmp byte [ag_dbg_eos],0
+    je .dec_nodbg
+    mov rax,[rsp+32]
+    cmp rax,16
+    jae .dec_nodbg
+    lea rdi,[k_hndbgD]
+    call hndbg_puts
+    mov eax,r13d
+    call hndbg_hex32
+    lea rdi,[k_hndbgE]
+    call hndbg_puts
+    mov eax,[llm_info_cur+LLM_INFO_TOK_EOS]
+    call hndbg_hex32
+    lea rdi,[k_hndbgF]
+    call hndbg_puts
+    mov eax,[llm_info_cur+LLM_INFO_TOK_IM_END]
+    call hndbg_hex32
+.dec_nodbg:
 
     ; In TUI mode: cleanly close visible violet [THINK] block on </think> token!
     cmp dword [rsp+40],0

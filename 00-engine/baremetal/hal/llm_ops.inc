@@ -46,6 +46,7 @@
 %define LLM_INFO_KV_MB          88      ; u64 -> KV cache MiB
 %define LLM_INFO_TOK_TR_OPEN    96      ; u32 -> optional <tool_response> special token ID
 %define LLM_INFO_TOK_TR_CLOSE   100     ; u32 -> optional </tool_response> special token ID
+%define LLM_INFO_TOK_EOS       104      ; u32 -> GGUF eos token ID (0 = none)
 %define LLM_INFO_SIZE           128
 
 ; Chat family IDs (shared with os/chat_families.inc)

@@ -431,6 +431,7 @@ agent_effort:       resb 1
 ag_in_think:        resb 1
 ag_coding_shown:    resb 1
 ag_step_http:       resb 1
+ag_dbg_eos:         resb 1
 agent_http_tools:   resb 1
 wm_str_buf:         resb 128
 agent_fam_ptr:      resq 1

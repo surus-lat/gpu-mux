@@ -137,6 +137,7 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define LLM_INFO_KV_MB          88
 %define LLM_INFO_TOK_TR_OPEN    96
 %define LLM_INFO_TOK_TR_CLOSE   100
+%define LLM_INFO_TOK_EOS       104
 
 global bm_qwen35_entry
 global sys_write_all
@@ -43063,6 +43064,8 @@ bm_llm_get_info:
     mov [rdi+LLM_INFO_TOK_TR_OPEN],eax
     mov eax,[bm_tok_tr_close]
     mov [rdi+LLM_INFO_TOK_TR_CLOSE],eax
+    mov eax,[tok_eos]
+    mov [rdi+LLM_INFO_TOK_EOS],eax
     ret
 
 bm_prefill_ids:

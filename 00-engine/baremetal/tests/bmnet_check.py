@@ -1,12 +1,15 @@
 """Check a running bmnet LAN API from the host: /health, /v1/models (with and
 without the bearer token) and /v1/chat/completions against the mock engine,
-as JSON and as SSE.
+as JSON and as SSE, plus the web UI root.
 
 usage: bmnet_check.py BASE_URL (--token HEX | --log SERIAL_LOG) [--host HOST]
 
 BASE_URL  e.g. http://192.0.2.10:8080, or http://127.0.0.1:18080 for QEMU
 --token   the 32-hex boot token shown on the console after "NET: Bearer"
---log     a serial transcript to take the token and the guest address from
+--log     a serial transcript to take the token and the guest address from.
+          Both lines exist only once the stack is UP: "NET: Bearer <32hex>"
+          needs hardware entropy, "NET: http://IP:8080/" needs an IPv4 address
+          (DHCP or the static fallback). Missing lines fail cleanly, no crash.
 --host    Host header (default: the address and port of BASE_URL, or from
           --log the "NET: http://IP:8080/" line); the server checks it
 Prints one line per check; exit status 1 if any check fails.
@@ -28,8 +31,10 @@ a = ap.parse_args()
 token, host = a.token, a.host
 if a.log:
     text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", open(a.log, "rb").read().decode("latin-1"))
-    token = token or re.search(r"NET: Bearer ([0-9a-f]{32})", text).group(1)
-    host = host or re.search(r"NET: http://([0-9.]+):8080/", text).group(1) + ":8080"
+    m = re.search(r"NET: Bearer ([0-9a-f]{32})", text)
+    token = token or (m.group(1) if m else None)
+    m = re.search(r"NET: http://([0-9.]+):8080/", text)
+    host = host or (m.group(1) + ":8080" if m else None)
 host = host or urllib.parse.urlparse(a.base).netloc
 failed = 0
 
@@ -54,11 +59,16 @@ def check(name, ok, detail):
     global failed
     failed += not ok
     print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}")
-
-
 prompt = "What is the capital of France?"
 st, body = call("GET", "/health", auth=False)
 check("GET /health", st == 200 and json.loads(body) == {"status": "ok"}, f"{st} {body}")
+st, body = call("GET", "/", auth=False)
+check("GET / (web UI)", st == 200 and "<html" in body.lower(), f"{st} {len(body)} bytes")
+if not token:
+    check("serial token", False, "no 'NET: Bearer <32hex>' line; hardware entropy unavailable")
+    st, body = call("GET", "/v1/models", auth=False)
+    check("GET /v1/models without token", st == 401, f"{st}")
+    sys.exit(1 if failed else 0)
 st, body = call("GET", "/v1/models", auth=False)
 check("GET /v1/models without token", st == 401, f"{st}")
 st, body = call("GET", "/v1/models")

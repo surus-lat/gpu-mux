@@ -22,16 +22,31 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from quant_k import quantize_q4k_rows
+
+QUANT = sys.argv[1] if len(sys.argv) > 1 else "q8"
+assert QUANT in ("q8", "q4k"), QUANT
+
 SRC_DIR = Path.home() / "models/granite-docling"
-OUT = Path.home() / "gpu-mux/00-engine/baremetal/build/Granite-Docling-text-q8_0.gguf"
+OUT = Path.home() / ("gpu-mux/00-engine/baremetal/build/Granite-Docling-text-"
+                     + ("q4_k" if QUANT == "q4k" else "q8_0") + ".gguf")
 
 DIM, FF, NL, NH, NKV, HDIM, VOCAB = 2048, 8192, 24, 16, 4, 128, 133800
 EMB_MUL = 12.0
 RES_MUL = 0.22
 Q_FOLD = 1.0 / 128.0 * (128.0 ** 0.5)  # attention_multiplier * sqrt(hdim)
 
-GGUF_F32, GGUF_Q8 = 0, 8
+GGUF_F32, QTYPE, GGUF_Q4K = 0, 8, 12
+QTYPE = GGUF_Q4K if QUANT == "q4k" else GGUF_Q8
+FILE_TYPE = 14 if QUANT == "q4k" else 7
 ALIGN = 32
+
+
+def quantize_rows(mat_f32: np.ndarray) -> bytes:
+    if QUANT == "q4k":
+        return quantize_q4k_rows(np.ascontiguousarray(mat_f32))
+    return quantize_q8_0_rows(mat_f32)
 
 
 def bf16_to_f32(raw: bytes) -> np.ndarray:
@@ -125,7 +140,7 @@ def main():
     plan = []
     plan.append(("output_norm.weight", [DIM], GGUF_F32,
                  lambda: f32_tensor("model.text_model.norm.weight").tobytes()))
-    plan.append(("token_embd.weight", [DIM, VOCAB], GGUF_Q8, "embed"))
+    plan.append(("token_embd.weight", [DIM, VOCAB], QTYPE, "embed"))
 
     def add(name, dims, ttype, spec):
         plan.append((name, dims, ttype, spec))
@@ -135,21 +150,21 @@ def main():
         g = f"blk.{i}"
         add(f"{g}.attn_norm.weight", [DIM], GGUF_F32,
             (lambda p=p: f32_tensor(p + ".input_layernorm.weight").tobytes()))
-        add(f"{g}.attn_q.weight", [DIM, 2 * DIM], GGUF_Q8,
+        add(f"{g}.attn_q.weight", [DIM, 2 * DIM], QTYPE,
             (lambda p=p: ("q", p + ".self_attn.q_proj.weight")))
-        add(f"{g}.attn_k.weight", [DIM, NKV * HDIM], GGUF_Q8,
+        add(f"{g}.attn_k.weight", [DIM, NKV * HDIM], QTYPE,
             (lambda p=p: ("plain", p + ".self_attn.k_proj.weight")))
-        add(f"{g}.attn_v.weight", [DIM, NKV * HDIM], GGUF_Q8,
+        add(f"{g}.attn_v.weight", [DIM, NKV * HDIM], QTYPE,
             (lambda p=p: ("plain", p + ".self_attn.v_proj.weight")))
-        add(f"{g}.attn_output.weight", [DIM, DIM], GGUF_Q8,
+        add(f"{g}.attn_output.weight", [DIM, DIM], QTYPE,
             (lambda p=p: ("res", p + ".self_attn.o_proj.weight")))
         add(f"{g}.post_attention_norm.weight", [DIM], GGUF_F32,
             (lambda p=p: f32_tensor(p + ".post_attention_layernorm.weight").tobytes()))
-        add(f"{g}.ffn_gate.weight", [DIM, FF], GGUF_Q8,
+        add(f"{g}.ffn_gate.weight", [DIM, FF], QTYPE,
             (lambda p=p: ("plain", p + ".mlp.gate_proj.weight")))
-        add(f"{g}.ffn_up.weight", [DIM, FF], GGUF_Q8,
+        add(f"{g}.ffn_up.weight", [DIM, FF], QTYPE,
             (lambda p=p: ("plain", p + ".mlp.up_proj.weight")))
-        add(f"{g}.ffn_down.weight", [FF, DIM], GGUF_Q8,
+        add(f"{g}.ffn_down.weight", [FF, DIM], QTYPE,
             (lambda p=p: ("res", p + ".mlp.down_proj.weight")))
 
     def produce(spec):
@@ -162,7 +177,7 @@ def main():
                 off = base + s0 + r0 * DIM * 2
                 raw = bytes(mm[off: off + rows * DIM * 2])
                 mat = bf16_to_f32(raw).reshape(rows, DIM) * EMB_MUL
-                out += quantize_q8_0_rows(mat)
+                out += quantize_rows(mat)
             return bytes(out)
         result = spec()  # lambda -> bytes (norms) or (kind, hf_name) tuple
         if isinstance(result, bytes):
@@ -182,7 +197,7 @@ def main():
             mat = np.concatenate([blocks, zeros], axis=1).reshape(heads * 2 * hd, mat.shape[1])
         elif kind == "res":
             mat = mat * RES_MUL
-        return quantize_q8_0_rows(np.ascontiguousarray(mat))
+        return quantize_rows(mat)
 
     # ---- write GGUF ----
     def kv(w: GGUFWriter):
@@ -194,9 +209,9 @@ def main():
         def key(k, t): w.put_str(k); u32(t)
         S, U, F, B, A = 8, 4, 6, 7, 9
         key("general.architecture", S); string("granite")
-        key("general.name", S); string("Granite-Docling-v2-2B-text-q8_0")
+        key("general.name", S); string("Granite-Docling-v2-2B-text-" + ("q4_k" if QUANT == "q4k" else "q8_0"))
         key("general.alignment", U); u32(ALIGN)
-        key("general.file_type", U); u32(7)
+        key("general.file_type", U); u32(FILE_TYPE)
         key("granite.block_count", U); u32(NL)
         key("granite.embedding_length", U); u32(DIM)
         key("granite.feed_forward_length", U); u32(FF)

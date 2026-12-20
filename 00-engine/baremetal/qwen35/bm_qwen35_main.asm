@@ -42787,6 +42787,23 @@ k_coh_embw: db 'token_embd.weight',0
 k_coh_decfnw: db 'dec.final_norm.weight',0
 k_tok_key: db 'tokenizer.ggml.tokens',0
 section .text
+; ---- coh_gq4_scan: set coh_gq4=1 iff any parsed tensor is Q4_K (type 12) ----
+; Q8 cohere files stay on the Q8 gemv path; requantized Q4_K files flip it.
+coh_gq4_scan:
+    mov dword [coh_gq4],0
+    mov r14,[tensor_count]
+    lea r15,[tensor_index]
+.cg4_lp:
+    cmp dword [r15+tensor.type],12
+    je .cg4_hit
+    add r15,tensor_size
+    dec r14
+    jnz .cg4_lp
+    ret
+.cg4_hit:
+    mov dword [coh_gq4],1
+    ret
+
 cohere_entry:
     mov dword [coh_from_boot],1
     cld
@@ -42795,6 +42812,7 @@ cohere_entry:
     push r13
     push r14
     push r15
+    call coh_gq4_scan
     ; resolve tensor data pointers (RAM-mode file_base)
     lea rdi,[k_coh_fb_name]
     call gg_tensor
@@ -42881,6 +42899,7 @@ coh_cores_setup:
     add r14,r13
     mov [file_end],r14
     call gg_parse_at
+    call coh_gq4_scan
     lea rdi,[k_coh_fb_name]
     call gg_tensor
     mov rax,[rax+tensor.offset]
@@ -42959,6 +42978,7 @@ coh_cores_setup:
 
 coh_cores_entry:
     mov byte [coh_mode],1
+    call coh_gq4_scan
     jmp coh_transcribe_entry
 
 coh_transcribe_entry:
@@ -45500,6 +45520,13 @@ coh_gemv:
     mov eax,[coh_gk_stride]
     test eax,eax
     jnz .cg_stride_ok
+    cmp dword [coh_gq4],0
+    je .cg_q8_stride
+    mov eax,[coh_gk]
+    shr eax,8
+    imul eax,144
+    jmp .cg_stride_ok
+.cg_q8_stride:
     mov eax,[coh_gk]
     shr eax,5
     imul eax,34
@@ -45511,11 +45538,18 @@ coh_gemv:
     mov [grid_y],eax
     mov dword [grid_z],1
     mov dword [k_block_x],128
-    mov dword [k_regs],64
     mov dword [k_shmem],1024
     mov dword [k_smem_cfg],9
     mov dword [k_prefetch],4096
+    cmp dword [coh_gq4],0
+    je .cg_launch_q8
+    mov dword [k_regs],48
+    mov edi,k_gemv_q4k_1w
+    jmp .cg_launch
+.cg_launch_q8:
+    mov dword [k_regs],64
     mov edi,k_gemv_q8_1w
+.cg_launch:
     mov esi,[coh_gm]
     shr esi,2
     call launch_ex
@@ -45878,13 +45912,26 @@ coh_gemv_splitk:
     jmp .sk_b
 .sk_launch:
     mov eax,[coh_gkorig]
+    cmp dword [coh_gq4],0
+    je .sk_str_q8
+    shr eax,8
+    imul eax,144
+    jmp .sk_str_ok
+.sk_str_q8:
     shr eax,5
     imul eax,34
+.sk_str_ok:
     mov [coh_gk_stride],eax
     mov dword [coh_gk],1024
     mov rax,[coh_gw0]
     mov edx,[coh_sk_s]
+    cmp dword [coh_gq4],0
+    je .sk_off_q8
+    imul edx,576
+    jmp .sk_off_ok
+.sk_off_q8:
     imul edx,1088
+.sk_off_ok:
     add rax,rdx
     mov [coh_gw],rax
     mov rax,[coh_sx_ptr]

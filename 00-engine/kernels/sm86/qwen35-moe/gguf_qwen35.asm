@@ -283,6 +283,7 @@ coh_w_attnv: resq 1
 coh_w_attno: resq 1
 coh_gkorig: resd 1
 coh_gk_stride: resd 1
+coh_gq4: resd 1
 coh_gflags: resd 1
 coh_sk_s: resd 1
 coh_sk_b: resd 1

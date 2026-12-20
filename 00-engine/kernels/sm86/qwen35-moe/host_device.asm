@@ -285,6 +285,8 @@ section .text
 submit_and_wait:
     push rbx
     mov rbx,rdi
+    mov rax,[ctrl]
+    mov qword [rax+0x2010],0
     mov rdi,[ctrl]
     add rdi,0x1000
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
@@ -301,7 +303,7 @@ submit_and_wait:
     mov esi,8
     call gpu_submit_compute
     mov rdi,[ctrl]
-    add rdi,0x2000
+    add rdi,0x2010
     mov rsi,[sequence]
     call gpu_wait_u64
     pop rbx
@@ -322,7 +324,7 @@ flush_graph:
     mov dword [rbx+44],QMD_DW11_SYSMEMBAR
     inc qword [sequence]
     mov rax,[ctrl]
-    add rax,0x2000
+    add rax,0x2010
     mov [rbx+96],eax
     shr rax,32
     or eax,QMD_REL0_FLAGS_64B
@@ -492,6 +494,8 @@ run_static_pool:
 submit_decode_and_wait:
     push rbx
     mov rbx,rdi
+    mov rax,[ctrl]
+    mov qword [rax+0x2000],0
     mov rdi,[ctrl]
     add rdi,0x1000
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)

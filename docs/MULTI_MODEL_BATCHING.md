@@ -792,4 +792,31 @@ verification.
 - **Flush stalls nested**: submits desde contexto handler anidado
   agotan el timeout de semaforo (~21 s c/u) en algunos boots y el
   canal queda lento despues; en el loop del agente senalizan al
-  instante. Sin causa raiz; el gate env+392 sigue OFF.
+  instante. Ver seccion siguiente (run6 + fixes 1/2).
+
+### Flush stalls nested: corrida de marcadores (run6) y fixes probados
+
+- **run6 (marcadores, build no commiteado)**: el primer flush
+  anidado es la migracion k_vit_add, que expira con pend=48 a los
+  45e9 ciclos (~21 s de m2_wait_u64); el canal quedo drenado
+  (gpput==gpget) y el slot del semaforo tenia basura
+  (0x7320003D74677420, no un contador). Despues, todos los waits
+  (anidados y del loop del agente) expiran; DSTMO=266 explica los
+  75.7 s de SINGLE_C por expiracion de bounded-spin, no por canal
+  muerto.
+- **Fix 1 (semaphore dedicado)**: slot propio de flush en
+  [ctrl]+0x2010 (release/wait separados del slot del agente) +
+  pre-arm de ambos slots a 0 antes de cada submit. HW con SEQB ON
+  confirmado: B 117.7 s / A 150.9 s / SINGLE_C 69.1 s - sin efecto.
+- **Fix 2 (wbinvd)**: flush de caches tras las inicializaciones lazy
+  del path seq (fill de seq_zero, copia de token_ids): B 117.5 s /
+  A 149.7 s / SINGLE_C 69.1 s - sin efecto. Descarta visibilidad de
+  caches como causa.
+- **Lectura (PARCIAL)**: no es backlog, ni orden, ni canal muerto
+  (los releases si disparan: tarde, y alguna vez con datos
+  corruptos). Los flushes del path seq (migracion k_vit_add + rounds
+  en modo seq) son intrinsecamente ~20 s por flush en los boots
+  afectados, rozando el budget de 21 s de m2_wait_u64; la
+  degradacion post-par (SINGLE_C 69 s, output repetitivo) viene del
+  estado seq leftover. Abierta: timing por QMD del graph de
+  migracion para separar copy engine vs compute.

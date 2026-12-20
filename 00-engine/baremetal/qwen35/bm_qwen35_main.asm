@@ -268,7 +268,7 @@ bm_qwen35_entry:
     call gg_parse_ple_mem
 .bm_no_ple:
     mov rax,[bm_env_ptr]
-    cmp qword [rax+384],0
+    cmp qword [rax+400],0
     je .cores_skip
     call coh_cores_setup
 .cores_skip:
@@ -42839,7 +42839,7 @@ cohere_entry:
     mov eax,[rax+8]
     call eng_hex32
 ; ---- coh_cores_setup: Cohere co-residence on a text boot ----
-; env+384/392 = Cohere GGUF fully in UEFI RAM. Parse it, resolve its tensors
+; env+400/408 = Cohere GGUF fully in UEFI RAM. Parse it, resolve its tensors
 ; and token offsets while its state is live, park the cohere index in the
 ; shadow, restore the main parser state, then publish the audio contract
 ; (+304/312/336/344/352/376) WITHOUT +360 so the chat OS keeps running.
@@ -42874,8 +42874,8 @@ coh_cores_setup:
     movzx eax,byte [is_cohere]
     mov [main_is_cohere],al
     mov rax,[bm_env_ptr]
-    mov r12,[rax+384]
-    mov r13,[rax+392]
+    mov r12,[rax+400]
+    mov r13,[rax+408]
     mov [file_base],r12
     mov r14,r12
     add r14,r13

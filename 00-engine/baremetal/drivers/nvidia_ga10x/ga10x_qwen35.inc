@@ -239,7 +239,7 @@ load_qwen35_payloads:
     ; vis slot is a generic blob (vision GGUF or WAV test blob): no magic check here,
     ; consumers validate their own format (engine GGUF parser / RIFF walk).
 .vis_done:
-    ; Optional fifth superblock slot (Cohere co-residence): env+384/+392.
+    ; Optional fifth superblock slot (Cohere co-residence): env+384 wcache gate + env+400/+408.
     ; Old ISOs carry zeros here -> size 0 -> skipped (retrocompatible).
     cmp qword [q35_coh_size],0
     je .coh_done
@@ -472,12 +472,15 @@ ga102_run_qwen35:
     lea rbx,[q35_env]
     mov qword [rbx+384],0
     mov qword [rbx+392],0
+    mov qword [rbx+400],0
+    mov qword [rbx+408],0
     cmp qword [q35_coh_size],0
     je .coh_absent
+    mov qword [rbx+384],1
     mov rax,[q35_coh_pa]
-    mov [rbx+384],rax
+    mov [rbx+400],rax
     mov rax,[q35_coh_size]
-    mov [rbx+392],rax
+    mov [rbx+408],rax
 .coh_absent:
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax

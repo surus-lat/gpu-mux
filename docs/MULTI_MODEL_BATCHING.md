@@ -768,3 +768,28 @@ gpumux-granite-batched.iso (granite-only batched demo).
 Still pending: prep/round flush-stall root cause, qwen35 seq
 variants, cohere concurrent transcribe vs chat, vision output-level
 verification.
+
+### Pendientes atacados 2026-12-20 (sin cierre completo)
+
+- **Bloque 2 HW**: bootprobe verde repetido con la EFI upstream
+  (restore BAR1 real ejercitado en cada boot GSP con GOP sano;
+  readback de registros BAR0 imposible via QMP xp sobre MMIO).
+  xHCI HID: el driver bindea PCHs Intel; QEMU no emula ese PCI ID
+  ("USB: no xHCI controller found" aun con qemu-xhci+hub+kbd) ->
+  validacion solo en HW real Intel. bmnet (SNP): bootea y anuncia
+  "Serving on port 8080" en QEMU y en VM106/LAN real, pero su DHCP
+  cierra OFFLINE en ambos entornos (incompatibilidad del stack SNP
+  upstream con estos OVMF; el stack de red propio de gpu-mux si
+  completa DHCP en los mismos entornos). USB GPT boot: requiere
+  .asmbin, no disponible -> diferido.
+- **Vision output-level**: path HTTP imagen funciona a nivel
+  protocolo (image_url -> pipeline ViT/connector inyecta -> chat
+  200). No se logro OCR semantico: imagenes 512x512 no entran en
+  el cap RX (96 KiB; subirlo a 1.5 MiB rompe la auth en boots de
+  test), canvas 128/144px ejecuta pero el modelo no lee el texto
+  (salidas degeneradas, VP en cero en un dump). Queda como
+  pendiente de features/calidad, no de plumbing.
+- **Flush stalls nested**: submits desde contexto handler anidado
+  agotan el timeout de semaforo (~21 s c/u) en algunos boots y el
+  canal queda lento despues; en el loop del agente senalizan al
+  instante. Sin causa raiz; el gate env+392 sigue OFF.

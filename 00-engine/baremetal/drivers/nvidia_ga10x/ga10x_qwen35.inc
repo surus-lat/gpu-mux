@@ -132,9 +132,14 @@ load_qwen35_payloads:
     mov [q35_vis_size],rax
     mov rax,[q35_sb_buf+64]
     mov [q35_vis_off],rax
+    mov rax,[q35_sb_buf+72]
+    mov [q35_coh_size],rax
+    mov rax,[q35_sb_buf+80]
+    mov [q35_coh_off],rax
     mov qword [q35_ple_pa],0
     mov qword [q35_wts2_pa],0
     mov qword [q35_vis_pa],0
+    mov qword [q35_coh_pa],0
 
     say k_q35_loading
     mov rax,[q35_gguf_size]
@@ -234,6 +239,27 @@ load_qwen35_payloads:
     ; vis slot is a generic blob (vision GGUF or WAV test blob): no magic check here,
     ; consumers validate their own format (engine GGUF parser / RIFF walk).
 .vis_done:
+    ; Optional fifth superblock slot (Cohere co-residence): env+384/+392.
+    ; Old ISOs carry zeros here -> size 0 -> skipped (retrocompatible).
+    cmp qword [q35_coh_size],0
+    je .coh_done
+    mov rdx,[q35_coh_size]
+    add rdx,65535
+    shr rdx,12
+    xor edi,edi
+    mov esi,2
+    lea rcx,[q35_coh_pa]
+    boot_call 40
+    checked
+    mov r15,[q35_coh_pa]
+    mov rbx,[q35_coh_size]
+    mov rdx,[q35_coh_off]
+    call .stream_bio_region
+    call nl
+    mov rax,[q35_coh_pa]
+    cmp dword [rax],0x46554747
+    jne fail
+.coh_done:
     ret
 
 ; Stream RBX bytes from ISO byte offset RDX -> RAM R15 using BlockIO R12/R13/R14.
@@ -446,6 +472,13 @@ ga102_run_qwen35:
     lea rbx,[q35_env]
     mov qword [rbx+384],0
     mov qword [rbx+392],0
+    cmp qword [q35_coh_size],0
+    je .coh_absent
+    mov rax,[q35_coh_pa]
+    mov [rbx+384],rax
+    mov rax,[q35_coh_size]
+    mov [rbx+392],rax
+.coh_absent:
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

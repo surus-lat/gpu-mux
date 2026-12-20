@@ -78,6 +78,19 @@ blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1
 blob_hdr: resq 4
+; --- Co-residence (Cohere slot on a text boot): dual parser state ---
+coh_mode: resb 1
+tmp_index: resb MAX_TENSORS * tensor_size
+shadow_index: resb MAX_TENSORS * tensor_size
+tmp_meta: resq MAX_META * 2
+main_tc: resq 1
+main_mc: resq 1
+main_data_base: resq 1
+main_file_base: resq 1
+main_file_end: resq 1
+main_is_cohere: resb 1
+shadow_tc: resq 1
+shadow_data_base: resq 1
 coh_fb_ptr: resq 1
 coh_win_ptr: resq 1
 coh_tw_ptr: resq 1
@@ -798,6 +811,13 @@ gg_meta:
     mov r10d,16
     jmp gg_lookup
 gg_tensor:
+    cmp byte [coh_mode],0
+    je .gt_main
+    lea r8,[shadow_index]
+    mov r9,[shadow_tc]
+    mov r10d,tensor_size
+    jmp gg_lookup
+.gt_main:
     lea r8,[tensor_index]
     mov r9,[tensor_count]
     mov r10d,tensor_size

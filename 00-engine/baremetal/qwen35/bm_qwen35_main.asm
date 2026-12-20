@@ -267,7 +267,11 @@ bm_qwen35_entry:
     je .bm_no_ple
     call gg_parse_ple_mem
 .bm_no_ple:
-
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+384],0
+    je .cores_skip
+    call coh_cores_setup
+.cores_skip:
     lea rdi,[k_bm_init]
     call sys_write_str
     call graph_init
@@ -42834,6 +42838,129 @@ cohere_entry:
     mov rax,[coh_tw_ptr]
     mov eax,[rax+8]
     call eng_hex32
+; ---- coh_cores_setup: Cohere co-residence on a text boot ----
+; env+384/392 = Cohere GGUF fully in UEFI RAM. Parse it, resolve its tensors
+; and token offsets while its state is live, park the cohere index in the
+; shadow, restore the main parser state, then publish the audio contract
+; (+304/312/336/344/352/376) WITHOUT +360 so the chat OS keeps running.
+; coh_mode=1 routes gg_tensor and the coh staging helpers to the shadow.
+coh_cores_setup:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+    mov rcx,[tensor_count]
+    imul rcx,tensor_size
+    lea rdi,[tmp_index]
+    lea rsi,[tensor_index]
+    rep movsb
+    mov rax,[tensor_count]
+    mov [main_tc],rax
+    mov rax,[meta_count]
+    mov [main_mc],rax
+    mov rcx,[meta_count]
+    shl rcx,4
+    lea rdi,[tmp_meta]
+    lea rsi,[metadata]
+    rep movsb
+    mov rax,[data_base]
+    mov [main_data_base],rax
+    mov rax,[file_base]
+    mov [main_file_base],rax
+    mov rax,[file_end]
+    mov [main_file_end],rax
+    movzx eax,byte [is_cohere]
+    mov [main_is_cohere],al
+    mov rax,[bm_env_ptr]
+    mov r12,[rax+384]
+    mov r13,[rax+392]
+    mov [file_base],r12
+    mov r14,r12
+    add r14,r13
+    mov [file_end],r14
+    call gg_parse_at
+    lea rdi,[k_coh_fb_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_fb_ptr],rax
+    lea rdi,[k_coh_win_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_win_ptr],rax
+    lea rdi,[k_coh_tw_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_tw_ptr],rax
+    mov rax,[data_base]
+    mov [shadow_data_base],rax
+    call coh_tok_build_offsets
+    mov rcx,[tensor_count]
+    imul rcx,tensor_size
+    lea rdi,[shadow_index]
+    lea rsi,[tensor_index]
+    rep movsb
+    mov rax,[tensor_count]
+    mov [shadow_tc],rax
+    lea rdi,[tensor_index]
+    lea rsi,[tmp_index]
+    rep movsb
+    mov rax,[main_tc]
+    mov [tensor_count],rax
+    mov rax,[main_mc]
+    mov [meta_count],rax
+    mov ecx,[main_mc]
+    shl ecx,4
+    lea rdi,[metadata]
+    lea rsi,[tmp_meta]
+    rep movsb
+    mov rax,[main_data_base]
+    mov [data_base],rax
+    mov rax,[main_file_base]
+    mov [file_base],rax
+    mov rax,[main_file_end]
+    mov [file_end],rax
+    movzx eax,byte [main_is_cohere]
+    mov byte [is_cohere],al
+    mov rdi,80000
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_audio_ptr],rax
+    mov rdi,8192
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_text_ptr],rax
+    mov rdi,98304
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sess_ptr],rax
+    mov qword [coh_sess_len],0
+    mov rcx,[bm_env_ptr]
+    mov rax,[coh_audio_ptr]
+    mov [rcx+304],rax
+    mov qword [rcx+312],40000
+    lea rax,[coh_cores_entry]
+    mov [rcx+336],rax
+    mov rax,[coh_sess_ptr]
+    mov [rcx+344],rax
+    mov qword [rcx+352],0
+    mov qword [rcx+376],rax
+    mov byte [coh_mode],1
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+coh_cores_entry:
+    mov byte [coh_mode],1
+    jmp coh_transcribe_entry
+
 coh_transcribe_entry:
     ; ---- D7: X-Audio-Reset (env+368) -> fresh accumulator ----
     mov rax,[bm_env_ptr]
@@ -45291,7 +45418,14 @@ coh_ram_ptr:
     push rbx
     call gg_tensor
     mov rax,[rax+tensor.offset]
-    add rax,[data_base]
+    cmp byte [coh_mode],0
+    je .crp_db
+    mov rcx,[shadow_data_base]
+    jmp .crp_add
+.crp_db:
+    mov rcx,[data_base]
+.crp_add:
+    add rax,rcx
     pop rbx
     ret
 
@@ -45305,7 +45439,14 @@ coh_stage_w:
     cmp dword [coh_wcache_done],1
     je .sw_cached
     mov r12,[rax+tensor.offset]
-    add r12,[data_base]
+    cmp byte [coh_mode],0
+    je .sw_db
+    mov r13,[shadow_data_base]
+    jmp .sw_add
+.sw_db:
+    mov r13,[data_base]
+.sw_add:
+    add r12,r13
     mov r13,[rax+tensor.bytes]
     mov rdi,r13
     xor esi,esi
@@ -46360,7 +46501,14 @@ coh_stage_into:
     cmp dword [coh_wcache_done],1
     je .si_cached
     mov r12,[rax+tensor.offset]
-    add r12,[data_base]
+    cmp byte [coh_mode],0
+    je .si_db
+    mov r13,[shadow_data_base]
+    jmp .si_add
+.si_db:
+    mov r13,[data_base]
+.si_add:
+    add r12,r13
     mov r13,[rax+tensor.bytes]
     mov rdi,[stage]
     mov rsi,r12

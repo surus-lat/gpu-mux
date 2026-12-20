@@ -289,6 +289,9 @@ q35_wts2_off:   resq 1
 q35_vis_pa:     resq 1
 q35_vis_size:   resq 1
 q35_vis_off:    resq 1
+q35_coh_pa:     resq 1
+q35_coh_size:   resq 1
+q35_coh_off:    resq 1
 q35_gguf_vram:  resq 1
 q35_wts2_vram:  resq 1
 q35_vis_vram:   resq 1

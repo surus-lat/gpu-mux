@@ -1,7 +1,7 @@
 %define TCP_LISTEN_PORT     8080
 %define TCP_MAX_CONNS       32
 %define TCP_TCB_SIZE        64
-%define TCP_RX_BUF_CAP      98304       ; 96 KiB per connection (fits multi-turn JSON + <=2.5s WAV audio)
+%define TCP_RX_BUF_CAP      1114112     ; 1.0625 MiB per connection (multi-turn JSON + <=2.5s WAV + 512x512 PPM image_url b64 ~1.05 MB)
 %define TCP_TX_BUF_CAP      16384       ; 16 KiB sliding TX retransmit window
 %define TCP_MSS             1400        ; safe max payload per TX segment
 

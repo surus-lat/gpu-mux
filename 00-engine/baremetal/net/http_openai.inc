@@ -1665,11 +1665,10 @@ http_handle_chat:
 ; \r\n--boundary delimiter bounded by body end; WAV walk over fmt/data
 ; chunks (LIST/fact and odd sizes skipped by even-size padding).
 ;
-; Body cap note: requests live in the 24 KiB per-connection RX buffer
-; (TCP_RX_BUF_CAP = 24576, net/tcp_layout.inc); larger Content-Lengths are
-; rejected with 413 upstream BEFORE this handler runs, so a WAV reaching
-; here is <= ~24 KiB (under a second of 16 kHz PCM16 mono). Longer audio
-; needs an RX cap bump (engine-side / agent-A territory).
+; Body cap note: requests live in the per-connection RX buffer
+; (TCP_RX_BUF_CAP = 1114112, net/tcp_layout.inc); larger Content-Lengths are
+; rejected with 413 upstream BEFORE this handler runs (http_openai .length).
+; The cap fits a 512x512 PPM image_url body (~1.05 MB base64).
 ; ----------------------------------------------------------------------------
 http_audio_handle:
     push rbx

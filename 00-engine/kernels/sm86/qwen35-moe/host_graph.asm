@@ -3915,6 +3915,11 @@ bm_decode_batch2:
     mov [db2_outp],rsi
     mov [db2_posA],rdx
     mov [db2_posB],rcx
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+384],0
+    je .db2_dbgskip
+    mov byte [db2_dbg],1
+.db2_dbgskip:
     cmp byte [is_granite],0
     jne .db2_go
     mov eax,-1
@@ -4366,7 +4371,6 @@ bm_seq_smoke:
     mov rax,[bm_env_ptr]
     cmp qword [rax+384],0
     je .smk_ret
-    mov qword [rax+384],0
     push rbx
     push rbp
     push r12

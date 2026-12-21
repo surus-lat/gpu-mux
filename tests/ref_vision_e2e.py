@@ -333,6 +333,7 @@ def main():
             print(f"{name} step {s}: next={nxt} ({g.tokens[nxt]!r}) top3={top}", flush=True)
         txt = detok(g, gen)
         print(f"EXPECTED_{name}:", txt)
+        if isinstance(txt, bytes): txt = txt.decode()
         ok = txt == GOLDEN[name]
         if not np.allclose(imgfeat[0, :4], IMGFEAT_GOLDEN[name], atol=2e-6):
             ok = False; print(f"IMGFEAT[{name}] MISMATCH")

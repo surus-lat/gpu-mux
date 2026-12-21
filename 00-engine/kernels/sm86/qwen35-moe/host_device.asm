@@ -279,12 +279,28 @@ launch_ex:
 
 section .bss
 target_pool: resq 1
+dec_stale: resb 1          ; decode submit timed out: graph may be in flight
+dec_stale_seq: resq 1      ; sequence stamped on that decode submit
+fls_stale: resb 1          ; flush/submit_and_wait timed out
+fls_stale_seq: resq 1      ; sequence stamped on that flush submit
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
 submit_and_wait:
     push rbx
     mov rbx,rdi
+    cmp byte [fls_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2010
+    mov rsi,[fls_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [fls_stale],0
+.nodrain:
+    mov rax,[ctrl]
+    mov qword [rax+0x2010],0
     mov rdi,[ctrl]
     add rdi,0x1000
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
@@ -301,15 +317,33 @@ submit_and_wait:
     mov esi,8
     call gpu_submit_compute
     mov rdi,[ctrl]
-    add rdi,0x2000
+    add rdi,0x2010
     mov rsi,[sequence]
+    mov [fls_stale_seq],rsi
     call gpu_wait_u64
+    test eax,eax
+    jz .stale
+    mov byte [fls_stale],0
+    pop rbx
+    ret
+.stale:
+    mov byte [fls_stale],1
     pop rbx
     ret
 
 ; Submit a complete linked dynamic device graph from qmd_host -> qmd_pool.
 flush_graph:
     push rbx
+    cmp byte [dec_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2000
+    mov rsi,[dec_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [dec_stale],0
+.nodrain:
     mov rbx,[pending]
     test rbx,rbx
     jz .done
@@ -322,7 +356,7 @@ flush_graph:
     mov dword [rbx+44],QMD_DW11_SYSMEMBAR
     inc qword [sequence]
     mov rax,[ctrl]
-    add rax,0x2000
+    add rax,0x2010
     mov [rbx+96],eax
     shr rax,32
     or eax,QMD_REL0_FLAGS_64B
@@ -381,6 +415,16 @@ bake_decode_pool:
 run_decode_pool:
     push rbx
     push r12
+    cmp byte [fls_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2010
+    mov rsi,[fls_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [fls_stale],0
+.nodrain:
     mov r12d,edi
     cmp qword [position],1024
     setae al
@@ -492,6 +536,8 @@ run_static_pool:
 submit_decode_and_wait:
     push rbx
     mov rbx,rdi
+    mov rax,[ctrl]
+    mov qword [rax+0x2000],0
     mov rdi,[ctrl]
     add rdi,0x1000
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
@@ -525,8 +571,13 @@ submit_decode_and_wait:
     inc ecx
     cmp ecx,3000000
     jb .tw_lp
+    mov byte [dec_stale],1
+    mov [dec_stale_seq],rsi
+    xor eax,eax
     jmp .tw_done
 .tw_ok:
+    mov byte [dec_stale],0
+    mov eax,1
 .tw_done:
     pop rcx
     pop rbx

@@ -557,6 +557,8 @@ ppm_parse:
     jne .ppm_ret
     lea rsi,[rbx+2]
     xor r12d,r12d
+    mov dword [g_ppm_w],0
+    mov dword [g_ppm_h],0
 .ppm_loop:
 .ppm_skip:
     mov al,[rsi]
@@ -592,8 +594,19 @@ ppm_parse:
     jmp .ppm_dig
 .ppm_numdone:
     inc r12d
+    cmp r12d,1
+    jne .ppm_wh2
+    mov [g_ppm_w],eax
+    jmp .ppm_whn
+.ppm_wh2:
+    cmp r12d,2
+    jne .ppm_whn
+    mov [g_ppm_h],eax
+.ppm_whn:
     cmp r12d,3
     jb .ppm_loop
+    cmp eax,255
+    jne .ppm_ret
     mov al,[rsi]
     cmp al,13
     jne .ppm_nocr
@@ -611,6 +624,82 @@ ppm_parse:
     mov byte [g_ppm_ready],1
 .ppm_ret:
     pop r12
+    pop rbx
+    ret
+
+; ----------------------------------------------------------------------------
+; void ppm_rescale(void): nearest-neighbour rescale of the parsed P6 body
+; to a 512x512 canvas based at [g_ppm_data]. Requires g_ppm_ready=1,
+; w,h <= 512, (w,h) != (512,512). Each source row is copied to a scratch
+; row at body+788480 (buffer tail, 800000 bytes) before its dest row is
+; written: direct in-place copy IS unsafe for interleaved cases
+; (e.g. 511x512), the row scratch is not.
+; ----------------------------------------------------------------------------
+ppm_rescale:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rdi
+    push r8
+    cld
+    mov rbx,[g_ppm_data]
+    mov r12d,[g_ppm_w]
+    mov r13d,[g_ppm_h]
+    mov r14,rbx
+    lea r15,[rbx+788480]
+    xor ebp,ebp
+    mov r8d,-1
+.rs_y:
+    mov eax,ebp
+    imul eax,r13d
+    shr eax,9
+    cmp eax,r8d
+    je .rs_row
+    mov r8d,eax
+    mov edx,eax
+    imul edx,r12d
+    lea esi,[rdx+rdx]
+    add esi,edx
+    add rsi,rbx
+    mov rdi,r15
+    mov ecx,r12d
+    lea ecx,[rcx+rcx]
+    add ecx,r12d
+    rep movsb
+.rs_row:
+    xor ecx,ecx
+.rs_x:
+    mov eax,ecx
+    imul eax,r12d
+    shr eax,9
+    lea edx,[rax+rax]
+    add edx,eax
+    mov rsi,r15
+    add rsi,rdx
+    mov rdi,r14
+    mov dl,[rsi]
+    mov [rdi],dl
+    mov dl,[rsi+1]
+    mov [rdi+1],dl
+    mov dl,[rsi+2]
+    mov [rdi+2],dl
+    add r14,3
+    inc ecx
+    cmp ecx,512
+    jb .rs_x
+    inc ebp
+    cmp ebp,512
+    jb .rs_y
+    pop r8
+    pop rdi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     ret
 
@@ -47937,7 +48026,41 @@ bm_llm_prefill:
     push rbp
     mov rsi,[g_ppm_buf]
     call ppm_parse
+    cmp byte [g_ppm_ready],0
+    je .trig_geo
+    mov eax,[g_ppm_w]
+    mov edx,[g_ppm_h]
+    cmp eax,512
+    ja .trig_bad
+    cmp edx,512
+    ja .trig_bad
+    cmp eax,512
+    jne .trig_resc
+    cmp edx,512
+    jne .trig_resc
+.trig_geo:
     call vis_pipeline
+    jmp .trig_pops
+.trig_resc:
+    call ppm_rescale
+    call vis_pipeline
+    jmp .trig_pops
+.trig_bad:
+    mov byte [g_ppm_ready],0
+    mov byte [g_img_inject],0
+    mov al,'I'
+    call bm_emit_ser
+    mov al,'M'
+    call bm_emit_ser
+    mov al,'G'
+    call bm_emit_ser
+    mov eax,[g_ppm_w]
+    call eng_hex32
+    mov eax,[g_ppm_h]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.trig_pops:
     pop rbp
     pop rsi
     pop rdi

@@ -74,6 +74,8 @@ g_img_inject: resb 1
 g_ppm_buf: resq 1
 g_ppm_data: resq 1
 g_ppm_ready: resb 1
+g_ppm_w: resd 1
+g_ppm_h: resd 1
 blob_mode: resb 1
 blob_win: resq 1
 vram_blob: resb 1

@@ -101,7 +101,9 @@ def dec_forward(seq):
 
 # tokenizer tokens for detok (from hw2 ns? parse GGUF kv directly)
 import struct
-gg = open(HERE / "00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf", "rb")
+gg = open(__import__("os").environ.get(
+    "COHERE_GGUF",
+    str(Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf")), "rb")
 magic, ver, nt, nkv = struct.unpack("<IIQQ", gg.read(24))
 def rd_str(f):
     n, = struct.unpack("<Q", f.read(8)); return f.read(n).decode()

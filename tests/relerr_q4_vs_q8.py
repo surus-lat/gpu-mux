@@ -24,10 +24,11 @@ def parse(path):
     def rd_str():
         n, = struct.unpack("<Q", f.read(8)); return f.read(n).decode()
     def rd_val(t):
+        if t == 8:
+            n, = struct.unpack("<Q", f.read(8)); return f.read(n)
         if t == 9:
             et, n = struct.unpack("<IQ", f.read(12))
-            for _ in range(n): rd_val(et)
-            return None
+            return [rd_val(et) for _ in range(n)]
         sz = {0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}[t]
         return f.read(sz)
     for _ in range(nkv):

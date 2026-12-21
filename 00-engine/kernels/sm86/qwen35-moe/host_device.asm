@@ -279,12 +279,26 @@ launch_ex:
 
 section .bss
 target_pool: resq 1
+dec_stale: resb 1          ; decode submit timed out: graph may be in flight
+dec_stale_seq: resq 1      ; sequence stamped on that decode submit
+fls_stale: resb 1          ; flush/submit_and_wait timed out
+fls_stale_seq: resq 1      ; sequence stamped on that flush submit
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
 submit_and_wait:
     push rbx
     mov rbx,rdi
+    cmp byte [fls_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2010
+    mov rsi,[fls_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [fls_stale],0
+.nodrain:
     mov rax,[ctrl]
     mov qword [rax+0x2010],0
     mov rdi,[ctrl]
@@ -305,13 +319,31 @@ submit_and_wait:
     mov rdi,[ctrl]
     add rdi,0x2010
     mov rsi,[sequence]
+    mov [fls_stale_seq],rsi
     call gpu_wait_u64
+    test eax,eax
+    jz .stale
+    mov byte [fls_stale],0
+    pop rbx
+    ret
+.stale:
+    mov byte [fls_stale],1
     pop rbx
     ret
 
 ; Submit a complete linked dynamic device graph from qmd_host -> qmd_pool.
 flush_graph:
     push rbx
+    cmp byte [dec_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2000
+    mov rsi,[dec_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [dec_stale],0
+.nodrain:
     mov rbx,[pending]
     test rbx,rbx
     jz .done
@@ -383,6 +415,16 @@ bake_decode_pool:
 run_decode_pool:
     push rbx
     push r12
+    cmp byte [fls_stale],0
+    je .nodrain
+    mov rdi,[ctrl]
+    add rdi,0x2010
+    mov rsi,[fls_stale_seq]
+    call gpu_wait_u64
+    test eax,eax
+    jz .nodrain
+    mov byte [fls_stale],0
+.nodrain:
     mov r12d,edi
     cmp qword [position],1024
     setae al
@@ -529,8 +571,13 @@ submit_decode_and_wait:
     inc ecx
     cmp ecx,3000000
     jb .tw_lp
+    mov byte [dec_stale],1
+    mov [dec_stale_seq],rsi
+    xor eax,eax
     jmp .tw_done
 .tw_ok:
+    mov byte [dec_stale],0
+    mov eax,1
 .tw_done:
     pop rcx
     pop rbx

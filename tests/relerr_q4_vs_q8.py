@@ -62,7 +62,7 @@ def main():
         for b in idx:
             q8raw = np.frombuffer(bytes(mm8[ds8 + o8 + b * 8 * 34: ds8 + o8 + (b * 8 + 8) * 34]),
                                   dtype=np.uint8).reshape(-1, 34)
-            sc = q8raw[:, :2].copy().view(np.float16).astype(np.float32)
+            sc = q8raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(-1)
             q = q8raw[:, 2:].view(np.int8).astype(np.float32)
             a = (q * sc[:, None]).reshape(-1)                      # 256 values
             b = dequantize_q4k_rows(bytes(mm4[ds4 + o4 + b * 144: ds4 + o4 + (b + 1) * 144]),
@@ -70,7 +70,7 @@ def main():
             se += float(np.sum((a - b) ** 2)); ss += float(np.sum(b ** 2))
         tot_se += se; tot_ss += ss
         rows.append((name, n, k, se / max(ss, 1e-30)))
-    print(f"{'tensor':44s} {'N':>6s} {'K':>6s} relrms")
+    print(f"{'tensor':44s} {'N':>6s} {'K':>6s} relMSE")
     for name, n, k, r in rows:
         print(f"{name:44s} {n:6d} {k:6d} {r:.4f}")
     print(f"TOTAL (params-weighted): relrms = {np.sqrt(tot_se / tot_ss):.4f}")

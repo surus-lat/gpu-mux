@@ -8,7 +8,9 @@ Rama: `feat/coresid-2026-12-20`. Host: sandbox `~/gpu-mux-coresid`.
 ¿Cabe en un ISO ≤ 3 GB — Granite-text + Cohere ASR + Qwen3.5-0.8B en quants
 chicos — con degradación aceptable contra Q8?
 
-Respuesta: **TBD-VEREDICTO** (tabla §2, degradación §3).
+Respuesta: **SÍ** — entra todo en 2.68 GiB (§2) con degradación medida y
+aceptable (§3: relrms 0.071/0.072 vs Q8, acuerdo greedy 9/12 + tokens
+idénticos en Cohere). Fase 2: dispatch §5, archivos §6.
 
 ## 2. Blobs y presupuesto
 
@@ -27,14 +29,23 @@ fused-sin-unfuse no cambia bytes; la palanca real es Granite-text en Q4_K
 
 ## 3. Degradación vs Q8
 
-- relerr (Q4_K vs Q8_0, muestreado, `tests/relerr_q4_vs_q8.py`): TBD por tensor + total ponderado.
-- Acuerdo greedy (numpy refs, mismo prompt): Granite 12 pasos TBD; Cohere 60 pasos TBD (early-stop EOS).
+- relerr (Q4_K vs Q8_0, `tests/relerr_q4_vs_q8.py`, 512 blobs/tensor muestreados):
+  **Granite relrms 0.0712**, **Cohere relrms 0.0723** (por tensor ~0.07; métrica
+  compuesta final-file-vs-Q8-file, incluye el error propio del Q8).
+- Acuerdo greedy (numpy refs, mismo prompt):
+  - Granite (12 pasos): Q8 `[262, 23501, 374, 264, 5780, 430, 649, 2804, 9256, 323, 29217, 13]`
+    vs Q4_K `[262, 23501, 374, 264, 5780, 430, 649, 2804, 9256, 430, 1397, 264]`
+    → **9/12 tokens iguales** ("…tasks and calculations." vs "…tasks that require a");
+    divergencia en el paso 10, continuación coherente en ambos.
+  - Cohere (early-stop EOS): `GENIDS [13764, 3]` idénticos en Q8 y Q4_K (señal
+    sintética 1 s, test débil pero argmax estable: márgenes 11.0→10.3 y 13.2→12.3).
 - Comparación con la línea preserve (`feat/coresid-b067-preserve` @5521530,
   requant Q8→Q4_K): Granite 1,173,439,776 B / Cohere 1,212,203,008 B /
   Qwen 574,856,192 B, relrms ~0.21 vs Q8, ISO 2.86 GiB (sha512 d595d029…).
   Nuestra ruta BF16→Q4_K (un solo paso de quant): 1,036,428,576 /
-  1,203,814,400 / 532,517,120 B → blobs ~0.18 GiB más chicos y ISO 2.68 GiB
-  (0.18 GiB de headroom extra). Degradación: TBD-comparación (§3 arriba).
+  1,203,814,400 / 532,517,120 B → blobs ~0.18 GiB más chicos, ISO 2.68 GiB
+  y relrms ~3× menores (bases distintas: la suya mide el error de requant,
+  la nuestra el compuesto file-vs-file; en ambas métricas gana un solo paso).
 
 ## 4. Soporte de engine por rol (VERIFICADO en código)
 

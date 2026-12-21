@@ -14,7 +14,7 @@
   prompt_tokens=272, content "\n```". El path completo (RX grande -> b64 -> pipeline
   -> respuesta) ejecuta en HW; el OCR semantico diverge del ground truth host
   (EXPECTED doclang) -> pendiente dump VP/IMGFEAT vs numpy (protocolo paso 5).
-- Boot degradado观测: tras el primer probe grande el loop HTTP cede (admin=000);
+- Boot degradado: tras el primer probe grande el loop HTTP cede (admin=000);
   boot fresco restaura 200. Anecdotico, sin causa raiz (cf. flush stalls nested).
 - Host: tests/ref_vision_e2e.py con goldens (IMGFEAT row0 exactos vs registro
   2026-12-20; texto esperado = trace doclang).

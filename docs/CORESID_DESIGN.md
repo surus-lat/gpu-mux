@@ -1,0 +1,88 @@
+# CORESID — texto + audio co-residentes en un ISO ≤ 3 GB (FASE 1)
+
+Estado: FASE 1 (evidencia numérica + diseño de dispatch; sin loader code).
+Rama: `feat/coresid-2026-12-20`. Host: sandbox `~/gpu-mux-coresid`.
+
+## 1. Pregunta
+
+¿Cabe en un ISO ≤ 3 GB — Granite-text + Cohere ASR + Qwen3.5-0.8B en quants
+chicos — con degradación aceptable contra Q8?
+
+Respuesta: **TBD-VEREDICTO** (tabla §2, degradación §3).
+
+## 2. Blobs y presupuesto
+
+| Blob | Bytes | Quant | Origen |
+|---|---|---|---|
+| Granite-Docling-text q4_k | TBD | Q4_K (type 12), BF16→Q4_K directo | `tests/convert_granite_docling.py q4k` |
+| CohereTranscribe2 q4_k | TBD | Q4_K, BF16→Q4_K directo | `tests/convert_cohere_asr.py … q4k` |
+| Qwen3.5-0.8B Q4_K_M unfused | 532,517,120 | mixto Q4_K/Q5_K/Q6_K (public, imatrix) | `unsloth/Qwen3.5-0.8B-GGUF` + `unfuse_gguf.py` |
+| base/system (kernels, boot, ISO overhead) | ~0.11 GB | — | ISO template text-dual (~2.7 GB base en MULTI_MODEL_BATCHING) |
+| **Total** | **TBD** | | vs 3 GB target |
+
+Convención: Q8_0 = 34 B / 32 pesos (8.5 bpw); Q4_K = 144 B / 256 pesos (4.5 bpw) → ratio ~0.53.
+
+## 3. Degradación vs Q8
+
+- relerr (Q4_K vs Q8_0, muestreado, `tests/relerr_q4_vs_q8.py`): TBD por tensor + total ponderado.
+- Acuerdo greedy (numpy refs, mismo prompt): Granite 12 pasos TBD; Cohere 60 pasos TBD (early-stop EOS).
+- Comparación con la línea preserve (`feat/coresid-b067-preserve` @5521530):
+  requant Q8→Q4_K, Granite 1,173,439,776 B / Cohere 1,212,203,008 B / Qwen 574,856,192 B,
+  relrms ~0.21 vs Q8, ISO gpumux-coresid.iso 2.86 GiB (sha512 d595d029…).
+  Nuestra ruta BF16→Q4_K evita el doble paso (BF16→Q8→Q4_K): TBD-comparación.
+
+## 4. Soporte de engine por rol (VERIFICADO en código)
+
+- Q4_K type 12 admitido por el loader (`gg_matrix_formats`), dispatch por
+  `quant_class` en prompt+decode (commits 51e32b4, 0ae7da1); embeddings con
+  kernel dedicado `k_embed_q4_k`.
+- Cohere: gemv retargeted a Q4_K (5521530: `coh_gq4` flag, stride `(K/256)*144`,
+  splitk slices 576 B, `k_gemv_q4k_1w` 48 regs).
+- Qwen: `unfuse_gguf.py` parte `attn_qkv_gate` / `ssm_beta_alpha` (320→320, splits=0:
+  los nombres ya casan con el engine); quant mixto por tensor lo absorbe el
+  dispatch por tipo.
+- `general.file_type`: 7 = Q8_0, 14 = Q4_K(M), 15 = Q4_K_M (qwen public).
+
+## 5. Diseño de dispatch (sin loader code)
+
+**Endpoints y slots.** Slot 0 = text base (qwen35, boot actual). Granite-text
+en un slot de text; Cohere en slot 5 (regiones de env +400/+408 de 81394ce /
+5521530: +384 wcache gate, +392 batched gate, flags gq4). Router:
+`/v1/audio/transcriptions` (multipart, path nueva) → slot audio;
+`/v1/chat/completions` & cía → slots de text; resolución por
+`X-Endpoint-Id` y fallback por campo `model` (BAREMETAL_APPLIANCE_SPEC E.2).
+
+**Superblock / VRAM.** Pesos residentes por slot (patrón P2c de
+MULTI_MODEL_BATCHING: headers-only ~15 MB, pointer swap ≈ 0 ms, staging CE
+ISO→VRAM ~1–3 s al boot). `slot_ctx_t` por slot (SPEC C.2), ventana VA
+`SLOT_VA_BASE(slot)` (64 GiB por slot) — la colisión de VA fija `0x400000`
+se resuelve con bridges PIC (SPEC C.1).
+
+**Colisiones de estado global.** `gpu_ops_table`/`llm_ops_table` singletons y
+`http_gen_fn` único → vtables con `slot_ctx_ptr` como primer argumento
+(SPEC C.2) + router único que despacha por endpoint; KV/scheduler arenas por
+slot (`sb_*` Fase 2). Estado de audio vive en las env slots de Cohere, no en
+las de text: sin sharing de mutables.
+
+**VRAM (referencia RTX 3090 24 GB).** Pesos Q4_K ≈ 2.7 GB total + KV
+(Granite 0.79 MB/tok; Cohere dec 16 KB/tok + cross-KV por utterance, encoder
+KV-free; Qwen paged arena) + activaciones + reserve 768 MB → entra con
+margen. Q4_K reduce a la mitad los pesos vs Q8 → más headroom de KV por quota.
+
+**Switching text↔audio.** Ambos residentes: pointer swap, sin recarga.
+Conciencia de honestidad: ejecución serializada/interleaved ≠ decode
+concurrente (MULTI_MODEL_BATCHING).
+
+## 6. Archivos de Fase 2
+
+- `net/http_openai.inc`: path audio + multipart + router por slot.
+- Bridge de endpoint Cohere (ops enc + ops dec, PIC) y wiring de env slots.
+- Script de pack ISO (sizes + sha, superblock slots).
+- Regresión de acuerdo: los `ref_*` numpy como checks (umbral relerr + match de tokens).
+- Vision tower de Granite: blob aparte (patrón P2b/P2c), fuera de FASE 1.
+
+## 7. Riesgos
+
+- Disco sandbox 94%: housekeeping de blobs tmp post-armado; conservar refs Q8 para comparación.
+- Veredicto de degradación: TBD (§3).
+- Qwen Q4_K_M es imatrix-calibrated (unsloth): se consume tal cual; su degradación vs Q8-unfused se mide en su propia línea, no se rehace acá.

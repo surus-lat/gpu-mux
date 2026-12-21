@@ -12,24 +12,29 @@ Respuesta: **TBD-VEREDICTO** (tabla §2, degradación §3).
 
 ## 2. Blobs y presupuesto
 
-| Blob | Bytes | Quant | Origen |
-|---|---|---|---|
-| Granite-Docling-text q4_k | TBD | Q4_K (type 12), BF16→Q4_K directo | `tests/convert_granite_docling.py q4k` |
-| CohereTranscribe2 q4_k | TBD | Q4_K, BF16→Q4_K directo | `tests/convert_cohere_asr.py … q4k` |
-| Qwen3.5-0.8B Q4_K_M unfused | 532,517,120 | mixto Q4_K/Q5_K/Q6_K (public, imatrix) | `unsloth/Qwen3.5-0.8B-GGUF` + `unfuse_gguf.py` |
-| base/system (kernels, boot, ISO overhead) | ~0.11 GB | — | ISO template text-dual (~2.7 GB base en MULTI_MODEL_BATCHING) |
-| **Total** | **TBD** | | vs 3 GB target |
+| Blob | Bytes | GiB | Quant | Origen |
+|---|---|---|---|---|
+| Granite-Docling-text q4_k | 1,036,428,576 | 0.965 | Q4_K (type 12), BF16→Q4_K directo | `tests/convert_granite_docling.py q4k` |
+| CohereTranscribe2 q4_k | 1,203,814,400 | 1.121 | Q4_K, BF16→Q4_K directo | `tests/convert_cohere_asr.py … q4k` |
+| Qwen3.5-0.8B Q4_K_M unfused | 532,517,120 | 0.496 | mixto Q4_K/Q5_K/Q6_K (public, imatrix) | `unsloth/Qwen3.5-0.8B-GGUF` + `unfuse_gguf.py` |
+| base/system (kernels, boot, ISO overhead) | 109,051,696 (104 MiB) | 0.102 | — | ISO template |
+| **Total ISO** | **2,881,811,792** | **2.684** | | **≤ 3.0 GB ✓ — entran los tres, sin variantes** |
 
 Convención: Q8_0 = 34 B / 32 pesos (8.5 bpw); Q4_K = 144 B / 256 pesos (4.5 bpw) → ratio ~0.53.
+Variante de contingencia (si un blob degradara demasiado): caer Qwen a Q4_K_M
+fused-sin-unfuse no cambia bytes; la palanca real es Granite-text en Q4_K
+(0.965 GiB) ya medida — no hay segunda opción más chica sin perder modelo.
 
 ## 3. Degradación vs Q8
 
 - relerr (Q4_K vs Q8_0, muestreado, `tests/relerr_q4_vs_q8.py`): TBD por tensor + total ponderado.
 - Acuerdo greedy (numpy refs, mismo prompt): Granite 12 pasos TBD; Cohere 60 pasos TBD (early-stop EOS).
-- Comparación con la línea preserve (`feat/coresid-b067-preserve` @5521530):
-  requant Q8→Q4_K, Granite 1,173,439,776 B / Cohere 1,212,203,008 B / Qwen 574,856,192 B,
-  relrms ~0.21 vs Q8, ISO gpumux-coresid.iso 2.86 GiB (sha512 d595d029…).
-  Nuestra ruta BF16→Q4_K evita el doble paso (BF16→Q8→Q4_K): TBD-comparación.
+- Comparación con la línea preserve (`feat/coresid-b067-preserve` @5521530,
+  requant Q8→Q4_K): Granite 1,173,439,776 B / Cohere 1,212,203,008 B /
+  Qwen 574,856,192 B, relrms ~0.21 vs Q8, ISO 2.86 GiB (sha512 d595d029…).
+  Nuestra ruta BF16→Q4_K (un solo paso de quant): 1,036,428,576 /
+  1,203,814,400 / 532,517,120 B → blobs ~0.18 GiB más chicos y ISO 2.68 GiB
+  (0.18 GiB de headroom extra). Degradación: TBD-comparación (§3 arriba).
 
 ## 4. Soporte de engine por rol (VERIFICADO en código)
 

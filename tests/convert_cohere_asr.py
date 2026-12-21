@@ -23,11 +23,6 @@ from pathlib import Path
 import numpy as np
 
 SRC_DIR = Path.home() / "models/cohere-transcribe-2.0"
-OUT = Path(os.environ.get("GPUMUX_BUILD", str(Path.home() / "gpu-mux/00-engine/baremetal/build")))
-OUT = OUT / ("CohereTranscribe2-" + ("q4_k" if QUANT == "q4k" else "q8_0") + ".gguf")
-
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from quant_k import quantize_q4k_rows
 
@@ -36,6 +31,9 @@ assert QUANT in ("q8", "q4k"), QUANT
 
 GGUF_F32, GGUF_Q8, GGUF_Q4K = 0, 8, 12
 QTYPE = GGUF_Q4K if QUANT == "q4k" else GGUF_Q8
+
+OUT = Path(os.environ.get("GPUMUX_BUILD", str(Path.home() / "gpu-mux/00-engine/baremetal/build")))
+OUT = OUT / ("CohereTranscribe2-" + ("q4_k" if QUANT == "q4k" else "q8_0") + ".gguf")
 ALIGN = 32
 BN_EPS = 1e-5
 

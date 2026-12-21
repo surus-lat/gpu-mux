@@ -3,11 +3,15 @@
 Mirrors tests/ref_cohere_hw.py frontend, then subsampler stages; prints hex32 dumps:
 C0 = conv0 out plane0 row0 ow0..7 ; C9 = final out rows 0 and 12 first 8 each.
 """
-import mmap, struct
+import mmap, os, struct, sys
 from pathlib import Path
 import numpy as np
 
-GGUF = Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from quant_k import dequantize_q4k_rows
+
+GGUF = Path(os.environ.get("COHERE_GGUF",
+            str(Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf")))
 g = open(GGUF, "rb")
 magic, ver, nt, nkv = struct.unpack("<IIQQ", g.read(24))
 def rd_str(f):
@@ -37,10 +41,16 @@ def gf32(name):
     return np.frombuffer(gm[data_start+off:data_start+off+n*4], dtype="<f4").copy()
 def gq8(name):
     dims, tt, off = gt[name]
-    raw = np.frombuffer(gm[data_start+off:data_start+off+(int(np.prod(dims))//32)*34], dtype=np.uint8).reshape(-1, 34)
-    scales = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(dims[1], dims[0]//32)
-    q = raw[:, 2:].view(np.int8).astype(np.float32).reshape(dims[1], dims[0]//32, 32)
-    return (q * scales[:, :, None]).reshape(dims[1], dims[0])
+    N, K = int(dims[1]), int(dims[0])
+    if tt == 8:
+        raw = np.frombuffer(gm[data_start+off:data_start+off+(N*(K//32))*34], dtype=np.uint8).reshape(-1, 34)
+        scales = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(N, K//32)
+        q = raw[:, 2:].view(np.int8).astype(np.float32).reshape(N, K//32, 32)
+        return (q * scales[:, :, None]).reshape(N, K)
+    if tt == 12:
+        raw = bytes(gm[data_start+off:data_start+off+N*(K//256)*144])
+        return dequantize_q4k_rows(raw, N, K)
+    raise TypeError(f"{name}: type {tt}")
 
 # signal identical to ref_cohere_hw.py
 N = 16000

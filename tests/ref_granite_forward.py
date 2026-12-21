@@ -1,7 +1,11 @@
-import mmap, struct, json
+import mmap, os, struct, sys
 import numpy as np
 
-GG = "/home/agent/gpu-mux/00-engine/baremetal/build/Granite-Docling-text-q8_0.gguf"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from quant_k import dequantize_q4k_rows
+
+GG = os.environ.get("GRANITE_GGUF",
+                    "/home/agent/gpu-mux/00-engine/baremetal/build/Granite-Docling-text-q8_0.gguf")
 f = open(GG, "rb"); mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
 magic, ver, nten, nkv = struct.unpack_from("<IIQQ", mm, 0); pos = 24
 def rdstr(p):
@@ -31,14 +35,26 @@ for _ in range(nten):
     T[name] = (dims, typ, off)
 DS = pos + ((-pos) % 32)
 
+def deq_rows(name, r0, nrows):
+    """rows [r0, r0+nrows) of a 2D weight tensor -> (nrows, k) f64, by GGUF type."""
+    dims, typ, off = T[name]
+    k = dims[0]
+    if typ == 8:
+        nb = nrows * (k // 32)
+        raw = np.frombuffer(bytes(mm[DS+off+r0*(k//32)*34: DS+off+(r0+nrows)*(k//32)*34]),
+                            dtype=np.uint8).reshape(-1, 34)
+        sc = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(-1)
+        q = raw[:, 2:].view(np.int8).astype(np.float32)
+        return (q * sc[:, None]).reshape(nrows, k).astype(np.float64)
+    if typ == 12:
+        raw = bytes(mm[DS+off+r0*(k//256)*144: DS+off+(r0+nrows)*(k//256)*144])
+        return dequantize_q4k_rows(raw, nrows, k).astype(np.float64)
+    raise TypeError(f"{name}: type {typ}")
+
 def deq(name):
     dims, typ, off = T[name]
-    k = dims[0]; n = dims[1] if len(dims) > 1 else 1
-    nb = n * (k//32)
-    raw = np.frombuffer(bytes(mm[DS+off: DS+off+nb*34]), dtype=np.uint8).reshape(-1, 34)
-    sc = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(-1)
-    q = raw[:, 2:].view(np.int8).astype(np.float32)
-    return (q * sc[:, None]).reshape(n, k).astype(np.float64)
+    n = dims[1] if len(dims) > 1 else 1
+    return deq_rows(name, 0, n)
 
 def f32v(name):
     dims, typ, off = T[name]
@@ -102,33 +118,20 @@ def rope4(x, pos):
 
 _emb_cache = {}
 def deq_emb(ids):
-    dims, typ, off = T["token_embd.weight"]
     rows = []
     for i in ids:
         if i not in _emb_cache:
-            k = DIM; nb = k//32
-            raw = np.frombuffer(bytes(mm[DS+off+i*nb*34: DS+off+(i+1)*nb*34]), dtype=np.uint8).reshape(-1,34)
-            sc = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(-1)
-            q = raw[:, 2:].view(np.int8).astype(np.float32)
-            _emb_cache[i] = (q * sc[:, None]).reshape(k).astype(np.float64)
+            _emb_cache[i] = deq_rows("token_embd.weight", i, 1)[0]
         rows.append(_emb_cache[i])
     return np.stack(rows)
 
 def logits_last(x):
     h = rms(x[-1:], f32v("output_norm.weight"))[0]
-    dims, typ, off = T["token_embd.weight"]
     best = []
     for r0 in range(0, 133800, 4096):
         rows = deq_rows("token_embd.weight", r0, min(4096, 133800-r0))
         best.append(rows @ h)
     return np.concatenate(best)
-
-def deq_rows(name, r0, rows):
-    dims, typ, off = T[name]; k = dims[0]; nb = rows*(k//32)
-    raw = np.frombuffer(bytes(mm[DS+off+r0*(k//32)*34: DS+off+(r0+rows)*(k//32)*34]), dtype=np.uint8).reshape(-1,34)
-    sc = raw[:, :2].copy().view(np.float16).astype(np.float32).reshape(-1)
-    q = raw[:, 2:].view(np.int8).astype(np.float32)
-    return (q * sc[:, None]).reshape(rows, k).astype(np.float64)
 
 ids = [int(x, 16) for x in open("/tmp/our_ids.txt").read().split(",") if x.strip()]
 print("prompt ids:", ids)

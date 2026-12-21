@@ -14,6 +14,7 @@ depthwise conv stored F32 dims [9,1280] (tap fastest, channel-major rows);
 subsampler convs F32 dims [3,3,1,256]; norms/biases F32.
 """
 import json
+import os
 import mmap
 import struct
 import sys
@@ -22,11 +23,27 @@ from pathlib import Path
 import numpy as np
 
 SRC_DIR = Path.home() / "models/cohere-transcribe-2.0"
-OUT = Path.home() / "gpu-mux/00-engine/baremetal/build/CohereTranscribe2-q8_0.gguf"
+OUT = Path(os.environ.get("GPUMUX_BUILD", str(Path.home() / "gpu-mux/00-engine/baremetal/build")))
+OUT = OUT / ("CohereTranscribe2-" + ("q4_k" if QUANT == "q4k" else "q8_0") + ".gguf")
 
-GGUF_F32, GGUF_Q8 = 0, 8
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from quant_k import quantize_q4k_rows
+
+QUANT = sys.argv[3] if len(sys.argv) > 3 else "q8"
+assert QUANT in ("q8", "q4k"), QUANT
+
+GGUF_F32, GGUF_Q8, GGUF_Q4K = 0, 8, 12
+QTYPE = GGUF_Q4K if QUANT == "q4k" else GGUF_Q8
 ALIGN = 32
 BN_EPS = 1e-5
+
+
+def quantize_rows(mat_f32):
+    if QUANT == "q4k":
+        return quantize_q4k_rows(np.ascontiguousarray(mat_f32))
+    return quantize_q8_0_rows(mat_f32)
 
 
 def bf16_to_f32(raw: bytes) -> np.ndarray:
@@ -214,8 +231,12 @@ def main():
             if name in ("subsample.pw1.weight", "subsample.pw2.weight"):
                 flat[1] = 1024  # GEMV kernel processes K in 1024 blocks; zero-pad
             dims = [flat[1], flat[0]]
-            nbytes = flat[0] * (flat[1] // 32) * 34
-            entries.append([name, dims, GGUF_Q8, nbytes, spec])
+            if QUANT == "q4k":
+                assert flat[1] % 256 == 0, (name, flat)
+                nbytes = flat[0] * (flat[1] // 256) * 144
+            else:
+                nbytes = flat[0] * (flat[1] // 32) * 34
+            entries.append([name, dims, QTYPE, nbytes, spec])
         elif kind == "f32":
             _, src, dims, _tr = spec
             shape = header[src]["shape"]
@@ -240,7 +261,7 @@ def main():
             mm = f32(spec[1]).reshape(f32(spec[1]).shape[0], -1)
             if mm.shape[1] < 1024 and (spec[1].endswith("conv.3.weight") or spec[1].endswith("conv.6.weight")):
                 mm = np.pad(mm, ((0, 0), (0, 1024 - mm.shape[1])))
-            return quantize_q8_0_rows(mm)
+            return quantize_rows(mm)
         if kind == "f32":
             return f32(spec[1]).astype("<f4").tobytes()
         if kind == "twiddles":
@@ -283,7 +304,7 @@ def main():
     def K_f32(k, v): kv_list.append(("f32", k, v))
     def K_str(k, v): kv_list.append(("str", k, v))
     K_str("general.architecture", "cohere_asr_v2")
-    K_str("general.name", "CohereTranscribe2-q8_0")
+    K_str("general.name", "CohereTranscribe2-" + ("q4_k" if QUANT == "q4k" else "q8_0"))
     K_u32("general.alignment", ALIGN)
     K_u32("cohere.vocab", VOCAB)
     K_u32("cohere.enc_hidden", 1280); K_u32("cohere.enc_layers", NL_ENC)

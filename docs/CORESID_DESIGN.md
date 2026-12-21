@@ -100,5 +100,5 @@ concurrente (MULTI_MODEL_BATCHING).
 ## 7. Riesgos
 
 - Disco sandbox 94%: housekeeping de blobs tmp post-armado; conservar refs Q8 para comparación.
-- Veredicto de degradación: TBD (§3).
+- Veredicto de degradación: **SÍ viable, degradación aceptable** — relrms 0.0712/0.0723 vs Q8 (contra ~0.21 de la línea requant-preserve), acuerdo greedy 9/12 en Granite y tokens idénticos en Cohere (§3).
 - Qwen Q4_K_M es imatrix-calibrated (unsloth): se consume tal cual; su degradación vs Q8-unfused se mide en su propia línea, no se rehace acá.

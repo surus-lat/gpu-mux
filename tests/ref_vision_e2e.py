@@ -308,10 +308,8 @@ def main():
     print("PROMPT_LEN", len(prompt_ids), "imgpos", imgpos)
     results = []
     GOLDEN = {
-        "hello512": "<doclang></doclang><|end_of_text|>
-<doclang><heading>HELLO</heading></doclang>",
-        "doc512": "<doclang><text><content>HELLO
-WORLD</content></text></doclang><|end_of_text|>",
+        "hello512": "<doclang></doclang><|end_of_text|>\n<doclang><heading>HELLO</heading></doclang>",
+        "doc512": "<doclang><text><content>HELLO\nWORLD</content></text></doclang><|end_of_text|>",
     }
     IMGFEAT_GOLDEN = {
         "hello512": [-0.07737802, 0.12543626, 0.0676613, -0.20112231],

@@ -42980,6 +42980,22 @@ coh_cores_setup:
     mov [main_file_end],rax
     movzx eax,byte [is_cohere]
     mov [main_is_cohere],al
+    mov al,[is_qwen4]
+    mov [main_is_qwen4],al
+    mov al,[is_granite]
+    mov [main_is_granite],al
+    mov al,[is_vision]
+    mov [main_is_vision],al
+    mov al,[use_imma]
+    mov [main_use_imma],al
+    mov al,[kv_half]
+    mov [main_kv_half],al
+    mov rax,[gg_eos_id]
+    mov [main_eos],rax
+    mov rax,[data_bytes]
+    mov [main_data_bytes],rax
+    mov rax,[extra_tensor_count]
+    mov [main_extra_tc],rax
     mov rax,[bm_env_ptr]
     mov r12,[rax+400]
     mov r13,[rax+408]
@@ -43036,6 +43052,22 @@ coh_cores_setup:
     mov [file_end],rax
     movzx eax,byte [main_is_cohere]
     mov byte [is_cohere],al
+    mov al,[main_is_qwen4]
+    mov byte [is_qwen4],al
+    mov al,[main_is_granite]
+    mov byte [is_granite],al
+    mov al,[main_is_vision]
+    mov byte [is_vision],al
+    mov al,[main_use_imma]
+    mov byte [use_imma],al
+    mov al,[main_kv_half]
+    mov byte [kv_half],al
+    mov rax,[main_eos]
+    mov [gg_eos_id],rax
+    mov rax,[main_data_bytes]
+    mov [data_bytes],rax
+    mov rax,[main_extra_tc]
+    mov [extra_tensor_count],rax
     mov rdi,80000
     mov esi,2|8|16
     call alloc_checked

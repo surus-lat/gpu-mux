@@ -91,6 +91,14 @@ main_data_base: resq 1
 main_file_base: resq 1
 main_file_end: resq 1
 main_is_cohere: resb 1
+main_is_qwen4: resb 1
+main_is_granite: resb 1
+main_is_vision: resb 1
+main_use_imma: resb 1
+main_kv_half: resb 1
+main_eos: resq 1
+main_data_bytes: resq 1
+main_extra_tc: resq 1
 shadow_tc: resq 1
 shadow_data_base: resq 1
 coh_fb_ptr: resq 1

@@ -283,6 +283,7 @@ dec_stale: resb 1          ; decode submit timed out: graph may be in flight
 dec_stale_seq: resq 1      ; sequence stamped on that decode submit
 fls_stale: resb 1          ; flush/submit_and_wait timed out
 fls_stale_seq: resq 1      ; sequence stamped on that flush submit
+pb_put: resq 1            ; pushbuffer slot counter: every submit rotates
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -303,6 +304,14 @@ submit_and_wait:
     mov qword [rax+0x2010],0
     mov rdi,[ctrl]
     add rdi,0x1000
+    ; Rotate the pushbuffer: a timed-out graph may still be fetching
+    ; the methods at the previous slot while this submit overwrites
+    ; them, and both GPFIFO entries point at the same VA. 8 x 64B.
+    mov eax,[pb_put]
+    and eax,7
+    shl eax,6
+    add rdi,rax
+    inc qword [pb_put]
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
     mov dword [rdi+4],NVC7C0_INV_ALL_CACHES_VAL
     mov dword [rdi+8],NVM_HDR(1,NVC7C0_INVALIDATE_SKED_CACHES,1)
@@ -540,6 +549,11 @@ submit_decode_and_wait:
     mov qword [rax+0x2000],0
     mov rdi,[ctrl]
     add rdi,0x1000
+    mov eax,[pb_put]
+    and eax,7
+    shl eax,6
+    add rdi,rax
+    inc qword [pb_put]
     mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
     mov eax,NVC7C0_INV_GLOBAL_DATA_VAL
     cmp byte [dec_inv_all],0

@@ -43014,11 +43014,13 @@ coh_cores_setup:
     rep movsb
     mov rax,[tensor_count]
     mov [shadow_tc],rax
+    mov rax,[main_tc]
+    mov [tensor_count],rax
+    mov rcx,rax
+    imul rcx,tensor_size
     lea rdi,[tensor_index]
     lea rsi,[tmp_index]
     rep movsb
-    mov rax,[main_tc]
-    mov [tensor_count],rax
     mov rax,[main_mc]
     mov [meta_count],rax
     mov ecx,[main_mc]

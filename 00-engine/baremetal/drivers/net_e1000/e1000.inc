@@ -40,7 +40,7 @@
 %define E1000_STATUS_LU     (1 << 1)
 
 ; RCTL: EN(1<<1) | BAM(1<<15) | BSIZE_2048(0<<16) | SECRC(1<<26)
-%define E1000_RCTL_VAL      0x04008002
+%define E1000_RCTL_VAL      0x04008202
 ; TCTL: EN(1<<1) | PSP(1<<3) | CT=0x10(<<4) | COLD=0x40(<<12)
 %define E1000_TCTL_VAL      0x0004010A
 ; TIPG: IPGT=10 | IPGR1=8(<<10) | IPGR2=6(<<20)

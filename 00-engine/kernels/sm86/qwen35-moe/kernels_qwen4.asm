@@ -1878,3 +1878,10 @@ KERNEL %1
 
 GEMV_Q6K_BN k_gemv_q6k_b4, 4
 GEMV_Q6K_BN k_gemv_q6k_b2, 2
+
+%ifdef Q4_MOE_WALK
+%ifdef SASS_SM120
+    %error "Q4_MOE_WALK requires SM86"
+%endif
+%include "iq4_walk.inc"
+%endif

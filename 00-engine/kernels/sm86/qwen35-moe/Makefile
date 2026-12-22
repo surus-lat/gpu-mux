@@ -41,6 +41,17 @@ test-emu:
 	$(MAKE) -C ../dense build/kernels_sm86.o
 	python3 -B -m unittest -v tests/test_sass_emu.py
 
+$(BUILD)/kernels.o: iq4_walk.inc
+ifeq ($(findstring -DSASS_SM120,$(SASS_DEFINES)),)
+test-emu: test-iq4-walk
+endif
+.PHONY: test-iq4-walk
+test-iq4-walk: test_dir = $(BUILD)/iq4-walk
+test-iq4-walk:
+	$(MAKE) BUILD=$(test_dir) SASS_DEFINES="-DQ4_MOE_WALK" $(test_dir)/qwen35
+	python3 -B tests/test_iq4_walk.py $(test_dir)/kernels.o
+
+.PHONY: test-gguf-ple
 test-gguf-ple: tests/test_gguf_ple.asm gguf_qwen35.asm | $(BUILD)
 	$(ASM) -o $(BUILD)/gguf-ple.o $<
 	ld -z noexecstack $(BUILD)/gguf-ple.o -o $(BUILD)/gguf-ple

@@ -22,6 +22,16 @@ The loader uploads the native GGUF blocks and builds an aligned signed-byte view
 
 A three-pass GPU router groups selected tokens into compact expert descriptors. For Q4_K Gate and Up, two groups of four warps share an activation tile, accumulate both projections in FP32 and combine their results with SwiGLU in shared memory. The grouped Q5_K Down kernel applies router weights. A separate scatter adds the outputs in rank order. Expert tiles with up to 16 assigned tokens use a narrower HMMA path.
 
+On SM86, `make BUILD=build/walk SASS_DEFINES=-DQ4_MOE_WALK all` groups IQ4_XS Gate and Up
+routes for 3–15 rows. It accepts contiguous
+256-column blocks, up to 256 experts and top-4, 8 or 16 routing. Up to
+four activations share weights for an expert. Results go back to the original
+token and rank before Down. Single-token decode and two-row MTP verification use the existing path.
+Use `--prefill-chunk 8` to exercise this path on longer inputs. Compare
+against a stock build at the same chunk size. Grouping can reduce time to
+first token when rows share experts.
+Run `make test-iq4-walk` to check the grouping and outputs on CPU.
+
 Gated DeltaNet prefill keeps eight state columns per warp in registers. Convolution and recurrent state remain FP32. Full attention stores FP16 K and V by default. The 256-channel FP16 attention kernel evaluates complete aligned 16-query tiles with causal HMMA and online softmax. The vector path handles offsets and tails outside that geometry. Both apply the model's partial RoPE and sigmoid gate. For a single query at position 1,024 or later, eight CTAs split the FP16 cache across 32 warps per head, then merge their online softmax results.
 
 Decode reuses a persistent on-device graph with a single submission per token. Compatible Q8 projections, routed Q4_K Gate and Up, and the Q6_K output head consume per-block Q8 activations with signed DP4A. The router preserves lower expert IDs on ties.

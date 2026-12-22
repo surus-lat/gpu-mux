@@ -43091,6 +43091,7 @@ coh_cores_setup:
     mov [rcx+344],rax
     mov qword [rcx+352],0
     mov qword [rcx+376],rax
+    mov byte [main_gpu_up],1
     mov byte [coh_mode],0
     pop r15
     pop r14
@@ -43580,6 +43581,8 @@ coh_transcribe_entry:
     ; GPU-init subset (mirrors device_init; cohere path skips text init)
     cmp dword [coh_inited],1
     je .ss_init_done
+    cmp byte [main_gpu_up],0
+    jne .ss_wc_skip
     call gpu_init
     test rax,rax
     js fail_gpu

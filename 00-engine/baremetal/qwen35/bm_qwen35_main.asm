@@ -45981,11 +45981,11 @@ coh_gemv_splitk:
     mov eax,[coh_gkorig]
     add eax,1023
     shr eax,10
-    mov r12d,eax            ; nslices
+    mov [coh_sk_n],eax            ; nslices (memory: coh_gemv clobbers r12)
     mov dword [coh_sk_s],0
 .sk_lp:
     mov eax,[coh_sk_s]
-    cmp eax,r12d
+    cmp eax,[coh_sk_n]
     jae .sk_done
     mov dword [coh_sk_b],0
 .sk_b:
@@ -46048,7 +46048,15 @@ coh_gemv_splitk:
     imul eax,34
 .sk_str_ok:
     mov [coh_gk_stride],eax
-    mov dword [coh_gk],1024
+    mov eax,[coh_gkorig]
+    mov edx,[coh_sk_s]
+    shl edx,10
+    sub eax,edx
+    cmp eax,1024
+    jbe .sk_gk_ok
+    mov eax,1024
+.sk_gk_ok:
+    mov [coh_gk],eax
     mov rax,[coh_gw0]
     mov edx,[coh_sk_s]
     cmp dword [coh_gq4],0

@@ -295,6 +295,7 @@ coh_gk_stride: resd 1
 coh_gq4: resd 1
 coh_gflags: resd 1
 coh_sk_s: resd 1
+coh_sk_n: resd 1
 coh_sk_b: resd 1
 coh_sk_c: resd 1
 coh_rn_i: resd 1

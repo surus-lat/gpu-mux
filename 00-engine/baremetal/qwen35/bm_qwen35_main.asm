@@ -43057,7 +43057,7 @@ coh_cores_setup:
     mov [rcx+344],rax
     mov qword [rcx+352],0
     mov qword [rcx+376],rax
-    mov byte [coh_mode],1
+    mov byte [coh_mode],0
     pop r15
     pop r14
     pop r13

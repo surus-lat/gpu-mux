@@ -358,26 +358,21 @@ fail_gpu:
 pool_begin:
     cmp byte [pool_open],0
     jne .pb_cur
-    ; round15: VA rotation on top of the 4-pool rotation. pool_cur =
-    ; base + (k*16 + j)*2MiB, j = slot index: a virgin VA per window
-    ; (reuse distance 16 in VA, 4 in PA). The SKED fetch cache is keyed
-    ; by VA, so a fresh VA forces a miss -> the fetch reads DRAM, which
-    ; every round proved correct. All slots pre-mapped at init (GPU GMMU
-    ; + CPU page tables); the per-flush gpu_tlb_invalidate covers the
-    ; new slot VA.
+    ; round15/17: VA rotation. pool_cur = base + (win & 63)*2MiB: a
+    ; virgin VA per window (reuse distance 64). The SKED fetch cache is
+    ; keyed by VA, so a fresh VA forces a miss -> the fetch reads DRAM.
+    ; round17: [qmd_pool] = the current window, so the 627 idiom sites
+    ; (mov rax,[qmd_pool]) stamp the window without any call - pool_begin
+    ; clobbers ONLY rax, matching the idiom's register contract (fix16's
+    ; call also clobbered rcx/ecx and broke downstream sites).
     movzx eax,byte [pool_sel]
-    and eax,3
-    shl eax,4                    ; k*16
-    movzx ecx,byte [slot_sel]
-    and ecx,15
-    add eax,ecx
+    and eax,63                   ; 64 windows = all 4 pools' 16 slots
     shl eax,21
-    mov rcx,0x400000000
-    add rax,rcx
+    add rax,[win_base]
 .pbst:
     mov [pool_cur],rax
-    inc byte [pool_sel]          ; masked 0..3 on read (byte wrap is benign)
-    inc byte [slot_sel]          ; masked 0..15 on read (byte wrap is benign)
+    mov [qmd_pool],rax           ; round17: [qmd_pool] tracks the window
+    inc byte [pool_sel]
     mov byte [pool_open],1
 .pb_cur:
     mov rax,[pool_cur]
@@ -506,7 +501,6 @@ qmd_pool2: resq 1          ; round11: 4-pool rotation, reuse distance 4
 qmd_pool3: resq 1
 qmd_pool4: resq 1
 pool_sel: resb 1           ; round11: next-pool selector (masked 0..3 on read)
-slot_sel: resb 1           ; round15: next VA-slot index (masked 0..15 on read)
 pool_ptrs: resq 4          ; round15: the 4 pool VAs, for the slot pre-map
 evict_buf: resq 1          ; round11: 4 MiB self-copy churn buffer (L2 eviction)
 resub_r: resb 1            ; round11: resubmit result byte for the R marker
@@ -602,7 +596,7 @@ submit_and_wait:
     ; 41 pool_sel 42 pool_open 43 tail-256B host-vs-pool mismatch count
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
 ; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
-; 46 slot_sel (VA slot index 0..15 of the dumped flush)
+; 46 window index (pool_sel & 63) of the dumped flush
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -782,7 +776,8 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    movzx eax,byte [slot_sel]
+    movzx eax,byte [pool_sel]
+    and eax,63
     call eng_hex32
     mov al,10
     call bm_emit_ser
@@ -1316,4 +1311,5 @@ profile_dump:
 %endif
 
 section .data
+win_base: dq 0x400000000   ; round17: VA slot window base
 k_tmo_desc: dd 0,4,8,16,20,28,36,40   ; GPGET GPPUT put tok hud_tot hud_busy GRbusy USERD+0x44

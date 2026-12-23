@@ -877,21 +877,18 @@ flush_graph:
 .rot_ok:
     mov [fls_cell_off],rax
 .vf_lp:
-    ; round12: stream via COPY engine. qmd_host (CPU BSS) -> stage
-    ; (identity-mapped sysmem: CPU addr == GPU VA, plain stores) then
-    ; stage -> pool_cur via gpu_dma_copy. The CE write lands through the
-    ; GPU fabric on the same side SKED fetches from, so the fetch cannot
-    ; see a pre-copy line; the cohere-weight staging (gpu_dma_copy) never
-    ; showed fetch-stale in GEMV. Ordering: m2_dma_copy is blocking - it
-    ; releases on its OWN sem (m2_sem_seq) and m2_wait_u64 returns only
-    ; after the CE release, so CE-complete -> compute doorbell is
-    ; sequential. Resubmit + bounded drain stay as the safety net.
+    ; round13: NT stores for qmd_host->stage (original stream_to_gpu
+    ; semantics): fix12's cacheable stores let the CPU verify its own
+    ; cache while the CE copied stale DRAM -> T2 mismatch x4 + T3 x5
+    ; (verify never failed with CPU stream; rounds 3-4 NT passed always).
+    ; NT existed for exactly this. CE stage->pool_cur kept: m2_dma_copy
+    ; is blocking (own sem m2_sem_seq, m2_wait_u64 before return) ->
+    ; CE-complete -> compute doorbell is sequential.
     mov rdx,[pending]
     shl rdx,10
-    mov rcx,rdx
     mov rdi,[stage]
     mov rsi,qmd_host
-    rep movsb
+    call stream_to_gpu
     mov rdi,[pool_cur]
     mov rsi,[stage]
     call gpu_dma_copy
@@ -933,6 +930,47 @@ flush_graph:
     call bm_emit_ser
     mov al,0x20
     call bm_emit_ser
+    ; round13: first differing byte, host tail vs pool tail (1024B window
+    ; from the last QMD; identity pools share offsets). If mismatches
+    ; persist with NT stores, the CE copy itself is suspect: gpu_dma_copy
+    ; takes GPU VAs (shr-32 + lo32 in the NVC7B5 methods) and the weights
+    ; path proves the shim with dst=VRAM; a sysmem-identity dst is
+    ; untested there.
+    mov rbx,[fls_last_qmd]
+    sub rbx,qmd_host
+    mov rsi,qmd_host
+    add rsi,rbx
+    mov rdi,[pool_cur]
+    add rdi,rbx
+.fd_lp:
+    movzx eax,byte [rsi]
+    movzx edx,byte [rdi]
+    cmp al,dl
+    je .fd_eq
+    mov eax,ebx
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [rsi]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [rdi]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    jmp .fd_done
+.fd_eq:
+    add rsi,1
+    add rdi,1
+    inc ebx
+    cmp ebx,1024
+    jb .fd_lp
+    xor eax,eax
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.fd_done:
     jmp .vf_lp
 .vf_give:
     mov al,0x54

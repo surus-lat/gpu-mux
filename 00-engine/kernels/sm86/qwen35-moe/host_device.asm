@@ -43,6 +43,10 @@ device_init:
     mov esi,2|8|16                   ; BAR-mapped VRAM for dynamic/prefill QMDs
     call alloc_checked
     mov [qmd_pool],rax
+    mov edi,4<<20
+    mov esi,2|8|16                   ; ping-pong partner region
+    call alloc_checked
+    mov [qmd_pool2],rax
     mov edi,2<<20
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
     call alloc_checked
@@ -289,6 +293,9 @@ tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP
 fls_pending: resq 1        ; T1: pending count at flush_graph entry (pre-zeroing)
 fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
 stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
+qmd_pool2: resq 1          ; ping-pong: alternate flush QMD region
+pool_alt: resb 1           ; ping-pong: next-region selector
+pool_cur: resq 1           ; ping-pong: region of the current flush
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -357,9 +364,11 @@ submit_and_wait:
     ; T1 fixed order, all fields 8-hex space-separated:
     ; 1 GPGET 2 GPPUT 3 comp_put lo32 4 token 5 hud_wait_tot lo32
     ; 6 hud_wait_busy lo32 7 GR busy word 8 ctrl VA lo 9 ctrl VA hi
-    ; 10 qmd_pool VA lo 11 qmd_pool VA hi 12 fls_pending 13 lastQMD+96
+    ; 10 pool_cur VA lo 11 pool_cur VA hi 12 fls_pending 13 lastQMD+96
     ; 14 lastQMD+100 15 lastQMD+104 16 ctrl+0x2000 17 ctrl+0x2010
     ; 18 sequence 19 dec_stale 20 dec_stale_seq 21 fls_stale_seq
+    ; 22..37 ctrl+0x2000..0x2038 qwords (lo,hi)  38..40 pool-tail
+    ; +96/+100/+104 readback AFTER the timeout
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -397,7 +406,7 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    mov rax,[qmd_pool]
+    mov rax,[pool_cur]
     mov eax,eax
     call eng_hex32
     mov al,0x20
@@ -463,6 +472,38 @@ submit_and_wait:
     call bm_emit_ser
     mov eax,[fls_stale_seq]
     call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[ctrl]
+    add rax,0x2000
+    mov ecx,8
+.tnb_lp:
+    mov eax,[rax]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rax+4]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    add rax,8
+    dec ecx
+    jnz .tnb_lp
+    mov rdi,[pool_cur]
+    mov rax,[fls_pending]
+    dec rax
+    shl rax,10
+    add rdi,rax
+    mov eax,[rdi+96]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rdi+100]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rdi+104]
+    call eng_hex32
     mov al,10
     call bm_emit_ser
 .tdone:
@@ -503,9 +544,19 @@ flush_graph:
     mov [rbx+100],eax
     mov rax,[sequence]
     mov [rbx+104],rax
+    movzx eax,byte [pool_alt]
+    test al,al
+    jz .use0
+    mov rax,[qmd_pool2]
+    jmp .usex
+.use0:
+    mov rax,[qmd_pool]
+.usex:
+    mov [pool_cur],rax
+    xor byte [pool_alt],1
     mov rdx,[pending]
     shl rdx,10
-    mov rdi,[qmd_pool]
+    mov rdi,[pool_cur]
     mov esi,qmd_host
 .vf_lp:
     call stream_to_gpu
@@ -514,7 +565,7 @@ flush_graph:
     cmp eax,4
     jae .vf_give
     mov rbx,[fls_last_qmd]
-    mov rdi,[qmd_pool]
+    mov rdi,[pool_cur]
     add rdi,rbx
     sub rdi,qmd_host
     mov eax,[rdi+96]
@@ -528,7 +579,7 @@ flush_graph:
     jne .vf_bad
 .vf_done:
     mov qword [pending],0
-    mov rdi,[qmd_pool]
+    mov rdi,[pool_cur]
     call submit_and_wait
     jmp .vf_ret
 .vf_bad:
@@ -541,7 +592,7 @@ flush_graph:
     call bm_emit_ser
     mov rdx,[pending]
     shl rdx,10
-    mov rdi,[qmd_pool]
+    mov rdi,[pool_cur]
     mov esi,qmd_host
     jmp .vf_lp
 .vf_give:

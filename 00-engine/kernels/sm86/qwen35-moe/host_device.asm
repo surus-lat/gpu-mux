@@ -876,12 +876,25 @@ flush_graph:
     mov rax,0x2010
 .rot_ok:
     mov [fls_cell_off],rax
+.vf_lp:
+    ; round12: stream via COPY engine. qmd_host (CPU BSS) -> stage
+    ; (identity-mapped sysmem: CPU addr == GPU VA, plain stores) then
+    ; stage -> pool_cur via gpu_dma_copy. The CE write lands through the
+    ; GPU fabric on the same side SKED fetches from, so the fetch cannot
+    ; see a pre-copy line; the cohere-weight staging (gpu_dma_copy) never
+    ; showed fetch-stale in GEMV. Ordering: m2_dma_copy is blocking - it
+    ; releases on its OWN sem (m2_sem_seq) and m2_wait_u64 returns only
+    ; after the CE release, so CE-complete -> compute doorbell is
+    ; sequential. Resubmit + bounded drain stay as the safety net.
     mov rdx,[pending]
     shl rdx,10
+    mov rcx,rdx
+    mov rdi,[stage]
+    mov rsi,qmd_host
+    rep movsb
     mov rdi,[pool_cur]
-    mov esi,qmd_host
-.vf_lp:
-    call stream_pool_to_gpu
+    mov rsi,[stage]
+    call gpu_dma_copy
     ; T2: verify the tail slot landed (CPU_VA==GPU_VA==PA) before the doorbell.
     movzx eax,byte [stream_retries]
     cmp eax,4
@@ -920,10 +933,6 @@ flush_graph:
     call bm_emit_ser
     mov al,0x20
     call bm_emit_ser
-    mov rdx,[pending]
-    shl rdx,10
-    mov rdi,[pool_cur]
-    mov esi,qmd_host
     jmp .vf_lp
 .vf_give:
     mov al,0x54

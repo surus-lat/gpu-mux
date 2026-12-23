@@ -39,14 +39,30 @@ device_init:
     mov esi,1|2|8
     call alloc_checked
     mov [ctrl],rax
-    mov edi,4<<20
-    mov esi,2|8|16                   ; BAR-mapped VRAM for dynamic/prefill QMDs
+    ; round11: 4 x 2 MiB coherent sysmem QMD regions (flag 2 -> syspool).
+    ; Syspool budget (64 MiB): ctrl 1 + pools 8 + dec 2 + main's blob_win 32
+    ; + g_ppm_buf 8 + vis 4+4.5+0.03 ~= 59.5 worst case -> the 4 pools are
+    ; net zero vs the old 2x4 MiB, and the 4 MiB evict buffer fits (~63.5).
+    mov edi,2<<20
+    mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool],rax
-    mov edi,4<<20
-    mov esi,2|8|16                   ; ping-pong partner region
+    mov edi,2<<20
+    mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool2],rax
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [qmd_pool3],rax
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [qmd_pool4],rax
+    mov edi,4<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [evict_buf],rax
     mov qword [fls_cell_off],0x2010
     mov edi,2<<20
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
@@ -301,16 +317,24 @@ fail_gpu:
 pool_begin:
     cmp byte [pool_open],0
     jne .pb_cur
-    movzx eax,byte [pool_alt]
-    test al,al
-    jz .pb0
-    mov rax,[qmd_pool2]
-    jmp .pbst
-.pb0:
+    ; round11: 4-pool rotation - a PA returns only after 4 other chains
+    ; (distance >= 4), so a re-stream never lands on the immediately
+    ; preceding generation's lines.
+    movzx eax,byte [pool_sel]
+    and eax,3
     mov rax,[qmd_pool]
+    test eax,eax
+    jz .pbst
+    mov rax,[qmd_pool2]
+    dec eax
+    jz .pbst
+    mov rax,[qmd_pool3]
+    dec eax
+    jz .pbst
+    mov rax,[qmd_pool4]
 .pbst:
     mov [pool_cur],rax
-    xor byte [pool_alt],1
+    inc byte [pool_sel]          ; masked 0..3 on read (byte wrap is benign)
     mov byte [pool_open],1
 .pb_cur:
     mov rax,[pool_cur]
@@ -416,8 +440,12 @@ tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP
 fls_pending: resq 1        ; T1: pending count at flush_graph entry (pre-zeroing)
 fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
 stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
-qmd_pool2: resq 1          ; ping-pong: alternate flush QMD region
-pool_alt: resb 1           ; ping-pong: next-region selector
+qmd_pool2: resq 1          ; round11: 4-pool rotation, reuse distance 4
+qmd_pool3: resq 1
+qmd_pool4: resq 1
+pool_sel: resb 1           ; round11: next-pool selector (masked 0..3 on read)
+evict_buf: resq 1          ; round11: 4 MiB self-copy churn buffer (L2 eviction)
+resub_r: resb 1            ; round11: resubmit result byte for the R marker
 pool_cur: resq 1           ; ping-pong: region of the current flush
 pool_open: resb 1          ; ping-pong: chain already resolved this flush
 fls_cell_off: resq 1       ; rotating flush semaphore cell offset
@@ -507,7 +535,7 @@ submit_and_wait:
     ; 18 sequence 19 dec_stale 20 dec_stale_seq 21 fls_stale_seq
     ; 22..37 ctrl+0x2000..0x2038 qwords (lo,hi)  38..40 pool-tail
     ; +96/+100/+104 readback AFTER the timeout
-    ; 41 pool_alt 42 pool_open 43 tail-256B host-vs-pool mismatch count
+    ; 41 pool_sel 42 pool_open 43 tail-256B host-vs-pool mismatch count
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
 ; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
     mov eax,[tmo_buf]
@@ -647,7 +675,7 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    movzx eax,byte [pool_alt]
+    movzx eax,byte [pool_sel]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
@@ -718,6 +746,18 @@ submit_and_wait:
 .resub:
     ; round10: normal-path re-submit of the same graph (probe R promoted).
     ; Max 1 per flush; a second miss is absorbed (fls_stale, drain next).
+    ; round11 item 2: force L2 turnover of the just-streamed pool lines
+    ; BEFORE the re-submit. gpu_dma_copy (m2_dma_copy, env 24) is a
+    ; blocking COPY-engine launch with its OWN semaphore (m2_sem_seq, not
+    ; the fls cell): no side effect on the flush channel state. 4 MiB
+    ; self-copy ~0.3-1 ms per stale flush. Deterministic rotation beats
+    ; item 3's grace poll: 50-100 ms of waiting costs ~50-100x more per
+    ; stale flush and only rotates if LRU happens to age the lines; the
+    ; DMA churn rotates them unconditionally.
+    mov rdi,[evict_buf]
+    mov rsi,[evict_buf]
+    mov rdx,4<<20
+    call gpu_dma_copy
     inc qword [sequence]
     mov rsi,[fls_last_qmd]
     mov rax,[ctrl]
@@ -768,8 +808,24 @@ submit_and_wait:
     add rdi,[fls_cell_off]
     mov rsi,[sequence]
     call gpu_wait_u64
-    test eax,eax
-    jnz .sw_ok
+    ; round11: keep the R marker as signal: 0 = resubmit signaled,
+    ; 1 = resubmit also stale (absorbed). Stored in bss so the emitters
+    ; cannot clobber the result.
+    mov [resub_r],al
+    mov al,0x52
+    call bm_emit_ser
+    xor byte [resub_r],1
+    and byte [resub_r],1
+    movzx eax,byte [resub_r]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    cmp byte [resub_r],0
+    jne .absorb
+    mov byte [fls_stale],0
+    pop rbx
+    ret
+.absorb:
     mov byte [fls_stale],1          ; both attempts stale: absorb
     mov rsi,[sequence]
     mov [fls_stale_seq],rsi

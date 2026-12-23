@@ -223,6 +223,38 @@ drain_bounded:
     pop rcx
     ret
 
+; gpu-mux round10: short poll (rdi=cell, rsi=target) -> eax=1 signaled / 0 miss.
+; ~5ms budget at TSC ~2.1e9 ticks/s. A miss means the first pass over freshly
+; streamed content fetched stale (probe R, fix9 HW): resubmit, do not wait.
+poll_cell_short:
+    push rcx
+    push rdx
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    mov rcx,rax
+    add rcx,10500000
+.ps_lp:
+    mov rax,[rdi]
+    cmp rax,rsi
+    jae .ps_ok
+    pause
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    cmp rax,rcx
+    jb .ps_lp
+    xor eax,eax
+    pop rdx
+    pop rcx
+    ret
+.ps_ok:
+    lfence
+    mov eax,1
+    pop rdx
+    pop rcx
+    ret
+
 ; gpu-mux round8: cacheable-store copy for the per-flush QMD pool stream.
 ; The flush re-streams 48-265KB every flush with NT stores (movntdq) and the
 ; GPU released garbage (cell=0xcc0690e3) while the CPU readback (T2) saw the
@@ -390,8 +422,7 @@ pool_cur: resq 1           ; ping-pong: region of the current flush
 pool_open: resb 1          ; ping-pong: chain already resolved this flush
 fls_cell_off: resq 1       ; rotating flush semaphore cell offset
 fls_stale_off: resq 1      ; cell offset of the stale flush (drain target)
-fls_tmo_cnt: resq 1       ; round8: timed-out flushes this boot (T1 field 45)
-tmo_resub: resb 1         ; round9: one-shot re-submit experiment latch
+fls_tmo_cnt: resq 1       ; round8/10: FIRST-ATTEMPT timed-out flushes (T1 field 45)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -432,23 +463,32 @@ submit_and_wait:
     sfence
     mov esi,8
     call gpu_submit_compute
+    ; round10: short poll (~5ms TSC), on miss re-submit the SAME graph.
+    ; Probe R (fix9 HW) proved it: the first pass over freshly streamed
+    ; content fetches stale; a second read of the same DRAM signals. The
+    ; resubmit re-patches the release (seq+1, host+pool), zeroes the cell
+    ; and takes a fresh pb slot; the second pass consumes the same args
+    ; (sx/KV rewritten correctly - readback OK) and its writes are pure
+    ; copies, so running the graph twice is idempotent. Bounded: 1 resubmit
+    ; per flush; a second miss is absorbed as before. Cost ceiling: one
+    ; extra graph execution per timed-out flush vs the 21s full wait it
+    ; replaces. Item 2: no per-range L2 invalidate exists in the GA102
+    ; driver (NVC7C0 0x1698/0x1011/0x298 are global bitmasks, already in
+    ; every pb; the GMMU TLB is global ALL_VA and ruled out in HW) ->
+    ; the double-submit is the fix, not a fallback.
     mov rdi,[ctrl]
     add rdi,[fls_cell_off]
     mov rsi,[sequence]
-    mov [fls_stale_seq],rsi
-    call gpu_wait_u64
+    call poll_cell_short
     test eax,eax
-    jz .stale
-    mov byte [fls_stale],0
-    pop rbx
-    ret
-.stale:
-    mov byte [fls_stale],1
-    inc qword [fls_tmo_cnt]
+    jnz .sw_ok
+    inc qword [fls_tmo_cnt]          ; T1 field 45: first-attempt timeouts
     mov rax,[fls_cell_off]
     mov [fls_stale_off],rax
+    mov rsi,[sequence]
+    mov [fls_stale_seq],rsi
     cmp byte [tmo_dump],0
-    jne .tdone
+    jne .resub
     mov byte [tmo_dump],1
     lea rdi,[tmo_buf]
     mov rax,[bm_env_ptr]
@@ -469,7 +509,7 @@ submit_and_wait:
     ; +96/+100/+104 readback AFTER the timeout
     ; 41 pool_alt 42 pool_open 43 tail-256B host-vs-pool mismatch count
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
-; 45 fls_tmo_cnt (timed-out flushes this boot)
+; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -674,13 +714,10 @@ submit_and_wait:
     call bm_emit_ser
     dec r9d
     jnz .udq_lp
-    ; round9 item 2: one re-submit of the SAME graph, no re-stream. seq+1,
-    ; release re-patched in host AND pool (plain stores), fresh pb slot,
-    ; full wait. Marker 'R': 0 = signaled (was stale fetch), 1 = timeout
-    ; (the graph itself is invalid). One boot.
-    cmp byte [tmo_resub],0
-    jne .rs_done
-    mov byte [tmo_resub],1
+    jmp .resub
+.resub:
+    ; round10: normal-path re-submit of the same graph (probe R promoted).
+    ; Max 1 per flush; a second miss is absorbed (fls_stale, drain next).
     inc qword [sequence]
     mov rsi,[fls_last_qmd]
     mov rax,[ctrl]
@@ -731,15 +768,16 @@ submit_and_wait:
     add rdi,[fls_cell_off]
     mov rsi,[sequence]
     call gpu_wait_u64
-    mov al,0x52
-    call bm_emit_ser
-    xor eax,1
-    and eax,1
-    call eng_hex32
-    mov al,10
-    call bm_emit_ser
-.rs_done:
+    test eax,eax
+    jnz .sw_ok
+    mov byte [fls_stale],1          ; both attempts stale: absorb
+    mov rsi,[sequence]
+    mov [fls_stale_seq],rsi
 .tdone:
+    pop rbx
+    ret
+.sw_ok:
+    mov byte [fls_stale],0
     pop rbx
     ret
 

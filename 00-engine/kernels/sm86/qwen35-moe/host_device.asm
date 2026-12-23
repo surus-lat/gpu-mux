@@ -47,6 +47,7 @@ device_init:
     mov esi,2|8|16                   ; ping-pong partner region
     call alloc_checked
     mov [qmd_pool2],rax
+    mov qword [fls_cell_off],0x2010
     mov edi,2<<20
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
     call alloc_checked
@@ -319,6 +320,8 @@ qmd_pool2: resq 1          ; ping-pong: alternate flush QMD region
 pool_alt: resb 1           ; ping-pong: next-region selector
 pool_cur: resq 1           ; ping-pong: region of the current flush
 pool_open: resb 1          ; ping-pong: chain already resolved this flush
+fls_cell_off: resq 1       ; rotating flush semaphore cell offset
+fls_stale_off: resq 1      ; cell offset of the stale flush (drain target)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -328,7 +331,7 @@ submit_and_wait:
     cmp byte [fls_stale],0
     je .nodrain
     mov rdi,[ctrl]
-    add rdi,0x2010
+    add rdi,[fls_stale_off]
     mov rsi,[fls_stale_seq]
     call gpu_wait_u64
     test eax,eax
@@ -336,7 +339,8 @@ submit_and_wait:
     mov byte [fls_stale],0
 .nodrain:
     mov rax,[ctrl]
-    mov qword [rax+0x2010],0
+    add rax,[fls_cell_off]
+    mov qword [rax],0
     mov rdi,[ctrl]
     add rdi,0x1000
     ; Rotate the pushbuffer: a timed-out graph may still be fetching
@@ -361,7 +365,7 @@ submit_and_wait:
     mov esi,8
     call gpu_submit_compute
     mov rdi,[ctrl]
-    add rdi,0x2010
+    add rdi,[fls_cell_off]
     mov rsi,[sequence]
     mov [fls_stale_seq],rsi
     call gpu_wait_u64
@@ -372,6 +376,8 @@ submit_and_wait:
     ret
 .stale:
     mov byte [fls_stale],1
+    mov rax,[fls_cell_off]
+    mov [fls_stale_off],rax
     cmp byte [tmo_dump],0
     jne .tdone
     mov byte [tmo_dump],1
@@ -393,6 +399,7 @@ submit_and_wait:
     ; 22..37 ctrl+0x2000..0x2038 qwords (lo,hi)  38..40 pool-tail
     ; +96/+100/+104 readback AFTER the timeout
     ; 41 pool_alt 42 pool_open 43 tail-256B host-vs-pool mismatch count
+    ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -562,6 +569,10 @@ submit_and_wait:
 .tcb_pr:
     mov eax,edx
     call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[fls_cell_off]
+    call eng_hex32
     mov al,10
     call bm_emit_ser
 .tdone:
@@ -595,13 +606,20 @@ flush_graph:
     mov dword [rbx+44],QMD_DW11_SYSMEMBAR
     inc qword [sequence]
     mov rax,[ctrl]
-    add rax,0x2010
+    add rax,[fls_cell_off]
     mov [rbx+96],eax
     shr rax,32
     or eax,QMD_REL0_FLAGS_64B
     mov [rbx+100],eax
     mov rax,[sequence]
     mov [rbx+104],rax
+    mov rax,[fls_cell_off]
+    add rax,16
+    cmp rax,0x2050
+    jae .rot_ok
+    mov rax,0x2010
+.rot_ok:
+    mov [fls_cell_off],rax
     mov rdx,[pending]
     shl rdx,10
     mov rdi,[pool_cur]
@@ -738,7 +756,7 @@ run_decode_pool:
     cmp byte [fls_stale],0
     je .nodrain
     mov rdi,[ctrl]
-    add rdi,0x2010
+    add rdi,[fls_stale_off]
     mov rsi,[fls_stale_seq]
     call gpu_wait_u64
     test eax,eax

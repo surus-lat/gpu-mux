@@ -59,7 +59,10 @@ device_init:
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool4],rax
-    mov edi,4<<20
+    ; round14: 8 MiB evict buffer (syspool budget 43/64, fits without
+    ; trimming). Hypothesis: GA102 L2 = 6 MiB > the 4 MiB churn of fix11,
+    ; which left the pool's hot lines resident; 8 MiB > L2 forces turnover.
+    mov edi,8<<20
     mov esi,2|8|16
     call alloc_checked
     mov [evict_buf],rax
@@ -749,14 +752,15 @@ submit_and_wait:
     ; round11 item 2: force L2 turnover of the just-streamed pool lines
     ; BEFORE the re-submit. gpu_dma_copy (m2_dma_copy, env 24) is a
     ; blocking COPY-engine launch with its OWN semaphore (m2_sem_seq, not
-    ; the fls cell): no side effect on the flush channel state. 4 MiB
-    ; self-copy ~0.3-1 ms per stale flush. Deterministic rotation beats
-    ; item 3's grace poll: 50-100 ms of waiting costs ~50-100x more per
-    ; stale flush and only rotates if LRU happens to age the lines; the
-    ; DMA churn rotates them unconditionally.
+    ; the fls cell): no side effect on the flush channel state. 8 MiB
+    ; self-copy ~1-2 ms per stale flush (round14: the 4 MiB churn of
+    ; fix11 did not rotate the hot lines in HW; 4 MiB < 6 MiB L2).
+    ; Deterministic rotation beats a grace poll: waiting costs ~50-100x
+    ; more and only rotates if LRU ages the lines; the DMA churn rotates
+    ; them unconditionally.
     mov rdi,[evict_buf]
     mov rsi,[evict_buf]
-    mov rdx,4<<20
+    mov rdx,8<<20
     call gpu_dma_copy
     inc qword [sequence]
     mov rsi,[fls_last_qmd]

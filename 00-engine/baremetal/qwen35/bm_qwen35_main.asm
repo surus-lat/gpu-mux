@@ -45004,16 +45004,6 @@ coh_enc_block:
     mov [coh_gw],rax
     mov al,0x57
     call bm_emit_ser
-    mov r12,[coh_wbig_ptr]
-    xor ecx,ecx
-.ss_dWw:
-    cmp ecx,4
-    jae .ss_dWw_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dWw
-.ss_dWw_done:
     mov rax,[coh_bufP]
     mov [coh_gx],rax
     mov rax,[coh_bufT]

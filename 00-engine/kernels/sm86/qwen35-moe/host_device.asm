@@ -1014,6 +1014,10 @@ flush_graph:
 ; Expects [pending] = dec_tot_cnt and [dec_fwd_cnt] already recorded.
 ; Linked end-to-end by default (dec_linked = 1); slot (dec_fwd_cnt-1) has REL0_EN=0.
 bake_decode_pool:
+    ; round16: bake verify gets a fresh counter — the shared global
+    ; stream_retries saturating in the dynamic path made every later
+    ; bake give up (T3) without a real mismatch.
+    mov byte [stream_retries],0
     push rbx
     mov rax,[pending]
     mov [dec_tot_cnt],rax

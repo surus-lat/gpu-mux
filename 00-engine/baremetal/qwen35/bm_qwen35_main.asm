@@ -963,8 +963,7 @@ vis_pipeline:
     cmp r8d,1024
     jb .vp_prow
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,6
@@ -1026,8 +1025,7 @@ vis_pipeline:
     xor eax,eax
     mov ecx,4096
     rep stosq
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1069,8 +1067,7 @@ vis_pipeline:
     mov rsi,[vis_y_va]
     mov rdx,1024*1152*4
     call gpu_dma_copy
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1102,8 +1099,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1203,8 +1199,7 @@ vis_pipeline:
     call alloc_checked
     mov [vis_dsout2],rax
 .hoisted_done:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1302,8 +1297,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL0
 .vis_l3doneL0:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1335,8 +1329,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1368,8 +1361,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1401,8 +1393,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1434,8 +1425,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1486,8 +1476,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1815,8 +1804,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi1_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1902,8 +1890,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL0_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -1956,8 +1943,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2075,8 +2061,7 @@ vis_pipeline:
 .attL0_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2108,8 +2093,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2141,8 +2125,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2188,8 +2171,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2215,8 +2197,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2276,8 +2257,7 @@ vis_pipeline:
 .bhL0_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2328,8 +2308,7 @@ vis_pipeline:
 .bhL0_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2375,8 +2354,7 @@ vis_pipeline:
 .bhL0_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2424,8 +2402,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2506,8 +2483,7 @@ vis_pipeline:
 .bhL0_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2577,8 +2553,7 @@ vis_pipeline:
 .bhL0_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2610,8 +2585,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2676,8 +2650,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 0 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2775,8 +2748,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL1
 .vis_l3doneL1:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2808,8 +2780,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2841,8 +2812,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2874,8 +2844,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2907,8 +2876,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -2959,8 +2927,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3288,8 +3255,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi2_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3375,8 +3341,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL1_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3429,8 +3394,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3548,8 +3512,7 @@ vis_pipeline:
 .attL1_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3581,8 +3544,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3614,8 +3576,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3661,8 +3622,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3688,8 +3648,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3749,8 +3708,7 @@ vis_pipeline:
 .bhL1_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3801,8 +3759,7 @@ vis_pipeline:
 .bhL1_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3848,8 +3805,7 @@ vis_pipeline:
 .bhL1_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3897,8 +3853,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -3979,8 +3934,7 @@ vis_pipeline:
 .bhL1_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4050,8 +4004,7 @@ vis_pipeline:
 .bhL1_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4083,8 +4036,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4149,8 +4101,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 1 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4248,8 +4199,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL2
 .vis_l3doneL2:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4281,8 +4231,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4314,8 +4263,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4347,8 +4295,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4380,8 +4327,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4432,8 +4378,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4761,8 +4706,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi3_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4848,8 +4792,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL2_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -4902,8 +4845,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5021,8 +4963,7 @@ vis_pipeline:
 .attL2_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5054,8 +4995,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5087,8 +5027,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5134,8 +5073,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5161,8 +5099,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5222,8 +5159,7 @@ vis_pipeline:
 .bhL2_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5274,8 +5210,7 @@ vis_pipeline:
 .bhL2_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5321,8 +5256,7 @@ vis_pipeline:
 .bhL2_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5370,8 +5304,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5452,8 +5385,7 @@ vis_pipeline:
 .bhL2_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5523,8 +5455,7 @@ vis_pipeline:
 .bhL2_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5556,8 +5487,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5622,8 +5552,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 2 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5721,8 +5650,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL3
 .vis_l3doneL3:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5754,8 +5682,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5787,8 +5714,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5820,8 +5746,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5853,8 +5778,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -5905,8 +5829,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6234,8 +6157,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi4_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6321,8 +6243,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL3_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6375,8 +6296,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6494,8 +6414,7 @@ vis_pipeline:
 .attL3_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6527,8 +6446,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6560,8 +6478,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6607,8 +6524,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6634,8 +6550,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6695,8 +6610,7 @@ vis_pipeline:
 .bhL3_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6747,8 +6661,7 @@ vis_pipeline:
 .bhL3_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6794,8 +6707,7 @@ vis_pipeline:
 .bhL3_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6843,8 +6755,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6925,8 +6836,7 @@ vis_pipeline:
 .bhL3_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -6996,8 +6906,7 @@ vis_pipeline:
 .bhL3_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7029,8 +6938,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7095,8 +7003,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 3 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7194,8 +7101,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL4
 .vis_l3doneL4:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7227,8 +7133,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7260,8 +7165,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7293,8 +7197,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7326,8 +7229,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7378,8 +7280,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7707,8 +7608,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi5_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7794,8 +7694,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL4_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7848,8 +7747,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -7967,8 +7865,7 @@ vis_pipeline:
 .attL4_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8000,8 +7897,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8033,8 +7929,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8080,8 +7975,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8107,8 +8001,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8168,8 +8061,7 @@ vis_pipeline:
 .bhL4_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8220,8 +8112,7 @@ vis_pipeline:
 .bhL4_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8267,8 +8158,7 @@ vis_pipeline:
 .bhL4_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8316,8 +8206,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8398,8 +8287,7 @@ vis_pipeline:
 .bhL4_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8469,8 +8357,7 @@ vis_pipeline:
 .bhL4_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8502,8 +8389,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8568,8 +8454,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 4 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8667,8 +8552,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL5
 .vis_l3doneL5:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8700,8 +8584,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8733,8 +8616,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8766,8 +8648,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8799,8 +8680,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -8851,8 +8731,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9180,8 +9059,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi6_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9267,8 +9145,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL5_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9321,8 +9198,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9440,8 +9316,7 @@ vis_pipeline:
 .attL5_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9473,8 +9348,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9506,8 +9380,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9553,8 +9426,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9580,8 +9452,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9641,8 +9512,7 @@ vis_pipeline:
 .bhL5_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9693,8 +9563,7 @@ vis_pipeline:
 .bhL5_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9740,8 +9609,7 @@ vis_pipeline:
 .bhL5_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9789,8 +9657,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9871,8 +9738,7 @@ vis_pipeline:
 .bhL5_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9942,8 +9808,7 @@ vis_pipeline:
 .bhL5_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -9975,8 +9840,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10041,8 +9905,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 5 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10140,8 +10003,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL6
 .vis_l3doneL6:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10173,8 +10035,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10206,8 +10067,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10239,8 +10099,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10272,8 +10131,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10324,8 +10182,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10653,8 +10510,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi7_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10740,8 +10596,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL6_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10794,8 +10649,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10913,8 +10767,7 @@ vis_pipeline:
 .attL6_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10946,8 +10799,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -10979,8 +10831,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11026,8 +10877,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11053,8 +10903,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11114,8 +10963,7 @@ vis_pipeline:
 .bhL6_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11166,8 +11014,7 @@ vis_pipeline:
 .bhL6_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11213,8 +11060,7 @@ vis_pipeline:
 .bhL6_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11262,8 +11108,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11344,8 +11189,7 @@ vis_pipeline:
 .bhL6_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11415,8 +11259,7 @@ vis_pipeline:
 .bhL6_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11448,8 +11291,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11514,8 +11356,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 6 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11613,8 +11454,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL7
 .vis_l3doneL7:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11646,8 +11486,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11679,8 +11518,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11712,8 +11550,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11745,8 +11582,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -11797,8 +11633,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12126,8 +11961,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi8_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12213,8 +12047,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL7_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12267,8 +12100,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12386,8 +12218,7 @@ vis_pipeline:
 .attL7_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12419,8 +12250,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12452,8 +12282,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12499,8 +12328,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12526,8 +12354,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12587,8 +12414,7 @@ vis_pipeline:
 .bhL7_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12639,8 +12465,7 @@ vis_pipeline:
 .bhL7_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12686,8 +12511,7 @@ vis_pipeline:
 .bhL7_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12735,8 +12559,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12817,8 +12640,7 @@ vis_pipeline:
 .bhL7_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12888,8 +12710,7 @@ vis_pipeline:
 .bhL7_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12921,8 +12742,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -12987,8 +12807,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 7 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13086,8 +12905,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL8
 .vis_l3doneL8:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13119,8 +12937,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13152,8 +12969,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13185,8 +13001,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13218,8 +13033,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13270,8 +13084,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13599,8 +13412,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi9_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13686,8 +13498,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL8_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13740,8 +13551,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13859,8 +13669,7 @@ vis_pipeline:
 .attL8_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13892,8 +13701,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13925,8 +13733,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13972,8 +13779,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -13999,8 +13805,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14060,8 +13865,7 @@ vis_pipeline:
 .bhL8_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14112,8 +13916,7 @@ vis_pipeline:
 .bhL8_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14159,8 +13962,7 @@ vis_pipeline:
 .bhL8_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14208,8 +14010,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14290,8 +14091,7 @@ vis_pipeline:
 .bhL8_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14361,8 +14161,7 @@ vis_pipeline:
 .bhL8_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14394,8 +14193,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14484,8 +14282,7 @@ vis_pipeline:
     mov rdx,1024*1152*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14583,8 +14380,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL9
 .vis_l3doneL9:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14616,8 +14412,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14649,8 +14444,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14682,8 +14476,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14715,8 +14508,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -14767,8 +14559,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15096,8 +14887,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi10_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15183,8 +14973,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL9_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15237,8 +15026,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15356,8 +15144,7 @@ vis_pipeline:
 .attL9_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15389,8 +15176,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15422,8 +15208,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15469,8 +15254,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15496,8 +15280,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15557,8 +15340,7 @@ vis_pipeline:
 .bhL9_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15609,8 +15391,7 @@ vis_pipeline:
 .bhL9_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15656,8 +15437,7 @@ vis_pipeline:
 .bhL9_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15705,8 +15485,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15787,8 +15566,7 @@ vis_pipeline:
 .bhL9_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15858,8 +15636,7 @@ vis_pipeline:
 .bhL9_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15891,8 +15668,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -15957,8 +15733,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 9 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16056,8 +15831,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL10
 .vis_l3doneL10:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16089,8 +15863,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16122,8 +15895,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16155,8 +15927,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16188,8 +15959,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16240,8 +16010,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16569,8 +16338,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi11_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16656,8 +16424,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL10_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16710,8 +16477,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16829,8 +16595,7 @@ vis_pipeline:
 .attL10_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16862,8 +16627,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16895,8 +16659,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16942,8 +16705,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -16969,8 +16731,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17030,8 +16791,7 @@ vis_pipeline:
 .bhL10_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17082,8 +16842,7 @@ vis_pipeline:
 .bhL10_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17129,8 +16888,7 @@ vis_pipeline:
 .bhL10_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17178,8 +16936,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17260,8 +17017,7 @@ vis_pipeline:
 .bhL10_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17331,8 +17087,7 @@ vis_pipeline:
 .bhL10_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17364,8 +17119,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17430,8 +17184,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 10 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17529,8 +17282,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL11
 .vis_l3doneL11:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17562,8 +17314,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17595,8 +17346,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17628,8 +17378,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17661,8 +17410,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -17713,8 +17461,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18042,8 +17789,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi12_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18129,8 +17875,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL11_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18183,8 +17928,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18302,8 +18046,7 @@ vis_pipeline:
 .attL11_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18335,8 +18078,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18368,8 +18110,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18415,8 +18156,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18442,8 +18182,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18503,8 +18242,7 @@ vis_pipeline:
 .bhL11_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18555,8 +18293,7 @@ vis_pipeline:
 .bhL11_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18602,8 +18339,7 @@ vis_pipeline:
 .bhL11_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18651,8 +18387,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18733,8 +18468,7 @@ vis_pipeline:
 .bhL11_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18804,8 +18538,7 @@ vis_pipeline:
 .bhL11_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18837,8 +18570,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -18903,8 +18635,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 11 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19002,8 +18733,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL12
 .vis_l3doneL12:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19035,8 +18765,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19068,8 +18797,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19101,8 +18829,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19134,8 +18861,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19186,8 +18912,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19515,8 +19240,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi13_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19602,8 +19326,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL12_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19656,8 +19379,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19775,8 +19497,7 @@ vis_pipeline:
 .attL12_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19808,8 +19529,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19841,8 +19561,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19888,8 +19607,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19915,8 +19633,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -19976,8 +19693,7 @@ vis_pipeline:
 .bhL12_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20028,8 +19744,7 @@ vis_pipeline:
 .bhL12_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20075,8 +19790,7 @@ vis_pipeline:
 .bhL12_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20124,8 +19838,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20206,8 +19919,7 @@ vis_pipeline:
 .bhL12_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20277,8 +19989,7 @@ vis_pipeline:
 .bhL12_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20310,8 +20021,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20376,8 +20086,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 12 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20475,8 +20184,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL13
 .vis_l3doneL13:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20508,8 +20216,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20541,8 +20248,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20574,8 +20280,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20607,8 +20312,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20659,8 +20363,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -20988,8 +20691,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi14_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21075,8 +20777,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL13_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21129,8 +20830,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21248,8 +20948,7 @@ vis_pipeline:
 .attL13_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21281,8 +20980,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21314,8 +21012,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21361,8 +21058,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21388,8 +21084,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21449,8 +21144,7 @@ vis_pipeline:
 .bhL13_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21501,8 +21195,7 @@ vis_pipeline:
 .bhL13_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21548,8 +21241,7 @@ vis_pipeline:
 .bhL13_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21597,8 +21289,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21679,8 +21370,7 @@ vis_pipeline:
 .bhL13_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21750,8 +21440,7 @@ vis_pipeline:
 .bhL13_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21783,8 +21472,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21849,8 +21537,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 13 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21948,8 +21635,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL14
 .vis_l3doneL14:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -21981,8 +21667,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22014,8 +21699,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22047,8 +21731,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22080,8 +21763,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22132,8 +21814,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22461,8 +22142,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi15_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22548,8 +22228,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL14_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22602,8 +22281,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22721,8 +22399,7 @@ vis_pipeline:
 .attL14_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22754,8 +22431,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22787,8 +22463,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22834,8 +22509,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22861,8 +22535,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22922,8 +22595,7 @@ vis_pipeline:
 .bhL14_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -22974,8 +22646,7 @@ vis_pipeline:
 .bhL14_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23021,8 +22692,7 @@ vis_pipeline:
 .bhL14_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23070,8 +22740,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23152,8 +22821,7 @@ vis_pipeline:
 .bhL14_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23223,8 +22891,7 @@ vis_pipeline:
 .bhL14_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23256,8 +22923,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23322,8 +22988,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 14 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23421,8 +23086,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL15
 .vis_l3doneL15:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23454,8 +23118,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23487,8 +23150,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23520,8 +23182,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23553,8 +23214,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23605,8 +23265,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -23934,8 +23593,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi16_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24021,8 +23679,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL15_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24075,8 +23732,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24194,8 +23850,7 @@ vis_pipeline:
 .attL15_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24227,8 +23882,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24260,8 +23914,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24307,8 +23960,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24334,8 +23986,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24395,8 +24046,7 @@ vis_pipeline:
 .bhL15_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24447,8 +24097,7 @@ vis_pipeline:
 .bhL15_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24494,8 +24143,7 @@ vis_pipeline:
 .bhL15_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24543,8 +24191,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24625,8 +24272,7 @@ vis_pipeline:
 .bhL15_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24696,8 +24342,7 @@ vis_pipeline:
 .bhL15_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24729,8 +24374,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24795,8 +24439,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 15 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24894,8 +24537,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL16
 .vis_l3doneL16:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24927,8 +24569,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24960,8 +24601,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -24993,8 +24633,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25026,8 +24665,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25078,8 +24716,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25407,8 +25044,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi17_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25494,8 +25130,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL16_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25548,8 +25183,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25667,8 +25301,7 @@ vis_pipeline:
 .attL16_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25700,8 +25333,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25733,8 +25365,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25780,8 +25411,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25807,8 +25437,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25868,8 +25497,7 @@ vis_pipeline:
 .bhL16_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25920,8 +25548,7 @@ vis_pipeline:
 .bhL16_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -25967,8 +25594,7 @@ vis_pipeline:
 .bhL16_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26016,8 +25642,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26098,8 +25723,7 @@ vis_pipeline:
 .bhL16_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26169,8 +25793,7 @@ vis_pipeline:
 .bhL16_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26202,8 +25825,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26292,8 +25914,7 @@ vis_pipeline:
     mov rdx,1024*1152*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26391,8 +26012,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL17
 .vis_l3doneL17:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26424,8 +26044,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26457,8 +26076,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26490,8 +26108,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26523,8 +26140,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26575,8 +26191,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26904,8 +26519,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi18_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -26991,8 +26605,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL17_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27045,8 +26658,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27164,8 +26776,7 @@ vis_pipeline:
 .attL17_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27197,8 +26808,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27230,8 +26840,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27277,8 +26886,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27304,8 +26912,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27365,8 +26972,7 @@ vis_pipeline:
 .bhL17_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27417,8 +27023,7 @@ vis_pipeline:
 .bhL17_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27464,8 +27069,7 @@ vis_pipeline:
 .bhL17_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27513,8 +27117,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27595,8 +27198,7 @@ vis_pipeline:
 .bhL17_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27666,8 +27268,7 @@ vis_pipeline:
 .bhL17_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27699,8 +27300,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27765,8 +27365,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 17 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27864,8 +27463,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL18
 .vis_l3doneL18:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27897,8 +27495,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27930,8 +27527,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27963,8 +27559,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -27996,8 +27591,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28048,8 +27642,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28377,8 +27970,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi19_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28464,8 +28056,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL18_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28518,8 +28109,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28637,8 +28227,7 @@ vis_pipeline:
 .attL18_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28670,8 +28259,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28703,8 +28291,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28750,8 +28337,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28777,8 +28363,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28838,8 +28423,7 @@ vis_pipeline:
 .bhL18_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28890,8 +28474,7 @@ vis_pipeline:
 .bhL18_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28937,8 +28520,7 @@ vis_pipeline:
 .bhL18_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -28986,8 +28568,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29068,8 +28649,7 @@ vis_pipeline:
 .bhL18_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29139,8 +28719,7 @@ vis_pipeline:
 .bhL18_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29172,8 +28751,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29238,8 +28816,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 18 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29337,8 +28914,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL19
 .vis_l3doneL19:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29370,8 +28946,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29403,8 +28978,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29436,8 +29010,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29469,8 +29042,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29521,8 +29093,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29850,8 +29421,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi20_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29937,8 +29507,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL19_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -29991,8 +29560,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30110,8 +29678,7 @@ vis_pipeline:
 .attL19_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30143,8 +29710,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30176,8 +29742,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30223,8 +29788,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30250,8 +29814,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30311,8 +29874,7 @@ vis_pipeline:
 .bhL19_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30363,8 +29925,7 @@ vis_pipeline:
 .bhL19_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30410,8 +29971,7 @@ vis_pipeline:
 .bhL19_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30459,8 +30019,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30541,8 +30100,7 @@ vis_pipeline:
 .bhL19_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30612,8 +30170,7 @@ vis_pipeline:
 .bhL19_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30645,8 +30202,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30711,8 +30267,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 19 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30810,8 +30365,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL20
 .vis_l3doneL20:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30843,8 +30397,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30876,8 +30429,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30909,8 +30461,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30942,8 +30493,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -30994,8 +30544,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31323,8 +30872,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi21_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31410,8 +30958,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL20_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31464,8 +31011,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31583,8 +31129,7 @@ vis_pipeline:
 .attL20_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31616,8 +31161,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31649,8 +31193,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31696,8 +31239,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31723,8 +31265,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31784,8 +31325,7 @@ vis_pipeline:
 .bhL20_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31836,8 +31376,7 @@ vis_pipeline:
 .bhL20_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31883,8 +31422,7 @@ vis_pipeline:
 .bhL20_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -31932,8 +31470,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32014,8 +31551,7 @@ vis_pipeline:
 .bhL20_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32085,8 +31621,7 @@ vis_pipeline:
 .bhL20_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32118,8 +31653,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32184,8 +31718,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 20 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32283,8 +31816,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL21
 .vis_l3doneL21:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32316,8 +31848,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32349,8 +31880,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32382,8 +31912,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32415,8 +31944,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32467,8 +31995,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32796,8 +32323,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi22_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32883,8 +32409,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL21_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -32937,8 +32462,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33056,8 +32580,7 @@ vis_pipeline:
 .attL21_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33089,8 +32612,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33122,8 +32644,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33169,8 +32690,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33196,8 +32716,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33257,8 +32776,7 @@ vis_pipeline:
 .bhL21_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33309,8 +32827,7 @@ vis_pipeline:
 .bhL21_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33356,8 +32873,7 @@ vis_pipeline:
 .bhL21_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33405,8 +32921,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33487,8 +33002,7 @@ vis_pipeline:
 .bhL21_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33558,8 +33072,7 @@ vis_pipeline:
 .bhL21_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33591,8 +33104,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33657,8 +33169,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 21 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33756,8 +33267,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL22
 .vis_l3doneL22:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33789,8 +33299,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33822,8 +33331,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33855,8 +33363,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33888,8 +33395,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -33940,8 +33446,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34269,8 +33774,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi23_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34356,8 +33860,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL22_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34410,8 +33913,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34529,8 +34031,7 @@ vis_pipeline:
 .attL22_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34562,8 +34063,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34595,8 +34095,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34642,8 +34141,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34669,8 +34167,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34730,8 +34227,7 @@ vis_pipeline:
 .bhL22_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34782,8 +34278,7 @@ vis_pipeline:
 .bhL22_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34829,8 +34324,7 @@ vis_pipeline:
 .bhL22_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34878,8 +34372,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -34960,8 +34453,7 @@ vis_pipeline:
 .bhL22_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35031,8 +34523,7 @@ vis_pipeline:
 .bhL22_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35064,8 +34555,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35130,8 +34620,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 22 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35229,8 +34718,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL23
 .vis_l3doneL23:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35262,8 +34750,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35295,8 +34782,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35328,8 +34814,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35361,8 +34846,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35413,8 +34897,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35742,8 +35225,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi24_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35829,8 +35311,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL23_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -35883,8 +35364,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36002,8 +35482,7 @@ vis_pipeline:
 .attL23_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36035,8 +35514,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36068,8 +35546,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36115,8 +35592,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36142,8 +35618,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36203,8 +35678,7 @@ vis_pipeline:
 .bhL23_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36255,8 +35729,7 @@ vis_pipeline:
 .bhL23_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36302,8 +35775,7 @@ vis_pipeline:
 .bhL23_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36351,8 +35823,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36433,8 +35904,7 @@ vis_pipeline:
 .bhL23_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36504,8 +35974,7 @@ vis_pipeline:
 .bhL23_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36537,8 +36006,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36603,8 +36071,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 23 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36702,8 +36169,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL24
 .vis_l3doneL24:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36735,8 +36201,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36768,8 +36233,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36801,8 +36265,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36834,8 +36297,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -36886,8 +36348,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37215,8 +36676,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi25_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37302,8 +36762,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL24_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37356,8 +36815,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37475,8 +36933,7 @@ vis_pipeline:
 .attL24_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37508,8 +36965,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37541,8 +36997,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37588,8 +37043,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37615,8 +37069,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37676,8 +37129,7 @@ vis_pipeline:
 .bhL24_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37728,8 +37180,7 @@ vis_pipeline:
 .bhL24_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37775,8 +37226,7 @@ vis_pipeline:
 .bhL24_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37824,8 +37274,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37906,8 +37355,7 @@ vis_pipeline:
 .bhL24_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -37977,8 +37425,7 @@ vis_pipeline:
 .bhL24_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38010,8 +37457,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38100,8 +37546,7 @@ vis_pipeline:
     mov rdx,1024*1152*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38199,8 +37644,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL25
 .vis_l3doneL25:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38232,8 +37676,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38265,8 +37708,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38298,8 +37740,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38331,8 +37772,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38383,8 +37823,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38712,8 +38151,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi26_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38799,8 +38237,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL25_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38853,8 +38290,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -38972,8 +38408,7 @@ vis_pipeline:
 .attL25_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39005,8 +38440,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39038,8 +38472,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39085,8 +38518,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39112,8 +38544,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39173,8 +38604,7 @@ vis_pipeline:
 .bhL25_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39225,8 +38655,7 @@ vis_pipeline:
 .bhL25_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39272,8 +38701,7 @@ vis_pipeline:
 .bhL25_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39321,8 +38749,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39403,8 +38830,7 @@ vis_pipeline:
 .bhL25_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39474,8 +38900,7 @@ vis_pipeline:
 .bhL25_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39507,8 +38932,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39573,8 +38997,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- encoder layer 25 done ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39672,8 +39095,7 @@ vis_pipeline:
     inc ecx
     jmp .vis_l3lpL26
 .vis_l3doneL26:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39705,8 +39127,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39738,8 +39159,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39771,8 +39191,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39804,8 +39223,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -39856,8 +39274,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40185,8 +39602,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .dbgi27_skip:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40272,8 +39688,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
 .attL26_nos:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40326,8 +39741,7 @@ vis_pipeline:
     mov rdx,[vis_attnp]
     add rdx,rax
     mov [vis_p2],rdx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40445,8 +39859,7 @@ vis_pipeline:
 .attL26_tdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40478,8 +39891,7 @@ vis_pipeline:
     mov esi,1152
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40511,8 +39923,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40558,8 +39969,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b layer0 back half: LN2 + MLP(fc1,GELU,fc2) + residual ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40585,8 +39995,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40646,8 +40055,7 @@ vis_pipeline:
 .bhL26_ndone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40698,8 +40106,7 @@ vis_pipeline:
 .bhL26_fdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40745,8 +40152,7 @@ vis_pipeline:
 .bhL26_zdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40794,8 +40200,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40876,8 +40281,7 @@ vis_pipeline:
 .bhL26_pdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40947,8 +40351,7 @@ vis_pipeline:
 .bhL26_wdone:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -40980,8 +40383,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41066,8 +40468,7 @@ vis_pipeline:
     mov al,10
     call bm_emit_ser
     ; ---- P3-2b connector: post_ln -> ln_in -> shuffle -> proj -> +pos2d -> gelu(ln_mid) -> fc2 -> ln_out ----
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41127,8 +40528,7 @@ vis_pipeline:
 .conn_d0dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41409,8 +40809,7 @@ vis_pipeline:
 .dbgcf_dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41515,8 +40914,7 @@ vis_pipeline:
 .conn_d2dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41567,8 +40965,7 @@ vis_pipeline:
 .conn_d3dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41628,8 +41025,7 @@ vis_pipeline:
 .dbgcg_dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41671,8 +41067,7 @@ vis_pipeline:
 .conn_d4dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41723,8 +41118,7 @@ vis_pipeline:
 .conn_d5dn:
     mov al,10
     call bm_emit_ser
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41809,8 +41203,7 @@ vis_pipeline:
     mov rdx,256*2048*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41900,8 +41293,7 @@ vis_pipeline:
     mov rdx,256*5120*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41942,8 +41334,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -41975,8 +41366,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42008,8 +41398,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42032,8 +41421,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42065,8 +41453,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42185,8 +41572,7 @@ vis_pipeline:
     mov rdx,256*5120*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42227,8 +41613,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42260,8 +41645,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42293,8 +41677,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42317,8 +41700,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42350,8 +41732,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42470,8 +41851,7 @@ vis_pipeline:
     mov rdx,256*5120*4
     call gpu_dma_copy
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42512,8 +41892,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42545,8 +41924,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42578,8 +41956,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42602,8 +41979,7 @@ vis_pipeline:
     mov esi,1
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -42635,8 +42011,7 @@ vis_pipeline:
     mov esi,2048
     call launch_ex
     call flush_graph
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     lea rdi,[args]
     xor eax,eax
     mov ecx,12
@@ -45432,8 +44807,7 @@ coh_stage_w:
 ; ---- coh_gemv: globals coh_gw/coh_gx/coh_gy/coh_gm/coh_gk/coh_gbatch ----
 coh_gemv:
     push r12
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     cld
     lea rdi,[args]
     xor eax,eax
@@ -45485,8 +44859,7 @@ coh_silu_launch:
     mov r13d,esi
     mov r14d,edx
     mov r15d,ecx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin          ; round16: current window (slot VA), not pool-1 identity
     cld
     lea rdi,[args]
     xor eax,eax

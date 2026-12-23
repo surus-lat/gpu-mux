@@ -186,6 +186,74 @@ stream_to_gpu:
     rep movsb
     sfence
     ret
+
+; gpu-mux round8: bounded stale drain. m2_wait_u64 burns a full ~21s budget;
+; draining a dead graph with it costs 21s per stale flush (the 42s/flush
+; grind). One bounded attempt (~1s; TSC ~2.1e9 ticks/s): if the release
+; lands the graph was merely slow -> proceed; if not, abandon it (its cell
+; is rotated out of use, a late release there is ignored). Caller clears
+; the stale flag either way, so one timed-out flush costs ~1s + its own
+; wait, never a second full drain.
+drain_bounded:
+    push rcx
+    push rdx
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    mov rcx,rax
+    add rcx,2000000000
+.lp:
+    mov rax,[rdi]
+    cmp rax,rsi
+    jae .ok
+    pause
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    cmp rax,rcx
+    jb .lp
+    xor eax,eax
+    pop rdx
+    pop rcx
+    ret
+.ok:
+    lfence
+    mov eax,1
+    pop rdx
+    pop rcx
+    ret
+
+; gpu-mux round8: cacheable-store copy for the per-flush QMD pool stream.
+; The flush re-streams 48-265KB every flush with NT stores (movntdq) and the
+; GPU released garbage (cell=0xcc0690e3) while the CPU readback (T2) saw the
+; right data: what the GPU fetches is not what the WC combine path shows.
+; dec's in-place 8B patching uses plain stores and never fails, so mirror
+; it: plain movdqu stores + sfence (the submit doorbell is an MMIO write,
+; ordered after the sfence). Weights keep NT: one-shot upload, throughput.
+stream_pool_to_gpu:
+    cld
+    mov rcx,rdx
+    shr rcx,6
+    jz .spt
+.spl:
+    movdqu xmm0,[rsi]
+    movdqu xmm1,[rsi+16]
+    movdqu xmm2,[rsi+32]
+    movdqu xmm3,[rsi+48]
+    movdqu [rdi],xmm0
+    movdqu [rdi+16],xmm1
+    movdqu [rdi+32],xmm2
+    movdqu [rdi+48],xmm3
+    add rsi,64
+    add rdi,64
+    dec rcx
+    jnz .spl
+.spt:
+    mov rcx,rdx
+    and ecx,63
+    rep movsb
+    sfence
+    ret
 alloc_checked:
     call gpu_alloc
     test rax,rax
@@ -322,6 +390,7 @@ pool_cur: resq 1           ; ping-pong: region of the current flush
 pool_open: resb 1          ; ping-pong: chain already resolved this flush
 fls_cell_off: resq 1       ; rotating flush semaphore cell offset
 fls_stale_off: resq 1      ; cell offset of the stale flush (drain target)
+fls_tmo_cnt: resq 1       ; round8: timed-out flushes this boot (T1 field 45)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -333,9 +402,7 @@ submit_and_wait:
     mov rdi,[ctrl]
     add rdi,[fls_stale_off]
     mov rsi,[fls_stale_seq]
-    call gpu_wait_u64
-    test eax,eax
-    jz .nodrain
+    call drain_bounded
     mov byte [fls_stale],0
 .nodrain:
     mov rax,[ctrl]
@@ -376,6 +443,7 @@ submit_and_wait:
     ret
 .stale:
     mov byte [fls_stale],1
+    inc qword [fls_tmo_cnt]
     mov rax,[fls_cell_off]
     mov [fls_stale_off],rax
     cmp byte [tmo_dump],0
@@ -400,6 +468,7 @@ submit_and_wait:
     ; +96/+100/+104 readback AFTER the timeout
     ; 41 pool_alt 42 pool_open 43 tail-256B host-vs-pool mismatch count
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
+; 45 fls_tmo_cnt (timed-out flushes this boot)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -573,6 +642,10 @@ submit_and_wait:
     call bm_emit_ser
     mov eax,[fls_cell_off]
     call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[fls_tmo_cnt]
+    call eng_hex32
     mov al,10
     call bm_emit_ser
 .tdone:
@@ -587,9 +660,7 @@ flush_graph:
     mov rdi,[ctrl]
     add rdi,0x2000
     mov rsi,[dec_stale_seq]
-    call gpu_wait_u64
-    test eax,eax
-    jz .nodrain
+    call drain_bounded
     mov byte [dec_stale],0
 .nodrain:
     mov rbx,[pending]
@@ -625,7 +696,7 @@ flush_graph:
     mov rdi,[pool_cur]
     mov esi,qmd_host
 .vf_lp:
-    call stream_to_gpu
+    call stream_pool_to_gpu
     ; T2: verify the tail slot landed (CPU_VA==GPU_VA==PA) before the doorbell.
     movzx eax,byte [stream_retries]
     cmp eax,4
@@ -758,9 +829,7 @@ run_decode_pool:
     mov rdi,[ctrl]
     add rdi,[fls_stale_off]
     mov rsi,[fls_stale_seq]
-    call gpu_wait_u64
-    test eax,eax
-    jz .nodrain
+    call drain_bounded
     mov byte [fls_stale],0
 .nodrain:
     mov r12d,edi

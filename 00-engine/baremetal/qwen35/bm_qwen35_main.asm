@@ -99,6 +99,8 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define ENV_VIS_VRAM      296
 %define ENV_GPU_STATE_DUMP 304
 %define ENV_TLB_INVALIDATE 312
+%define ENV_GPU_MAP_4K     320
+%define ENV_CPU_MAP_PAGES  328
 %define BLOB_WINDOW_BYTES   (32*1024*1024)
 
 ; Shared HUD metrics struct offsets (matches ui/tui_hud.inc)
@@ -48363,6 +48365,14 @@ gpu_wait_u64:
 gpu_tlb_invalidate:
     mov rax,[bm_env_ptr]
     jmp [rax+ENV_TLB_INVALIDATE]
+
+gpu_map_4k:
+    mov rax,[bm_env_ptr]
+    jmp [rax+ENV_GPU_MAP_4K]
+
+gpu_cpu_map:
+    mov rax,[bm_env_ptr]
+    jmp [rax+ENV_CPU_MAP_PAGES]
 
 gpu_fill_qmd_base:
     mov r10,rcx

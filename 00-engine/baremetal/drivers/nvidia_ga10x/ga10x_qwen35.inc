@@ -478,6 +478,10 @@ ga102_run_qwen35:
     mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
     lea rax,[m2_tlb_invalidate]
     mov [rbx+312],rax                   ; ENV_TLB_INVALIDATE: GMMU TLB global invalidate (round9)
+    lea rax,[m2_map_pages_4k]
+    mov [rbx+320],rax                   ; ENV_GPU_MAP_4K: GMMU 4K-page map (round15 VA rotation)
+    lea rax,[map_pages]
+    mov [rbx+328],rax                   ; ENV_CPU_MAP_PAGES: CPU page-table map (round15 VA rotation)
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

@@ -66,6 +66,44 @@ device_init:
     mov esi,2|8|16
     call alloc_checked
     mov [evict_buf],rax
+    ; round15: 16 rotating VA slots per pool (64 total), SAME PA, distinct
+    ; VA. Base 0x400000000 (2^34): above the 8 GiB identity RAM map (no
+    ; CPU PTE collision) and < 2^40 so the DEP0 link (VA>>8, 32-bit)
+    ; stays representable. GPU: m2_map_pages_4k (COH_SYS, volatile) once
+    ; at init; CPU: map_pages (cacheable) once. Per flush the rotation is
+    ; a pure pointer choice; the existing per-flush gpu_tlb_invalidate
+    ; covers the new slot VA. 32768 gmmu_map calls at boot (~50-150 ms).
+    push rbx
+    push rbp
+    push r13
+    push r14
+    push r15
+    lea rbp,[pool_ptrs]
+    mov rbx,0x400000000
+    xor r15d,r15d               ; k: pool 0..3
+.slk:
+    mov rax,[rbp+r15*8]
+    mov r13,rax                 ; r13 = pool VA (== PA, identity syspool)
+    xor r14d,r14d               ; j: slot 0..15
+.slj:
+    mov rcx,r15
+    shl rcx,4                   ; k*16
+    add rcx,r14
+    shl rcx,21
+    add rcx,rbx
+    mov r12,rcx                 ; r12 = slot VA
+    call map_slot
+    inc r14
+    cmp r14,16
+    jb .slj
+    inc r15
+    cmp r15,4
+    jb .slk
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
     mov qword [fls_cell_off],0x2010
     mov edi,2<<20
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
@@ -320,28 +358,49 @@ fail_gpu:
 pool_begin:
     cmp byte [pool_open],0
     jne .pb_cur
-    ; round11: 4-pool rotation - a PA returns only after 4 other chains
-    ; (distance >= 4), so a re-stream never lands on the immediately
-    ; preceding generation's lines.
+    ; round15: VA rotation on top of the 4-pool rotation. pool_cur =
+    ; base + (k*16 + j)*2MiB, j = slot index: a virgin VA per window
+    ; (reuse distance 16 in VA, 4 in PA). The SKED fetch cache is keyed
+    ; by VA, so a fresh VA forces a miss -> the fetch reads DRAM, which
+    ; every round proved correct. All slots pre-mapped at init (GPU GMMU
+    ; + CPU page tables); the per-flush gpu_tlb_invalidate covers the
+    ; new slot VA.
     movzx eax,byte [pool_sel]
     and eax,3
-    mov rax,[qmd_pool]
-    test eax,eax
-    jz .pbst
-    mov rax,[qmd_pool2]
-    dec eax
-    jz .pbst
-    mov rax,[qmd_pool3]
-    dec eax
-    jz .pbst
-    mov rax,[qmd_pool4]
+    shl eax,4                    ; k*16
+    movzx ecx,byte [slot_sel]
+    and ecx,15
+    add eax,ecx
+    shl eax,21
+    mov rcx,0x400000000
+    add rax,rcx
 .pbst:
     mov [pool_cur],rax
     inc byte [pool_sel]          ; masked 0..3 on read (byte wrap is benign)
+    inc byte [slot_sel]          ; masked 0..15 on read (byte wrap is benign)
     mov byte [pool_open],1
 .pb_cur:
     mov rax,[pool_cur]
     mov [target_pool],rax
+    ret
+
+; map_slot: r12 = slot VA, r13 = pool VA (== PA). One 2 MiB slot:
+; GPU GMMU (COH_SYS, volatile) + CPU page table (cacheable). Both
+; preserve r12-r15, so the caller's loops survive.
+map_slot:
+    mov rdi,r12
+    mov rsi,r13
+    mov edx,512
+    mov ecx,2
+    mov r8d,1
+    call gpu_map_4k
+    test eax,eax
+    jz fail_gpu
+    mov rdi,r12
+    mov rsi,r13
+    mov r8,512
+    xor r9d,r9d
+    call gpu_cpu_map
     ret
 
 ; Legacy 32-thread launch wrapper (used by fallback kernels).
@@ -447,6 +506,8 @@ qmd_pool2: resq 1          ; round11: 4-pool rotation, reuse distance 4
 qmd_pool3: resq 1
 qmd_pool4: resq 1
 pool_sel: resb 1           ; round11: next-pool selector (masked 0..3 on read)
+slot_sel: resb 1           ; round15: next VA-slot index (masked 0..15 on read)
+pool_ptrs: resq 4          ; round15: the 4 pool VAs, for the slot pre-map
 evict_buf: resq 1          ; round11: 4 MiB self-copy churn buffer (L2 eviction)
 resub_r: resb 1            ; round11: resubmit result byte for the R marker
 pool_cur: resq 1           ; ping-pong: region of the current flush
@@ -541,6 +602,7 @@ submit_and_wait:
     ; 41 pool_sel 42 pool_open 43 tail-256B host-vs-pool mismatch count
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
 ; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
+; 46 slot_sel (VA slot index 0..15 of the dumped flush)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -717,6 +779,10 @@ submit_and_wait:
     mov al,0x20
     call bm_emit_ser
     mov eax,[fls_tmo_cnt]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [slot_sel]
     call eng_hex32
     mov al,10
     call bm_emit_ser

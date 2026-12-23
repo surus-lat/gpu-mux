@@ -286,6 +286,8 @@ fls_stale_seq: resq 1      ; sequence stamped on that flush submit
 pb_put: resq 1            ; pushbuffer slot counter: every submit rotates
 tmo_dump: resb 1           ; one-shot timeout dump latch
 tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP)
+fls_pending: resq 1        ; T1: pending count at flush_graph entry (pre-zeroing)
+fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -342,26 +344,101 @@ submit_and_wait:
     cmp byte [tmo_dump],0
     jne .tdone
     mov byte [tmo_dump],1
-    mov rdi,[tmo_buf]
+    lea rdi,[tmo_buf]
     mov rax,[bm_env_ptr]
     call [rax+ENV_GPU_STATE_DUMP]
     mov al,0x54
     call bm_emit_ser
-    mov al,0x30
+    mov al,0x31
     call bm_emit_ser
     mov al,0x20
     call bm_emit_ser
-    lea rsi,[k_tmo_desc]
-    mov ecx,8
-.tdump_lp:
-    mov eax,[rsi]
-    add rsi,4
-    mov eax,[tmo_buf+rax]
+    ; T1 fixed order, all fields 8-hex space-separated:
+    ; 1 GPGET 2 GPPUT 3 comp_put lo32 4 token 5 hud_wait_tot lo32
+    ; 6 hud_wait_busy lo32 7 GR busy word 8 ctrl VA lo 9 ctrl VA hi
+    ; 10 qmd_pool VA lo 11 qmd_pool VA hi 12 fls_pending 13 lastQMD+96
+    ; 14 lastQMD+100 15 lastQMD+104 16 ctrl+0x2000 17 ctrl+0x2010
+    ; 18 sequence 19 dec_stale 20 dec_stale_seq 21 fls_stale_seq
+    mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    dec ecx
-    jnz .tdump_lp
+    mov eax,[tmo_buf+4]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+8]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+16]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+20]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+28]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+36]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[ctrl]
+    mov eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    shr rax,32
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[qmd_pool]
+    mov eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    shr rax,32
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[fls_pending]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rdi,[fls_last_qmd]
+    test rdi,rdi
+    jz .t1_noqmd
+    mov eax,[rdi+96]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rdi+100]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rdi+104]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    jmp .t1_cells
+.t1_noqmd:
+    xor eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    xor eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    xor eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+.t1_cells:
     mov rax,[ctrl]
     mov eax,[rax+0x2000]
     call eng_hex32
@@ -372,10 +449,6 @@ submit_and_wait:
     mov al,0x20
     call bm_emit_ser
     mov eax,[sequence]
-    call eng_hex32
-    mov al,0x20
-    call bm_emit_ser
-    mov eax,[pending]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
@@ -414,9 +487,11 @@ flush_graph:
 %ifdef PROFILE_QMD
     call profile_prepare
 %endif
+    mov [fls_pending],rbx
     dec rbx
     shl rbx,10
     add rbx,qmd_host
+    mov [fls_last_qmd],rbx
     mov dword [rbx+44],QMD_DW11_SYSMEMBAR
     inc qword [sequence]
     mov rax,[ctrl]

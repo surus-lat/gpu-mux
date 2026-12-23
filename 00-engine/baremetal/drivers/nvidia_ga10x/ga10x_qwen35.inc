@@ -406,7 +406,7 @@ bm_gpu_alloc:
 ; buf[0]=GPGET [4]=GPPUT [8]=comp_put [16]=tok [20]=hud_wait_tot [28]=hud_wait_busy
 ; [36]=GR busy dword (0x400700) [40]=USERD+0x44. Clobbers rax/rcx/rsi only.
 q35_dump_gpu_state:
-    mov rsi,[m2_userd_comp]
+    lea rsi,[m2_userd_comp]
     mov eax,[rsi+M2_USERD_GPGET]
     mov [rdi],eax
     mov eax,[rsi+M2_USERD_GPPUT]

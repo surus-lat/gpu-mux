@@ -45002,6 +45002,18 @@ coh_enc_block:
     lea rsi,[k_suf_ff1dw]
     call coh_stage_named_into
     mov [coh_gw],rax
+    mov al,0x57
+    call bm_emit_ser
+    mov r12,[coh_wbig_ptr]
+    xor ecx,ecx
+.ss_dWw:
+    cmp ecx,4
+    jae .ss_dWw_done
+    mov eax,[r12+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .ss_dWw
+.ss_dWw_done:
     mov rax,[coh_bufP]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -46077,6 +46089,12 @@ coh_gemv_splitk:
 .sk_f0:
     mov dword [coh_gflags],0
 .sk_call:
+    mov al,0x4b
+    call bm_emit_ser
+    mov eax,[coh_gk]
+    call eng_hex32
+    mov eax,[coh_gk_stride]
+    call eng_hex32
     call coh_gemv
     inc dword [coh_sk_s]
     jmp .sk_lp
@@ -46640,12 +46658,9 @@ coh_build_name:
     xor edx,edx
     mov ecx,10
     div ecx
-    test eax,eax
-    jz .bn_low
     add al,48
     mov [rdi],al
     inc rdi
-.bn_low:
     add dl,48
     mov [rdi],dl
     inc rdi

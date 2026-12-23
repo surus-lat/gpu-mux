@@ -288,6 +288,7 @@ tmo_dump: resb 1           ; one-shot timeout dump latch
 tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP)
 fls_pending: resq 1        ; T1: pending count at flush_graph entry (pre-zeroing)
 fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
+stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -506,10 +507,51 @@ flush_graph:
     shl rdx,10
     mov rdi,[qmd_pool]
     mov esi,qmd_host
+.vf_lp:
     call stream_to_gpu
+    ; T2: verify the tail slot landed (CPU_VA==GPU_VA==PA) before the doorbell.
+    movzx eax,byte [stream_retries]
+    cmp eax,4
+    jae .vf_give
+    mov rbx,[fls_last_qmd]
+    mov rdi,[qmd_pool]
+    add rdi,rbx
+    sub rdi,qmd_host
+    mov eax,[rdi+96]
+    cmp eax,[rbx+96]
+    jne .vf_bad
+    mov eax,[rdi+100]
+    cmp eax,[rbx+100]
+    jne .vf_bad
+    mov eax,[rdi+104]
+    cmp eax,[rbx+104]
+    jne .vf_bad
+.vf_done:
     mov qword [pending],0
     mov rdi,[qmd_pool]
     call submit_and_wait
+    jmp .vf_ret
+.vf_bad:
+    inc byte [stream_retries]
+    mov al,0x54
+    call bm_emit_ser
+    mov al,0x32
+    call bm_emit_ser
+    mov al,0x20
+    call bm_emit_ser
+    mov rdx,[pending]
+    shl rdx,10
+    mov rdi,[qmd_pool]
+    mov esi,qmd_host
+    jmp .vf_lp
+.vf_give:
+    mov al,0x54
+    call bm_emit_ser
+    mov al,0x33
+    call bm_emit_ser
+    mov al,0x20
+    call bm_emit_ser
+.vf_ret:
 %ifdef PROFILE_QMD
     call profile_dump
 %endif
@@ -541,9 +583,48 @@ bake_decode_pool:
     shl rdx,10
     mov rdi,[dec_pool]
     mov esi,qmd_host
+.vb_lp:
     call stream_to_gpu
+    movzx eax,byte [stream_retries]
+    cmp eax,4
+    jae .vb_give
+    mov rdi,[dec_pool]
+    add rdi,rbx
+    sub rdi,qmd_host
+    mov eax,[rdi+96]
+    cmp eax,[rbx+96]
+    jne .vb_bad
+    mov eax,[rdi+100]
+    cmp eax,[rbx+100]
+    jne .vb_bad
+    mov eax,[rdi+104]
+    cmp eax,[rbx+104]
+    jne .vb_bad
+.vb_done:
     mov qword [pending],0
     mov byte [dec_ready],1
+    jmp .vb_ret
+.vb_bad:
+    inc byte [stream_retries]
+    mov al,0x54
+    call bm_emit_ser
+    mov al,0x32
+    call bm_emit_ser
+    mov al,0x20
+    call bm_emit_ser
+    mov rdx,[dec_tot_cnt]
+    shl rdx,10
+    mov rdi,[dec_pool]
+    mov esi,qmd_host
+    jmp .vb_lp
+.vb_give:
+    mov al,0x54
+    call bm_emit_ser
+    mov al,0x33
+    call bm_emit_ser
+    mov al,0x20
+    call bm_emit_ser
+.vb_ret:
     mov byte [dec_linked],1
     mov byte [dec_inv_all],1
     pop rbx

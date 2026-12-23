@@ -194,6 +194,28 @@ fail_gpu:
     lea rdi,[bad_gpu]
     jmp fatal
 
+; pool_begin: start one dynamic QMD chain: resolve the ping-pong region once
+; per chain so queue-time self-VA/links (target_pool) and the flush-time copy
+; destination (pool_cur) are the SAME region.
+pool_begin:
+    cmp byte [pool_open],0
+    jne .pb_cur
+    movzx eax,byte [pool_alt]
+    test al,al
+    jz .pb0
+    mov rax,[qmd_pool2]
+    jmp .pbst
+.pb0:
+    mov rax,[qmd_pool]
+.pbst:
+    mov [pool_cur],rax
+    xor byte [pool_alt],1
+    mov byte [pool_open],1
+.pb_cur:
+    mov rax,[pool_cur]
+    mov [target_pool],rax
+    ret
+
 ; Legacy 32-thread launch wrapper (used by fallback kernels).
 launch:
     mov dword [k_block_x],32
@@ -260,7 +282,7 @@ launch_ex:
     shr rax,32
     or eax,(0x30<<19)
     mov rdx,[target_pool]
-    cmp rdx,[qmd_pool]
+    cmp rdx,[pool_cur]
     jne .cbuf_noinv
     or eax,(1<<18)
 .cbuf_noinv:
@@ -296,6 +318,7 @@ stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
 qmd_pool2: resq 1          ; ping-pong: alternate flush QMD region
 pool_alt: resb 1           ; ping-pong: next-region selector
 pool_cur: resq 1           ; ping-pong: region of the current flush
+pool_open: resb 1          ; ping-pong: chain already resolved this flush
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -369,6 +392,7 @@ submit_and_wait:
     ; 18 sequence 19 dec_stale 20 dec_stale_seq 21 fls_stale_seq
     ; 22..37 ctrl+0x2000..0x2038 qwords (lo,hi)  38..40 pool-tail
     ; +96/+100/+104 readback AFTER the timeout
+    ; 41 pool_alt 42 pool_open 43 tail-256B host-vs-pool mismatch count
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -504,6 +528,40 @@ submit_and_wait:
     call bm_emit_ser
     mov eax,[rdi+104]
     call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [pool_alt]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [pool_open]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rsi,[fls_last_qmd]
+    mov rdi,[pool_cur]
+    mov rax,[fls_pending]
+    dec rax
+    shl rax,10
+    add rdi,rax
+    xor edx,edx
+    mov ecx,64
+.tcb_lp:
+    mov eax,[rsi]
+    cmp eax,[rdi]
+    jne .tcb_ne
+.tcb_ok:
+    add rsi,4
+    add rdi,4
+    dec ecx
+    jnz .tcb_lp
+    jmp .tcb_pr
+.tcb_ne:
+    inc edx
+    jmp .tcb_ok
+.tcb_pr:
+    mov eax,edx
+    call eng_hex32
     mov al,10
     call bm_emit_ser
 .tdone:
@@ -544,16 +602,6 @@ flush_graph:
     mov [rbx+100],eax
     mov rax,[sequence]
     mov [rbx+104],rax
-    movzx eax,byte [pool_alt]
-    test al,al
-    jz .use0
-    mov rax,[qmd_pool2]
-    jmp .usex
-.use0:
-    mov rax,[qmd_pool]
-.usex:
-    mov [pool_cur],rax
-    xor byte [pool_alt],1
     mov rdx,[pending]
     shl rdx,10
     mov rdi,[pool_cur]
@@ -579,6 +627,7 @@ flush_graph:
     jne .vf_bad
 .vf_done:
     mov qword [pending],0
+    mov byte [pool_open],0
     mov rdi,[pool_cur]
     call submit_and_wait
     jmp .vf_ret

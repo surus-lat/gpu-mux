@@ -3852,8 +3852,7 @@ build_decode_graph:
     je .bdg_done
     call build_mtp_graphs
 .bdg_done:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     ret
 
 ; Lazy 2-seq KV arena (granite plain-attention only for now): each
@@ -3984,8 +3983,7 @@ bm_decode_batch2:
     mov qword [seq_mode],1
     call compute_rope_angles_seq
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[token_ids_va]
     call emit_forward_layers
     call flush_graph
@@ -4105,8 +4103,7 @@ seq_copy_compute:
     mov dword [args+0x28],2048
     mov dword [args+0x2c],2048
     mov dword [args+0x30],2048
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov [grid_y],r15d
     mov dword [grid_z],1
     push r12
@@ -4683,8 +4680,7 @@ forward:
     mov [rdx+8],eax                 ; state[8] = batch
     call compute_rope_angles
     sfence
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
 %ifdef PROFILE_QMD
     mov edi,k_profile_marker
     mov esi,1
@@ -4718,8 +4714,7 @@ forward:
     jmp fatal
 
 project_head:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[head_in]
     jmp emit_project_head
 
@@ -4905,8 +4900,7 @@ prepare_imma_weights:
     mov [imma_buf],rax
     mov r14,rax
 .imma_havebuf:
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     xor r12d,r12d
     mov r13,tensor_index
 .pack:

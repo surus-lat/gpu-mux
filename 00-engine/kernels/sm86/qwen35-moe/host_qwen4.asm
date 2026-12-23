@@ -1286,8 +1286,7 @@ mtp_run_block40:
     call compute_rope_angles
     sfence
 
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
 
     ; 1. Embedding lookup -> sx [n, dim]
     mov rdi,[token_ids_va]
@@ -1388,8 +1387,7 @@ mtp_sync_before_forward:
     mov eax,[mtp_q_head]
     cmp eax,[mtp_q_tail]
     jae .sync_done
-    mov rdx,[qmd_pool]
-    mov [target_pool],rdx
+    call pool_begin
     mov ecx,[ple_prev_snap+rax*8]   ; host ple_prev for the accepted prefix
     mov [ple_prev],ecx
     mov ecx,[ple_prev_snap+rax*8+4]
@@ -1419,8 +1417,7 @@ mtp_after_forward:
     mov r13d,[mtp_fwd_n]            ; L >= 1
 
     ; 1. Save sR[L-1] -> s_mtp_R_next (and sR[0] -> s_mtp_R_save if L>1 && has_R)
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[s_mtp_R_next]
     mov rsi,[head_in]
     mov edx,[hc_dim]
@@ -1448,8 +1445,7 @@ mtp_after_forward:
     inc qword [mtp_pos]
     cmp r13d,1
     jbe .af_fin
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[sR]
     mov rsi,[s_mtp_R_save]
     mov edx,[hc_dim]
@@ -1487,8 +1483,7 @@ mtp_after_forward:
 
 .af_fin:
     ; 4. s_mtp_R_last = s_mtp_R_next, head_in = s_mtp_R_last, mtp_has_R = 1
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[s_mtp_R_last]
     mov rsi,[s_mtp_R_next]
     mov edx,[hc_dim]
@@ -1603,8 +1598,7 @@ build_mtp_draft_graphs:
     cmp ebx,2
     jb .bmd_lp
 
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     pop qword [batch]
     pop r14
     pop r13
@@ -1660,8 +1654,7 @@ build_mtp_verify_graph:
     mov rdi,[mtp_verify_pool]
     call bake_static_pool
     mov [mtp_verify_cnt],rax
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     pop qword [batch]
     pop rbx
     ret
@@ -1705,8 +1698,7 @@ build_mtp_graphs:
     ; 3. Bake mtp_draft_pool0 & mtp_draft_pool1
     call build_mtp_draft_graphs
 
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov byte [mtp_graphs_ready],1
     pop qword [batch]
     pop rbx
@@ -1929,8 +1921,7 @@ mtp_decode_step_and_head:
     call decode_step_and_head.single
     mov r12d,eax                    ; save next_tok
     mov [mtp_vtoks],ebx
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     cmp byte [mtp_has_R],0
     je .fb_first
     mov rdi,[s_mtp_R_next]
@@ -1945,8 +1936,7 @@ mtp_decode_step_and_head:
     xor r8d,r8d
     call mtp_run_block40
     inc qword [mtp_pos]
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call pool_begin
     mov rdi,[s_mtp_R_last]
     mov rsi,[s_mtp_R_next]
     mov edx,[hc_dim]

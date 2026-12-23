@@ -409,6 +409,18 @@ launch:
 ; Caller fills args, grid_y, grid_z, k_block_x, k_regs, k_shmem, k_smem_cfg, k_prefetch.
 ; Targets [qmd_pool] unless building persistent decode graph ([build_target_pool]).
 launch_ex:
+    ; round18: every dynamic chain's first QMD resolves the flush window
+    ; HERE (pending==0 and target == [qmd_pool]), so emit-time link stamps
+    ; and the flush stream target ([pool_cur]) are the same window whichever
+    ; path opened the chain. Static bakes (dec_pool / mtp pools) keep fixed
+    ; VAs. pool_begin clobbers ONLY rax (dead on entry; edi preserved).
+    cmp qword [pending],0
+    jne .win_ok
+    mov rax,[target_pool]
+    cmp rax,[qmd_pool]
+    jne .win_ok
+    call pool_begin
+.win_ok:
 %ifdef PROFILE_QMD
     mov rax,[pending]
     cmp eax,4096
@@ -919,6 +931,7 @@ flush_graph:
 %ifdef PROFILE_QMD
     call profile_prepare
 %endif
+    mov byte [stream_retries],0   ; round18: per-flush verify budget
     mov [fls_pending],rbx
     dec rbx
     shl rbx,10
@@ -997,6 +1010,10 @@ flush_graph:
     call bm_emit_ser
     mov al,0x20
     call bm_emit_ser
+    jmp .vf_done                 ; round18: give-up is a SIGNAL, not a gate:
+                                 ; still zero pending/pool_open, TLB-inval,
+                                 ; submit. Falling past .vf_done left the
+                                 ; chain unsubmitted and pending dirty.
 .vf_ret:
 %ifdef PROFILE_QMD
     call profile_dump
@@ -1074,6 +1091,7 @@ bake_decode_pool:
     call bm_emit_ser
     mov al,0x20
     call bm_emit_ser
+    jmp .vb_done                 ; round18: signal, not gate: finalize too.
 .vb_ret:
     mov byte [dec_linked],1
     mov byte [dec_inv_all],1

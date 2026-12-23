@@ -391,6 +391,7 @@ pool_open: resb 1          ; ping-pong: chain already resolved this flush
 fls_cell_off: resq 1       ; rotating flush semaphore cell offset
 fls_stale_off: resq 1      ; cell offset of the stale flush (drain target)
 fls_tmo_cnt: resq 1       ; round8: timed-out flushes this boot (T1 field 45)
+tmo_resub: resb 1         ; round9: one-shot re-submit experiment latch
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -648,6 +649,96 @@ submit_and_wait:
     call eng_hex32
     mov al,10
     call bm_emit_ser
+    ; round9 item 3: one-shot dump of every migrated QMD's release fields
+    ; (+96..+112, host side = what was streamed). 'U' marker. If 0xcc0690e3 /
+    ; 0x00ba0023 shows up as some QMD's +104, the walk is off by one.
+    mov rsi,[fls_last_qmd]
+    mov rax,[fls_pending]
+    dec rax
+    shl rax,10
+    sub rsi,rax
+    mov al,0x55
+    call bm_emit_ser
+    mov r9d,[fls_pending]
+.udq_lp:
+    mov ecx,4
+.udq_w:
+    mov eax,[rsi+96]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    add rsi,4
+    dec ecx
+    jnz .udq_w
+    mov al,10
+    call bm_emit_ser
+    dec r9d
+    jnz .udq_lp
+    ; round9 item 2: one re-submit of the SAME graph, no re-stream. seq+1,
+    ; release re-patched in host AND pool (plain stores), fresh pb slot,
+    ; full wait. Marker 'R': 0 = signaled (was stale fetch), 1 = timeout
+    ; (the graph itself is invalid). One boot.
+    cmp byte [tmo_resub],0
+    jne .rs_done
+    mov byte [tmo_resub],1
+    inc qword [sequence]
+    mov rsi,[fls_last_qmd]
+    mov rax,[ctrl]
+    add rax,[fls_cell_off]
+    mov [rsi+96],eax
+    shr rax,32
+    or eax,QMD_REL0_FLAGS_64B
+    mov [rsi+100],eax
+    mov rax,[sequence]
+    mov [rsi+104],rax
+    mov rdx,[fls_last_qmd]
+    sub rdx,qmd_host
+    mov rsi,[pool_cur]
+    add rsi,rdx
+    mov rax,[ctrl]
+    add rax,[fls_cell_off]
+    mov [rsi+96],eax
+    shr rax,32
+    or eax,QMD_REL0_FLAGS_64B
+    mov [rsi+100],eax
+    mov rax,[sequence]
+    mov [rsi+104],rax
+    sfence
+    mov rax,[ctrl]
+    add rax,[fls_cell_off]
+    mov qword [rax],0
+    mov rdi,[ctrl]
+    add rdi,0x1000
+    mov eax,[pb_put]
+    and eax,7
+    shl eax,6
+    add rdi,rax
+    inc qword [pb_put]
+    mov dword [rdi],NVM_HDR(1,NVC7C0_INV_SHADER_CACHES_NO_WFI,1)
+    mov dword [rdi+4],NVC7C0_INV_ALL_CACHES_VAL
+    mov dword [rdi+8],NVM_HDR(1,NVC7C0_INVALIDATE_SKED_CACHES,1)
+    mov dword [rdi+12],0
+    mov dword [rdi+16],NVM_HDR(1,NVC7C0_SEND_PCAS_A,1)
+    mov rax,[pool_cur]
+    shr rax,8
+    mov [rdi+20],eax
+    mov dword [rdi+24],NVM_HDR(1,NVC7C0_SEND_SIGNALING_PCAS2_B,1)
+    mov dword [rdi+28],NVC7C0_PCAS_PREFETCH_SCHEDULE
+    sfence
+    mov esi,8
+    call gpu_submit_compute
+    mov rdi,[ctrl]
+    add rdi,[fls_cell_off]
+    mov rsi,[sequence]
+    call gpu_wait_u64
+    mov al,0x52
+    call bm_emit_ser
+    xor eax,1
+    and eax,1
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.rs_done:
 .tdone:
     pop rbx
     ret
@@ -717,6 +808,13 @@ flush_graph:
 .vf_done:
     mov qword [pending],0
     mov byte [pool_open],0
+    ; round9: GMMU TLB invalidate after the stream, before the doorbell.
+    ; GA102 data-cache invalidation is bitmask-global only (NVC7C0 0x1698
+    ; NO_WFI, 0x1011 ALL, 0x298 SKED - all already in every submit pb) and
+    ; every QMD carries DW5=0x20000000 SHADER_DATA (per-QMD). The only
+    ; range-capable unit is the GMMU TLB; this driver exposes it global
+    ; (ALL_VA). Cost: one BAR0 trigger + ack poll (~ms) per flush.
+    call gpu_tlb_invalidate
     mov rdi,[pool_cur]
     call submit_and_wait
     jmp .vf_ret

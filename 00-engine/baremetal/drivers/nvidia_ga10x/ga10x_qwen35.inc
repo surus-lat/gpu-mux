@@ -476,6 +476,8 @@ ga102_run_qwen35:
     mov qword [rbx+392],0
     lea rax,[q35_dump_gpu_state]
     mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
+    lea rax,[m2_tlb_invalidate]
+    mov [rbx+312],rax                   ; ENV_TLB_INVALIDATE: GMMU TLB global invalidate (round9)
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

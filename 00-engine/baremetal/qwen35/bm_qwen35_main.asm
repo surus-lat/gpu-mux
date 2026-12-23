@@ -42763,7 +42763,8 @@ k_coh_inv64: dd 0x3c800000
 k_coh_inv32768: dd 0x38000000
 k_coh_scale128: dd 0x3db504f3
 k_coh_2m24: dd 0x33800000
-k_coh_signmask: dd 0x80000000
+align 16
+k_coh_signmask: dd 0x80000000,0,0,0   ; 16B window: xorps needs alignment (#GP otherwise)
 k_coh_ln2f: dd 0x3f317218
 k_coh_log2e: dd 0x3fb8aa3b
 k_coh_inv80: dd 0x3c4ccccd

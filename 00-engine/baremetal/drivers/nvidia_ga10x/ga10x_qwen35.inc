@@ -402,6 +402,34 @@ bm_gpu_alloc:
 ; ga102_run_qwen35() -> copies 337 KB qwen35_bm.bin to mapped VA 0x400000,
 ;                       initializes bm_env, and launches Qwen3.5 bare-metal!
 ; ----------------------------------------------------------------------------
+; q35_dump_gpu_state(rdi=cpu buf >=44B): channel-side state for one-shot timeout triage.
+; buf[0]=GPGET [4]=GPPUT [8]=comp_put [16]=tok [20]=hud_wait_tot [28]=hud_wait_busy
+; [36]=GR busy dword (0x400700) [40]=USERD+0x44. Clobbers rax/rcx/rsi only.
+q35_dump_gpu_state:
+    mov rsi,[m2_userd_comp]
+    mov eax,[rsi+M2_USERD_GPGET]
+    mov [rdi],eax
+    mov eax,[rsi+M2_USERD_GPPUT]
+    mov [rdi+4],eax
+    mov eax,[rsi+0x44]
+    mov [rdi+40],eax
+    mov rax,[m2_comp_put]
+    mov [rdi+8],rax
+    mov eax,[m2_tok_comp]
+    mov [rdi+16],eax
+    mov rax,[hud_wait_tot]
+    mov [rdi+20],rax
+    mov rax,[hud_wait_busy]
+    mov [rdi+28],rax
+    mov rcx,[gpu_bar0]
+    xor eax,eax
+    test rcx,rcx
+    jz .q35ds_nobusy
+    mov eax,[rcx+0x400700]
+.q35ds_nobusy:
+    mov [rdi+36],eax
+    ret
+
 ga102_run_qwen35:
     push rbx
     push r12
@@ -446,6 +474,8 @@ ga102_run_qwen35:
     lea rbx,[q35_env]
     mov qword [rbx+384],0
     mov qword [rbx+392],0
+    lea rax,[q35_dump_gpu_state]
+    mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

@@ -284,6 +284,8 @@ dec_stale_seq: resq 1      ; sequence stamped on that decode submit
 fls_stale: resb 1          ; flush/submit_and_wait timed out
 fls_stale_seq: resq 1      ; sequence stamped on that flush submit
 pb_put: resq 1            ; pushbuffer slot counter: every submit rotates
+tmo_dump: resb 1           ; one-shot timeout dump latch
+tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP)
 section .text
 
 ; Submit pushbuffer pointing to RDI = root QMD VRAM VA and wait for [sequence].
@@ -337,6 +339,59 @@ submit_and_wait:
     ret
 .stale:
     mov byte [fls_stale],1
+    cmp byte [tmo_dump],0
+    jne .tdone
+    mov byte [tmo_dump],1
+    mov rdi,[tmo_buf]
+    mov rax,[bm_env_ptr]
+    call [rax+ENV_GPU_STATE_DUMP]
+    mov al,0x54
+    call bm_emit_ser
+    mov al,0x30
+    call bm_emit_ser
+    mov al,0x20
+    call bm_emit_ser
+    lea rsi,[k_tmo_desc]
+    mov ecx,8
+.tdump_lp:
+    mov eax,[rsi]
+    add rsi,4
+    mov eax,[tmo_buf+rax]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    dec ecx
+    jnz .tdump_lp
+    mov rax,[ctrl]
+    mov eax,[rax+0x2000]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[rax+0x2010]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[sequence]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[pending]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    movzx eax,byte [dec_stale]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[dec_stale_seq]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[fls_stale_seq]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.tdone:
     pop rbx
     ret
 
@@ -650,3 +705,6 @@ profile_dump:
 .done:
     ret
 %endif
+
+section .data
+k_tmo_desc: dd 0,4,8,16,20,28,36,40   ; GPGET GPPUT put tok hud_tot hud_busy GRbusy USERD+0x44

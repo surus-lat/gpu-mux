@@ -101,6 +101,7 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define ENV_TLB_INVALIDATE 312
 %define ENV_GPU_MAP_4K     320
 %define ENV_CPU_MAP_PAGES  328
+%define ENV_GMMU_WALK     336
 %define BLOB_WINDOW_BYTES   (32*1024*1024)
 
 ; Shared HUD metrics struct offsets (matches ui/tui_hud.inc)
@@ -48373,6 +48374,10 @@ gpu_map_4k:
 gpu_cpu_map:
     mov rax,[bm_env_ptr]
     jmp [rax+ENV_CPU_MAP_PAGES]
+
+gpu_gmmu_walk:
+    mov rax,[bm_env_ptr]
+    jmp [rax+ENV_GMMU_WALK]
 
 gpu_fill_qmd_base:
     mov r10,rcx

@@ -482,6 +482,8 @@ ga102_run_qwen35:
     mov [rbx+320],rax                   ; ENV_GPU_MAP_4K: GMMU 4K-page map (round15 VA rotation)
     lea rax,[map_pages]
     mov [rbx+328],rax                   ; ENV_CPU_MAP_PAGES: CPU page-table map (round15 VA rotation)
+    lea rax,[gmmu_walk_ctx]
+    mov [rbx+336],rax                   ; ENV_GMMU_WALK: resolve VA -> {PA,aperture,bytes} (round19 proof)
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

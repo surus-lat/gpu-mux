@@ -449,6 +449,11 @@ m2_tlb_invalidate:
     mov eax,1
     ret
 
+; round19: gmmu_walk bound to this context (env 336): rsi=VA, rdx=out.
+gmmu_walk_ctx:
+    lea rdi,[m2_gmmu_ctx]
+    jmp gmmu_walk
+
 ; ----------------------------------------------------------------------------
 ; m2_submit_comp(rdi=pb_va, rsi=num_dwords)
 ; ----------------------------------------------------------------------------

@@ -47,18 +47,22 @@ device_init:
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool],rax
+    mov [pool_ptrs],rax
     mov edi,2<<20
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool2],rax
+    mov [pool_ptrs+8],rax
     mov edi,2<<20
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool3],rax
+    mov [pool_ptrs+16],rax
     mov edi,2<<20
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool4],rax
+    mov [pool_ptrs+24],rax
     ; round14: 8 MiB evict buffer (syspool budget 43/64, fits without
     ; trimming). Hypothesis: GA102 L2 = 6 MiB > the 4 MiB churn of fix11,
     ; which left the pool's hot lines resident; 8 MiB > L2 forces turnover.
@@ -104,6 +108,46 @@ device_init:
     pop r13
     pop rbp
     pop rbx
+    ; round19: sample proof after the pre-map. 'W' markers: ok byte +
+    ; resolved PA (lo,hi). Expected: slot0 -> [qmd_pool] PA, ctrl -> [ctrl].
+    mov rsi,0x400000000
+    lea rdx,[wk_slot]
+    call gpu_gmmu_walk
+    mov [wk_ok0],al
+    mov al,0x57
+    call bm_emit_ser
+    movzx eax,byte [wk_ok0]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[wk_slot]
+    mov eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    shr rax,32
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rsi,[ctrl]
+    lea rdx,[wk_ctrl]
+    call gpu_gmmu_walk
+    mov [wk_ok1],al
+    mov al,0x57
+    call bm_emit_ser
+    movzx eax,byte [wk_ok1]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[wk_ctrl]
+    mov eax,eax
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    shr rax,32
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
     mov qword [fls_cell_off],0x2010
     mov edi,2<<20
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
@@ -514,6 +558,10 @@ qmd_pool3: resq 1
 qmd_pool4: resq 1
 pool_sel: resb 1           ; round11: next-pool selector (masked 0..3 on read)
 pool_ptrs: resq 4          ; round15: the 4 pool VAs, for the slot pre-map
+wk_slot: resq 3            ; round19: gmmu_walk out (PA, aperture, bytes)
+wk_ctrl: resq 3
+wk_ok0: resb 1
+wk_ok1: resb 1
 evict_buf: resq 1          ; round11: 4 MiB self-copy churn buffer (L2 eviction)
 resub_r: resb 1            ; round11: resubmit result byte for the R marker
 pool_cur: resq 1           ; ping-pong: region of the current flush

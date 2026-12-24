@@ -4061,7 +4061,7 @@ bm_decode_batch2:
     mov ecx,8
     cld
     rep movsb
-    mov rdi,[seqtab_cpu]
+    lea rdi,[seqtab_cpu]
     mov eax,[db2_posA]
     mov [rdi+4],eax
     mov eax,[db2_posB]

@@ -4146,8 +4146,15 @@ bm_decode_batch2:
     mov qword [db2_row],0
     jmp .db2_hrow
 .db2_win_cpu:
-    mov rdx,[db2_outp]
+    ; round23-fix: logits live in VRAM (CPU read #PFs). CE-copy both rows
+    ; into the sysmem stage scratch, then CPU argmax over the copy; winner
+    ; stores reload db2_outp from memory (edx is the loop counter here).
+    mov rdi,[stage]
     mov rsi,[logits]
+    mov rdx,[vocab]
+    shl rdx,3
+    call gpu_dma_copy
+    mov rsi,[stage]
     mov ecx,[vocab]
     xor eax,eax
     movss xmm0,[rsi]
@@ -4164,11 +4171,12 @@ bm_decode_batch2:
     inc edx
     jmp .db2_ca1
 .db2_ca1d:
+    mov rdx,[db2_outp]
     mov [rdx],eax
     mov rax,[vocab]
     shl rax,2
-    add rax,[logits]
-    mov rsi,rax
+    mov rsi,[stage]
+    add rsi,rax
     mov ecx,[vocab]
     xor eax,eax
     movss xmm0,[rsi]
@@ -4185,6 +4193,7 @@ bm_decode_batch2:
     inc edx
     jmp .db2_ca2
 .db2_ca2d:
+    mov rdx,[db2_outp]
     mov [rdx+4],eax
 .db2_win_dbg:
     cmp byte [db2_dbg],0

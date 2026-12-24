@@ -7,6 +7,7 @@ k_up_bad: db "UPBAD",10,0
 k_gh_lg: db "LG=",0
 k_gh_hd: db " HD=",0
 k_db2_bat: db "DB2BAT ",0
+k_db2_bak: db "DB2BAK ",0
 k_db2_chk: db "DB2CHK ",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
@@ -3828,6 +3829,51 @@ emit_argmax_from:
     OP_EX k_argmax_fast_p2,1,128,32,1024
     ret
 
+; round21: batched head for the baked chain: keeps [batch]=2 (no forced
+; single-row geometry). emit_rmsnorm gets rcx=[batch] -> float path with
+; grid_x=[batch], exactly what the per-layer norms already do at batch=2;
+; the lm_head GEMV sets grid_y=[batch] (row = CTAID_Y) inside itself.
+emit_project_head_b:
+    cmp byte [is_qwen4],0
+    je .phb_q35
+    mov rsi,[out_hc_norm]
+    mov rdx,[out_hc_down]
+    mov rcx,[out_hc_up]
+    xor r8d,r8d
+    mov r9,[snorm]
+    call emit_hc_read
+    jmp .phb_lm
+.phb_q35:
+    mov rsi,[final_norm]
+    mov rdx,[snorm]
+    mov rcx,[batch]
+    call emit_rmsnorm
+.phb_lm:
+    mov rdi,[lm_head]
+    mov rsi,[snorm]
+    mov rdx,[logits]
+    xor ecx,ecx
+    xor r8d,r8d
+    xor r9d,r9d
+    jmp emit_fast_gemv
+
+; round21: one argmax pair for both rows: A -> [state+12] from logits,
+; B -> [state+16] from logits+vocab*4 (single-row kernels, one launch
+; each; the 4-byte out slots live in row 0's 32-byte state block).
+emit_argmax2:
+    mov rdi,[state_va]
+    add rdi,12
+    mov rsi,[logits]
+    call emit_argmax_from
+    mov rdi,[state_va]
+    add rdi,16
+    mov rax,[vocab]
+    shl rax,2
+    add rax,[logits]
+    mov rsi,rax
+    call emit_argmax_from
+    ret
+
 ; Build a reusable single-submit graph for the current attention geometry.
 build_decode_graph:
     cmp qword [position],1024
@@ -3981,8 +4027,112 @@ bm_decode_batch2:
     rep movsb
     mov qword [batch],2
     mov qword [seq_mode],1
+    cmp byte [batch_baked],1
+    je .db2_baked
+    ; round21: first batched step - bake the seq-mode chain ONCE into the
+    ; dedicated batch_pool (fixed VA) and run it per step through the
+    ; proven DEC path (submit_decode_and_wait, slot 0x2000). dec_pool's
+    ; solo bake stays untouched: no re-bake on return to SINGLE_A.
+    mov rax,[batch_pool]
+    mov [target_pool],rax
+    mov qword [pending],0
+    mov rdi,[token_ids_va]
+    call emit_forward_layers
+    call emit_project_head_b
+    call emit_argmax2
+    call bake_batched_pool
+    cmp byte [db2_dbg],0
+    je .db2_baknodbg
+    lea rdi,[k_db2_bak]
+    call sys_write_str
+    mov eax,[batch_tot_cnt]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.db2_baknodbg:
+    cmp byte [batch_baked],1
+    jne .db2_legacy            ; capacity overflow: legacy per-step path
+.db2_baked:
+    ; Per step: patch the fixed arg buffers in place (VAs never move),
+    ; stream rope, drain a stale flush, bump sequence, patch the tail
+    ; release, ONE doorbell submit through the DEC path.
+    mov rdi,[token_ids_va]
+    mov rsi,[db2_idsp]
+    mov ecx,8
+    cld
+    rep movsb
+    mov rdi,[seqtab_cpu]
+    mov eax,[db2_posA]
+    mov [rdi+4],eax
+    mov eax,[db2_posB]
+    mov [rdi+20],eax
+    mov rdi,[seq_state_va]
+    mov rax,[db2_idsp]
+    mov eax,[rax]
+    mov [rdi],eax
+    mov eax,[db2_posA]
+    mov [rdi+4],eax
+    mov rax,[db2_idsp]
+    mov eax,[rax+4]
+    mov [rdi+32],eax
+    mov eax,[db2_posB]
+    mov [rdi+36],eax
     call compute_rope_angles_seq
     sfence
+    cmp byte [fls_stale],0
+    je .db2_nodrain
+    mov rdi,[ctrl]
+    add rdi,[fls_stale_off]
+    mov rsi,[fls_stale_seq]
+    call drain_bounded
+    mov byte [fls_stale],0
+.db2_nodrain:
+    inc qword [sequence]
+    mov rbx,[batch_tot_cnt]
+    dec rbx
+    shl rbx,10
+    add rbx,[batch_pool]
+    mov rax,[sequence]
+    mov [rbx+104],rax
+    sfence
+    mov rdi,[batch_pool]
+    call submit_decode_and_wait
+    test eax,eax
+    jz .db2_stale
+    mov rax,[state_va]
+    mov rdx,[db2_outp]
+    mov eax,[rax+12]
+    mov [rdx],eax
+    mov eax,[rax+16]
+    mov [rdx+4],eax
+    cmp byte [db2_dbg],0
+    je .db2_nodbg
+    lea rdi,[k_db2_bat]
+    call sys_write_str
+    mov rdx,[db2_outp]
+    mov eax,[rdx]
+    call eng_hex32
+    mov rdx,[db2_outp]
+    mov eax,[rdx+4]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+    jmp .db2_nodbg
+.db2_stale:
+    mov qword [seq_mode],0
+    mov qword [batch],1
+    xor ecx,ecx
+.db2_swout_s:
+    mov rax,[state_ptrs+rcx*8]
+    mov rdx,[seq_kv_ptrs+rcx*8]
+    mov [state_ptrs+rcx*8],rdx
+    mov [seq_kv_ptrs+rcx*8],rax
+    inc rcx
+    cmp rcx,128
+    jb .db2_swout_s
+    mov eax,-1
+    jmp .db2_ret
+.db2_legacy:
     call pool_begin
     mov rdi,[token_ids_va]
     call emit_forward_layers
@@ -4004,7 +4154,7 @@ bm_decode_batch2:
     cmp qword [db2_row],2
     jb .db2_hrow
     cmp byte [db2_dbg],0
-    je .db2_nodbg
+    je .db2_legdbg
     lea rdi,[k_db2_bat]
     call sys_write_str
     mov rdx,[db2_outp]
@@ -4015,6 +4165,8 @@ bm_decode_batch2:
     call eng_hex32
     mov al,10
     call bm_emit_ser
+.db2_legdbg:
+    jmp .db2_nodbg
 .db2_nodbg:
     mov qword [seq_mode],0
     mov qword [batch],1

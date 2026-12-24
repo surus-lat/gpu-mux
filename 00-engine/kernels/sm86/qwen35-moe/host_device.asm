@@ -16,6 +16,10 @@ dec_inv_all: resb 1
 alignb 8
 dec_fwd_cnt: resq 1
 dec_tot_cnt: resq 1
+batch_pool: resq 1         ; round21: dedicated 2 MiB baked batched chain
+batch_tot_cnt: resq 1
+batch_baked: resb 1        ; round21: batched chain baked (1) / legacy (0)
+resb 7
 alignb 64
 qmd_host: resb 4096*1024
 program: resq 1
@@ -153,6 +157,10 @@ device_init:
     mov esi,2|8|16                   ; BAR-mapped VRAM for persistent decode QMD graph
     call alloc_checked
     mov [dec_pool],rax
+    mov edi,2<<20                    ; round21: dedicated baked batched pool
+    mov esi,2|8|16
+    call alloc_checked
+    mov [batch_pool],rax
     mov edi,sass_end
     sub edi,sass_begin
     add edi,4096
@@ -658,6 +666,7 @@ submit_and_wait:
 ; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
 ; 46 window index (pool_sel & 63) of the dumped flush
 ; 47 g_http_nested (nested-context byte of the dumped flush)
+; 48 batch_baked (round21: 1 = batched chain baked, 0 = legacy)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -846,6 +855,11 @@ submit_and_wait:
     ; (1 = inside http_nested_begin/end; 0 = outer/boundary submit)
     mov rax,[bm_env_ptr]
     movzx eax,byte [rax+ENV_NESTED_BYTE]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    ; round21 field 48: batch_baked (1 = batched chain baked in batch_pool)
+    movzx eax,byte [batch_baked]
     call eng_hex32
     mov al,10
     call bm_emit_ser
@@ -1156,6 +1170,73 @@ bake_decode_pool:
 
 ; Execute pre-baked persistent decode graph in ONE BAR0 doorbell ring!
 ; EDI = run_head (1 = full forward+head+argmax, 0 = forward only).
+; round21: finalize & upload the pre-baked BATCHED seq-mode chain into
+; batch_pool (fixed VA) once. Same protocol as bake_decode_pool: the tail
+; QMD gets REL0 -> ctrl+0x2000, payload patched per step by the caller.
+; Capacity guard: 2 MiB = 2048 QMDs; on overflow pending is cleared and
+; batch_baked stays 0 -> the caller falls back to the legacy per-step path.
+bake_batched_pool:
+    mov byte [stream_retries],0
+    push rbx
+    mov rax,[pending]
+    cmp rax,2048
+    jae .bk_over
+    mov [batch_tot_cnt],rax
+    mov rbx,[batch_tot_cnt]
+    dec rbx
+    shl rbx,10
+    add rbx,qmd_host
+    mov dword [rbx+44],QMD_DW11_SYSMEMBAR
+    mov rax,[ctrl]
+    add rax,0x2000
+    mov [rbx+96],eax
+    shr rax,32
+    or eax,QMD_REL0_FLAGS_64B
+    mov [rbx+100],eax
+    mov qword [rbx+104],0
+    mov rdx,[batch_tot_cnt]
+    shl rdx,10
+    mov rdi,[batch_pool]
+    mov esi,qmd_host
+.bklp:
+    call stream_to_gpu
+    movzx eax,byte [stream_retries]
+    cmp eax,4
+    jae .bkgive
+    mov rdi,[batch_pool]
+    add rdi,rbx
+    sub rdi,qmd_host
+    mov eax,[rdi+96]
+    cmp eax,[rbx+96]
+    jne .bkbad
+    mov eax,[rdi+100]
+    cmp eax,[rbx+100]
+    jne .bkbad
+    mov eax,[rdi+104]
+    cmp eax,[rbx+104]
+    jne .bkbad
+.bkdone:
+    mov qword [pending],0
+    mov byte [batch_baked],1
+    jmp .bkret
+.bkbad:
+    inc byte [stream_retries]
+    mov rdx,[batch_tot_cnt]
+    shl rdx,10
+    mov rdi,[batch_pool]
+    mov esi,qmd_host
+    jmp .bklp
+.bkgive:
+    jmp .bkdone                    ; signal, not gate: finalize too
+.bkret:
+    mov byte [dec_inv_all],1
+    pop rbx
+    ret
+.bk_over:
+    mov qword [pending],0
+    pop rbx
+    ret
+
 run_decode_pool:
     push rbx
     push r12

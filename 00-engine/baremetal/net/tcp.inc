@@ -344,6 +344,20 @@ tcp_close_slot:
     mov dword [rdi+TCB_RX_LEN],0
     mov dword [rdi+TCB_TX_UNACKED],0
     mov dword [rdi+TCB_RTX_CNT],0
+    ; round23: closed TCB hosting a seqb session clears it
+    cmp rdi,[seqb_tcb]
+    jne .cl_noseqb
+    mov byte [seqb_valid],0
+    mov byte [seqb_started],0
+    mov byte [seqb_done],0
+    mov byte [seqb_batched],0
+    mov byte [seqb_defer],0
+    mov qword [seqb_tcb],0
+.cl_noseqb:
+    cmp rdi,[http_outer_tcb]
+    jne .cl_noouter
+    mov qword [http_outer_tcb],0
+.cl_noouter:
     ret
 
 ; ----------------------------------------------------------------------------

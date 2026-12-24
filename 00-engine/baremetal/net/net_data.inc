@@ -32,6 +32,7 @@ k_lan_log0:      db `[LAN `,0
 k_lan_log1:      db `] POST /v1/chat/completions -> `,0
 k_lan_log2:      db ` tok @ `,0
 k_lan_log3:      db ` tok/s`,0
+k_db2_disp:      db `DB2DISP `,0
 
 ; HTTP routing & header tokens
 k_hdr_separators: dq 0xfc00930400000000, 0x2800000038000001 ; ()<>@,;: backslash quote /[]?={}

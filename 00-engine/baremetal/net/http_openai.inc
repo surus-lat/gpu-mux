@@ -1455,6 +1455,16 @@ http_handle_chat:
     ; engine to ctx1 before the resets below clobber them.
     cmp byte [g_http_gen_active],0
     je .nest_skip
+    ; round23: outer must be a LIVE distinct TCB (gen_active is
+    ; sticky: set at gen start, never cleared -> post-demo chats
+    ; would self-register as partner of a dead generation)
+    mov rax,[http_gen_req+HREQ_CB_CTX]
+    test rax,rax
+    jz .nest_skip
+    cmp rax,rbx
+    je .nest_skip
+    cmp byte [rax+TCB_STATE],TCP_CLOSED
+    je .nest_skip
     cmp byte [g_http_nested],0
     jne .nest_skip
     cmp byte [http_req_stream],0

@@ -9,6 +9,8 @@ k_gh_hd: db " HD=",0
 k_db2_bat: db "DB2BAT ",0
 k_db2_bak: db "DB2BAK ",0
 k_db2_stl: db "DB2STL ",0
+k_db2_hrd: db "DB2HRD ",0
+k_db2_sp:  db " ",0
 k_db2_chk: db "DB2CHK ",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
@@ -3835,6 +3837,22 @@ emit_argmax_from:
 ; grid_x=[batch], exactly what the per-layer norms already do at batch=2;
 ; the lm_head GEMV sets grid_y=[batch] (row = CTAID_Y) inside itself.
 emit_project_head_b:
+    ; round23: dump leftover rdi (bake path) vs [sx], gated
+    push rdi
+    cmp byte [db2_dbg],0
+    je .phb_nodbg
+    lea rdi,[k_db2_hrd]
+    call sys_write_str
+    mov rax,[rsp]
+    call eng_hex32
+    lea rdi,[k_db2_sp]
+    call sys_write_str
+    mov rax,[sx]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.phb_nodbg:
+    pop rdi
     cmp byte [is_qwen4],0
     je .phb_q35
     mov rsi,[out_hc_norm]
@@ -3848,6 +3866,8 @@ emit_project_head_b:
     mov rsi,[final_norm]
     mov rdx,[snorm]
     mov rcx,[batch]
+    mov rdi,[sx]  ; round23: explicit input (per-layer norms do;
+                  ; bake path leaves a different leftover)
     call emit_rmsnorm
 .phb_lm:
     mov rdi,[lm_head]

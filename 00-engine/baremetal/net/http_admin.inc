@@ -29,6 +29,15 @@
     jmp .wait
 %%ready:
     or byte [rbx+TCB_FLAGS],TCB_F_HTTP_DONE
+    ; round23: gated dispatch counter (double-dispatch proof)
+    cmp qword [q35_env+384],0
+    je %%ndbg
+    inc qword [db2_disp]
+    say k_db2_disp
+    mov rax,[db2_disp]
+    call print_dec
+    call nl
+%%ndbg:
     mov rdi,rbx
     mov rsi,r12
     add rsi,[rsp+40]

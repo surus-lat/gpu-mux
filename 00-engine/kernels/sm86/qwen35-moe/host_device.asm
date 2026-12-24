@@ -19,7 +19,8 @@ dec_tot_cnt: resq 1
 batch_pool: resq 1         ; round21: dedicated 2 MiB baked batched chain
 batch_tot_cnt: resq 1
 batch_baked: resb 1        ; round21: batched chain baked (1) / legacy (0)
-resb 7
+bake_variant: resb 1       ; round22: bisect knob mirror (env +400)
+resb 6
 alignb 64
 qmd_host: resb 4096*1024
 program: resq 1

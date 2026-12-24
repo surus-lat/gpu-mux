@@ -8,6 +8,7 @@ k_gh_lg: db "LG=",0
 k_gh_hd: db " HD=",0
 k_db2_bat: db "DB2BAT ",0
 k_db2_bak: db "DB2BAK ",0
+k_db2_stl: db "DB2STL ",0
 k_db2_chk: db "DB2CHK ",0
 state_err: db 'Unsupported model geometry or tensor',10,0
 seq_err: db 'Maximum sequence length exceeded',10,0
@@ -4037,9 +4038,18 @@ bm_decode_batch2:
     mov [target_pool],rax
     mov qword [pending],0
     mov rdi,[token_ids_va]
+    mov rax,[bm_env_ptr]
+    movzx eax,byte [rax+400]   ; round22 bisect: 1=forward-only, 2=+head (CPU argmax), 0/3=full
+    mov [bake_variant],al
     call emit_forward_layers
+    cmp byte [bake_variant],1
+    je .bkv_nohd                ; A: forward-only bake, tail on last forward QMD
     call emit_project_head_b
-    call emit_argmax2
+    cmp byte [bake_variant],2
+    je .bkv_noamax              ; B: head baked, argmax on CPU per step
+    call emit_argmax2           ; C: full chain
+.bkv_nohd:
+.bkv_noamax:
     call bake_batched_pool
     cmp byte [db2_dbg],0
     je .db2_baknodbg
@@ -4099,12 +4109,64 @@ bm_decode_batch2:
     call submit_decode_and_wait
     test eax,eax
     jz .db2_stale
+    cmp byte [bake_variant],1
+    je .db2_win_legacy          ; A: winners via the legacy per-row head
+    cmp byte [bake_variant],2
+    je .db2_win_cpu             ; B: CPU argmax over the baked logits
     mov rax,[state_va]
     mov rdx,[db2_outp]
     mov eax,[rax+12]
     mov [rdx],eax
     mov eax,[rax+16]
     mov [rdx+4],eax
+    jmp .db2_win_dbg
+.db2_win_legacy:
+    mov qword [seq_mode],0
+    mov qword [batch],1
+    mov qword [db2_row],0
+    jmp .db2_hrow
+.db2_win_cpu:
+    mov rdx,[db2_outp]
+    mov rsi,[logits]
+    mov ecx,[vocab]
+    xor eax,eax
+    movss xmm0,[rsi]
+    mov edx,1
+.db2_ca1:
+    cmp edx,ecx
+    jae .db2_ca1d
+    movss xmm1,[rsi+rdx*4]
+    ucomiss xmm1,xmm0
+    jbe .db2_ca1n
+    movsd xmm0,xmm1
+    mov eax,edx
+.db2_ca1n:
+    inc edx
+    jmp .db2_ca1
+.db2_ca1d:
+    mov [rdx],eax
+    mov rax,[vocab]
+    shl rax,2
+    add rax,[logits]
+    mov rsi,rax
+    mov ecx,[vocab]
+    xor eax,eax
+    movss xmm0,[rsi]
+    mov edx,1
+.db2_ca2:
+    cmp edx,ecx
+    jae .db2_ca2d
+    movss xmm1,[rsi+rdx*4]
+    ucomiss xmm1,xmm0
+    jbe .db2_ca2n
+    movsd xmm0,xmm1
+    mov eax,edx
+.db2_ca2n:
+    inc edx
+    jmp .db2_ca2
+.db2_ca2d:
+    mov [rdx+4],eax
+.db2_win_dbg:
     cmp byte [db2_dbg],0
     je .db2_nodbg
     lea rdi,[k_db2_bat]
@@ -4119,6 +4181,26 @@ bm_decode_batch2:
     call bm_emit_ser
     jmp .db2_nodbg
 .db2_stale:
+    cmp byte [db2_dbg],0
+    je .db2_stlnodbg
+    lea rdi,[k_db2_stl]
+    call sys_write_str
+    mov eax,[sequence]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[batch_tot_cnt]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.db2_stlnodbg:
+    ; round22: a stale submit must not wedge the solo path forever: bounded
+    ; drain of the DEC slot gives an in-flight baked chain a chance to
+    ; complete before the next (solo) submit takes the channel.
+    mov rdi,[ctrl]
+    add rdi,0x2000
+    mov rsi,[sequence]
+    call drain_bounded
     mov qword [seq_mode],0
     mov qword [batch],1
     xor ecx,ecx

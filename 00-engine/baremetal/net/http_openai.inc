@@ -2713,6 +2713,41 @@ http_seqb_batched_finish:
     push r14
     push r15
     mov r12d,esi
+    ; round22 gated: post-smoke dump of what the batched stream produced
+    movzx eax,byte [q35_env+384]
+    test eax,eax
+    jz .bfin_nodump
+    lea rdi,[k_db2_out]
+    call wm_chat_puts
+    lea rsi,[seqb_gen_buf]
+    mov ecx,[seqb_gen_len]
+    cmp ecx,96
+    jbe .bfin_ok
+    mov ecx,96
+.bfin_ok:
+.bfin_lp:
+    test ecx,ecx
+    jz .bfin_end
+    movzx eax,byte [rsi]
+    inc rsi
+    cmp al,10
+    je .bfin_nl
+    cmp al,32
+    jae .bfin_chr
+    mov al,46
+    call wm_chat_emit
+    jmp .bfin_next
+.bfin_nl:
+    call wm_chat_nl
+    jmp .bfin_next
+.bfin_chr:
+    call wm_chat_emit
+.bfin_next:
+    dec ecx
+    jmp .bfin_lp
+.bfin_end:
+    call wm_chat_nl
+.bfin_nodump:
     mov rax,[seqb_prompt_total]
     mov [http_gen_stats+HSTAT_PROMPT_TOKS],rax
     mov rax,[seqb_generated]

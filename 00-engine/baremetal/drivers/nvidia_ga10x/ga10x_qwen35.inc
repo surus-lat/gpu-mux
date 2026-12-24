@@ -474,6 +474,7 @@ ga102_run_qwen35:
     lea rbx,[q35_env]
     mov qword [rbx+384],0
     mov qword [rbx+392],0
+    mov qword [rbx+400],0               ; round22: baked-variant knob (1=A fwd-only, 2=B +head CPU argmax, 0/3=C full)
     lea rax,[q35_dump_gpu_state]
     mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
     lea rax,[m2_tlb_invalidate]

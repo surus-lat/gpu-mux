@@ -484,6 +484,7 @@ ga102_run_qwen35:
     mov [rbx+328],rax                   ; ENV_CPU_MAP_PAGES: CPU page-table map (round15 VA rotation)
     lea rax,[gmmu_walk_ctx]
     mov [rbx+336],rax                   ; ENV_GMMU_WALK: resolve VA -> {PA,aperture,bytes} (round19 proof)
+    mov qword [rbx+352],0               ; ENV_NESTED_BYTE: nested-context flag, T1 field 47
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

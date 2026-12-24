@@ -657,6 +657,7 @@ submit_and_wait:
     ; 44 fls_cell_off (rotating flush cell: 0x2010/0x2020/0x2030/0x2040)
 ; 45 fls_tmo_cnt (first-attempt timed-out flushes this boot)
 ; 46 window index (pool_sel & 63) of the dumped flush
+; 47 g_http_nested (nested-context byte of the dumped flush)
     mov eax,[tmo_buf]
     call eng_hex32
     mov al,0x20
@@ -838,6 +839,13 @@ submit_and_wait:
     call bm_emit_ser
     movzx eax,byte [pool_sel]
     and eax,63
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    ; round20 field 47: nested-context byte of the dumped flush
+    ; (1 = inside http_nested_begin/end; 0 = outer/boundary submit)
+    mov rax,[bm_env_ptr]
+    movzx eax,byte [rax+ENV_NESTED_BYTE]
     call eng_hex32
     mov al,10
     call bm_emit_ser

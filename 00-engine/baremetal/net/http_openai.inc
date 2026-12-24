@@ -2206,6 +2206,7 @@ http_nested_begin:
     mov ecx,64 * 24
     rep movsb
     mov byte [g_http_nested],1
+    mov qword [q35_env+352],1
     mov edi,1
     call llm_hal_ctx_switch
     mov dword [g_http_cur_slot],1
@@ -2281,6 +2282,7 @@ http_nested_end:
     mov ecx,32
     rep movsb
     mov byte [g_http_nested],0
+    mov qword [q35_env+352],0
     mov byte [g_http_gen_active],1
     xor edi,edi
     call llm_hal_ctx_switch
@@ -2645,91 +2647,12 @@ http_seqb_batched_register:
     mov qword [seqb_cur_tok],0
     lea rax,[seqb_ids]
     mov [rsp+0],rax
-    mov qword [rsp+8],4096
-    lea r13,[seqb_msgs]
-    xor r14d,r14d
-    xor ecx,ecx
-.breg_sys:
-    cmp rcx,[seqb_msg_count]
-    jae .breg_sys_done
-    imul rax,rcx,24
-    cmp qword [r13+rax],0
-    jne .breg_sys_nxt
-    mov r14d,1
-    jmp .breg_sys_done
-.breg_sys_nxt:
-    inc rcx
-    jmp .breg_sys
-.breg_sys_done:
-    mov edi,r14d
-    call http_tools_allowed
-    mov [rsp+16],rax
-    test eax,eax
-    jz .breg_msgs
-    mov rdi,[agent_fam_ptr]
-    xor esi,esi
-    lea rdx,[k_agent_sys_prompt]
-    mov ecx,K_AGENT_SYS_PROMPT_LEN
-    mov r8,[rsp+0]
-    mov r9,[rsp+8]
-    call chat_fam_emit_turn
-    sub [rsp+8],rax
-    shl rax,2
-    add [rsp+0],rax
-.breg_msgs:
-    xor rbp,rbp
-.breg_msg_lp:
-    cmp rbp,[seqb_msg_count]
-    jae .breg_open
-    imul rax,rbp,24
-    mov esi,[r13+rax+0]
-    mov rdx,[r13+rax+8]
-    mov rcx,[r13+rax+16]
-    mov rdi,[agent_fam_ptr]
-    mov r8,[rsp+0]
-    mov r9,[rsp+8]
-    call chat_fam_emit_turn
-    sub [rsp+8],rax
-    shl rax,2
-    add [rsp+0],rax
-    inc rbp
-    jmp .breg_msg_lp
-.breg_open:
-    mov rdi,[agent_fam_ptr]
-    mov esi,1
-    mov rdx,[rsp+0]
-    mov rcx,[rsp+8]
-    call chat_fam_emit_asst_open
-    sub [rsp+8],rax
-    shl rax,2
-    add [rsp+0],rax
-    mov rax,[rsp+0]
-    lea rcx,[seqb_ids]
-    sub rax,rcx
-    shr rax,2
-    mov [seqb_prompt_total],rax
-    lea rdi,[seqb_ids]
-    mov rsi,[seqb_prompt_total]
-    lea rdx,[seqb_cur_tok]
-    lea rcx,[seqb_posB]
-    call llm_hal_seq_prep
-    test rax,rax
-    js .breg_fallback
-    mov [seqb_posA],rax
-    mov eax,[seqb_cur_tok]
-    mov [seqb_last_token],eax
-    mov eax,1
-    jmp .breg_ret
-.breg_fallback:
-    mov byte [seqb_batched],0
-    mov byte [seqb_started],0
-    call http_nested_begin
-    call http_seqb_body
-    call http_nested_end
-    cmp byte [seqb_done],0
-    je .breg_fb_ok
-    mov byte [seqb_valid],0
-.breg_fb_ok:
+    ; round20: DEFER the prompt emit + seq_prep+migracion to the next
+    ; iteration boundary of the main decode loop (seqb_defer): the prep
+    ; runs there with the channel quiesced, not nested inside this
+    ; dispatch (A's token callback). B's first token comes out of the
+    ; batched step at the boundary.
+    mov byte [seqb_defer],1
     mov eax,1
     jmp .breg_ret
 .breg_no:
@@ -2930,6 +2853,115 @@ http_seqb_drive_ctx1:
 ; Returns eax=1 with [seqb_bat_nextA] = A's next token (adopt it), or
 ; eax=0: caller does a normal single decode_step this iteration (B
 ; finished/errored and A was migrated back to its ctx).
+; round20: B's prompt emit + seq_prep+migracion, run at a main-loop
+; boundary (deferred registration), NOT nested inside the dispatch.
+http_seqb_batched_prep:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,32
+    lea rax,[seqb_ids]
+    mov [rsp+0],rax
+    mov qword [rsp+8],4096
+    lea r13,[seqb_msgs]
+    xor r14d,r14d
+    xor ecx,ecx
+.breg_sys:
+    cmp rcx,[seqb_msg_count]
+    jae .breg_sys_done
+    imul rax,rcx,24
+    cmp qword [r13+rax],0
+    jne .breg_sys_nxt
+    mov r14d,1
+    jmp .breg_sys_done
+.breg_sys_nxt:
+    inc rcx
+    jmp .breg_sys
+.breg_sys_done:
+    mov edi,r14d
+    call http_tools_allowed
+    mov [rsp+16],rax
+    test eax,eax
+    jz .breg_msgs
+    mov rdi,[agent_fam_ptr]
+    xor esi,esi
+    lea rdx,[k_agent_sys_prompt]
+    mov ecx,K_AGENT_SYS_PROMPT_LEN
+    mov r8,[rsp+0]
+    mov r9,[rsp+8]
+    call chat_fam_emit_turn
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+.breg_msgs:
+    xor rbp,rbp
+.breg_msg_lp:
+    cmp rbp,[seqb_msg_count]
+    jae .breg_open
+    imul rax,rbp,24
+    mov esi,[r13+rax+0]
+    mov rdx,[r13+rax+8]
+    mov rcx,[r13+rax+16]
+    mov rdi,[agent_fam_ptr]
+    mov r8,[rsp+0]
+    mov r9,[rsp+8]
+    call chat_fam_emit_turn
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+    inc rbp
+    jmp .breg_msg_lp
+.breg_open:
+    mov rdi,[agent_fam_ptr]
+    mov esi,1
+    mov rdx,[rsp+0]
+    mov rcx,[rsp+8]
+    call chat_fam_emit_asst_open
+    sub [rsp+8],rax
+    shl rax,2
+    add [rsp+0],rax
+    mov rax,[rsp+0]
+    lea rcx,[seqb_ids]
+    sub rax,rcx
+    shr rax,2
+    mov [seqb_prompt_total],rax
+    lea rdi,[seqb_ids]
+    mov rsi,[seqb_prompt_total]
+    lea rdx,[seqb_cur_tok]
+    lea rcx,[seqb_posB]
+    call llm_hal_seq_prep
+    test rax,rax
+    js .breg_fallback
+    mov [seqb_posA],rax
+    mov eax,[seqb_cur_tok]
+    mov [seqb_last_token],eax
+    mov eax,1
+    jmp .prep_done
+.breg_fallback:
+    mov byte [seqb_batched],0
+    mov byte [seqb_started],0
+    call http_nested_begin
+    call http_seqb_body
+    call http_nested_end
+    cmp byte [seqb_done],0
+    je .breg_fb_ok
+    mov byte [seqb_valid],0
+.breg_fb_ok:
+    mov eax,1
+    jmp .prep_done
+.prep_done:
+    add rsp,32
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
 http_seqb_batched_step:
     push rbx
     push rbp

@@ -2483,6 +2483,21 @@ agent_run_steps:
     mov [rsp+24],eax
 .no_t0:
 .seg_decnext:
+    ; round20: B registered nested inside A's token callback (seqb_defer)
+    ; -> its seq_prep+migracion runs HERE, at a loop boundary: quiesce the
+    ; channel first (bounded DEC-slot drain), then prep. No nested flush
+    ; inside the register dispatch; B's first token comes out of the
+    ; batched step below.
+    cmp byte [seqb_defer],0
+    je .defer_done
+    mov rax,[q35_env+344]
+    test rax,rax
+    jz .defer_prep
+    call rax                          ; bounded DEC-slot drain (~1s)
+.defer_prep:
+    call http_seqb_batched_prep
+    mov byte [seqb_defer],0
+.defer_done:
     ; P1 seq-batched: when a same-slot granite partner is live, this
     ; decode step becomes one bm_decode_batch2 round advancing both
     ; sequences (A adopts out[0], B's token goes to its own buffer).

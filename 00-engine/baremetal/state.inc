@@ -595,7 +595,8 @@ seqb_msgs:         resb 64 * 24
 seqb_req:          resb 40
 ; --- P1 seq-batched (bm_decode_batch2): B session in seq KV arena ---
 seqb_batched:    resb 1
-resb 7
+seqb_defer:      resb 1
+resb 6
 seqb_posA:       resq 1
 seqb_posB:       resq 1
 seqb_cur_tok:    resq 1

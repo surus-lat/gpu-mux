@@ -102,6 +102,8 @@ extern k_gemv_q8_b4,k_gemv_q5k_b4,k_gemv_q6k_b4,k_gemv_q8_b2,k_gemv_q5k_b2,k_gem
 %define ENV_GPU_MAP_4K     320
 %define ENV_CPU_MAP_PAGES  328
 %define ENV_GMMU_WALK     336
+%define ENV_GPU_QUIESCE   344
+%define ENV_NESTED_BYTE  352
 %define BLOB_WINDOW_BYTES   (32*1024*1024)
 
 ; Shared HUD metrics struct offsets (matches ui/tui_hud.inc)
@@ -172,6 +174,11 @@ bm_qwen35_entry:
     push r15
     mov [bm_env_ptr],rdi
     mov [bm_saved_rsp],rsp
+
+    ; round20: publish blob-side helpers into q35_env for the
+    ; EFI-side boundary code: +344 = gpu_quiesce_dec (bounded drain).
+    lea rcx,[gpu_quiesce_dec]
+    mov [rdi+344],rcx
     fninit
 
     ; Default engine configuration (auto-sized FP16 KV up to 64K, IMMA Tensor Cores)
@@ -48366,6 +48373,16 @@ gpu_wait_u64:
 gpu_tlb_invalidate:
     mov rax,[bm_env_ptr]
     jmp [rax+ENV_TLB_INVALIDATE]
+
+; round20: bounded quiesce of the DEC slot (ctrl+0x2000 vs
+; [sequence], ~1s cap). The EFI-side loop boundary calls it via env
+; 344 before the deferred seq_prep, so B's migration never runs with
+; a stale graph in flight.
+gpu_quiesce_dec:
+    mov rdi,[ctrl]
+    add rdi,0x2000
+    mov rsi,[sequence]
+    jmp drain_bounded
 
 gpu_map_4k:
     mov rax,[bm_env_ptr]

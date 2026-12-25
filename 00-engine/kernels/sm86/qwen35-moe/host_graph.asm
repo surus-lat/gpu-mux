@@ -74,6 +74,8 @@ seqtab_va:   resq 1
 seq_state_va: resq 1
 seqtab_cpu:  resb 32
 seq_kv_ptrs: resq 64*2
+prep_pool:    resq 1
+seq_pf_cnt:   resq 1
 seq_mig_dst:   resq 1
 seq_mig_src:   resq 1
 seq_mig_srcoff: resq 1
@@ -4366,7 +4368,10 @@ seq_copy_compute:
     mov dword [args+0x28],2048
     mov dword [args+0x2c],2048
     mov dword [args+0x30],2048
+    cmp byte [seq_noflush],0
+    jne .scc_nopb
     call pool_begin
+.scc_nopb:
     mov [grid_y],r15d
     mov dword [grid_z],1
     push r12
@@ -4404,6 +4409,18 @@ seq_copy_compute:
     ret
 
 seq_migrate_kv:
+    ; round24: bake copy chain into prep_pool, run via DEC submit path
+    ; (dynamic flush_graph here wedges the channel in HTTP context)
+    cmp qword [prep_pool],0
+    jne .mig_pool_ok
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [prep_pool],rax
+.mig_pool_ok:
+    mov rax,[prep_pool]
+    mov [target_pool],rax
+    mov qword [pending],0
     mov byte [seq_noflush],1
     mov qword [seq_mig_i],0
 .smig_lp:
@@ -4434,7 +4451,13 @@ seq_migrate_kv:
     jmp .smig_lp
 .smig_done:
     mov byte [seq_noflush],0
-    call flush_graph
+    mov rdi,[prep_pool]
+    call bake_static_pool
+    mov rsi,rax
+    mov rdi,[prep_pool]
+    call run_static_pool
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
     ret
 
 ; bm_seq_prep_impl(rdi=B_ids, rsi=B_count, rdx=&first_tok_B, rcx=&posB)
@@ -4464,6 +4487,8 @@ bm_seq_prep_impl:
     mov [seq_pos_tmp],rax
     call seq_slice_bytes_calc
     mov [seq_slice_bytes],rax
+    cmp qword [seq_pf_rem],900
+    ja .prep_fail
     ; migrate active ctx KV -> seq slice0
     lea rax,[state_ptrs]
     mov [seq_mig_src],rax
@@ -4490,24 +4515,42 @@ bm_seq_prep_impl:
     jb .prep_off
     mov qword [position],0
     mov qword [batch],1
+    ; round24: bake solo graph into prep_pool (state_ptrs = seq slice1)
+    ; and prefill B token-by-token via DEC submit; the dynamic forward()
+    ; flushes here wedge the channel in HTTP context (pair stalls).
+    mov qword [seq_mode],0
+    mov rax,[prep_pool]
+    mov [target_pool],rax
+    mov qword [pending],0
+    mov rdi,[state_va]
+    call emit_forward_layers
+    call emit_project_head
+    call emit_argmax
+    mov rdi,[prep_pool]
+    call bake_static_pool
+    mov [seq_pf_cnt],rax
+    mov rax,[qmd_pool]
+    mov [target_pool],rax
 .prep_pf:
     mov rax,[seq_pf_rem]
     test rax,rax
     jz .prep_pf_done
-    mov ecx,128
-    cmp rax,rcx
-    cmovae rax,rcx
-    mov [seq_pf_chunk],rax
     mov rsi,[seq_pf_ptr]
-    mov edx,eax
-    call forward
-    mov rax,[seq_pf_chunk]
-    sub [seq_pf_rem],rax
-    shl rax,2
-    add [seq_pf_ptr],rax
+    mov eax,[rsi]
+    mov rdx,[state_va]
+    mov [rdx],eax
+    mov rax,[position]
+    mov [rdx+4],eax
+    mov rdi,[prep_pool]
+    mov rsi,[seq_pf_cnt]
+    call run_static_pool
+    inc qword [position]
+    add qword [seq_pf_ptr],4
+    dec qword [seq_pf_rem]
     jmp .prep_pf
 .prep_pf_done:
-    call greedy_head
+    mov rax,[state_va]
+    mov eax,[rax+12]
     mov [seq_first_tmp],rax
     mov rax,[seq_first_tmp]
     mov rcx,[seq_out_first]

@@ -1330,6 +1330,17 @@ http_handle_chat:
     push r14
     push r15
     mov rbx,rdi                         ; tcb
+    cmp qword [q35_env+384],0
+    je .ent_nodbg
+    say k_db2_ent
+    mov rax,rbx
+    call hndbg_hex32
+    movzx eax,byte [g_http_gen_active]
+    call hndbg_hex32
+    mov rax,[http_gen_req+32]
+    call hndbg_hex32
+    call nl
+.ent_nodbg:
 
     ; gpu-mux slot routing (OpenAI-compatible): JSON "model" field is
     ; the primary selector; X-Endpoint-Id header is fallback only.
@@ -1477,6 +1488,13 @@ http_handle_chat:
     xor eax,eax
     jmp .done
 .seqb_ok:
+    cmp qword [q35_env+384],0
+    je .reg_nodbg
+    say k_db2_reg
+    mov rax,rbx
+    call hndbg_hex32
+    call nl
+.reg_nodbg:
     ; Non-streaming B: register as pending ctx1 sequence, run its first
     ; quantum now, and drive the rest from the outer run's token loop.
     call http_seqb_batched_register
@@ -2908,6 +2926,13 @@ http_seqb_batched_prep:
     push r14
     push r15
     sub rsp,32
+    cmp qword [q35_env+384],0
+    je .prp_nodbg
+    say k_db2_prp
+    mov rax,[seqb_tcb]
+    call hndbg_hex32
+    call nl
+.prp_nodbg:
     lea rax,[seqb_ids]
     mov [rsp+0],rax
     mov qword [rsp+8],4096

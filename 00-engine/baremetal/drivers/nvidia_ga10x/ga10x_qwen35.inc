@@ -472,9 +472,9 @@ ga102_run_qwen35:
 
     ; Populate bm_env struct
     lea rbx,[q35_env]
-    mov qword [rbx+384],1               ; round23: db2 markers ON
+    mov qword [rbx+384],0               ; db2 diag markers (opt-in temp=1 builds)
     mov qword [rbx+392],0
-    mov qword [rbx+400],2               ; round23: boot B config (head_b + CPU argmax)
+    mov qword [rbx+400],0               ; baked-chain variant knob (dead: legacy dynamic step)
     lea rax,[q35_dump_gpu_state]
     mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
     lea rax,[m2_tlb_invalidate]

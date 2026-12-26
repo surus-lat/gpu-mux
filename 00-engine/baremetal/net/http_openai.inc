@@ -1476,8 +1476,8 @@ http_handle_chat:
     mov ecx,8
     repe cmpsb
     je .img_b64mk
-    sub r8d,8
-    add r8d,ecx
+    inc rsi
+    dec r8
     jmp .img_cscan
 .img_xmiss:
     mov al,'X'

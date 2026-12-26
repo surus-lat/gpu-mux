@@ -1421,8 +1421,9 @@ http_handle_chat:
     jmp .img_find
 ; Emit eax as 8 hex chars over serial (macro-local labels).
 %macro HEXQ 0
+    push rdi
     push rax
-    mov ecx,8
+    mov edi,8
 %%hl:
     rol eax,4
     push rax
@@ -1436,9 +1437,10 @@ http_handle_chat:
 %%ho:
     call emit_serial_only
     pop rax
-    dec ecx
+    dec edi
     jnz %%hl
     pop rax
+    pop rdi
 %endmacro
 .img_found:
     lea rsi,[r14+r9]

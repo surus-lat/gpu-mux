@@ -1419,6 +1419,27 @@ http_handle_chat:
     je .img_found
     inc r9
     jmp .img_find
+; Emit eax as 8 hex chars over serial (macro-local labels).
+%macro HEXQ 0
+    push rax
+    mov ecx,8
+%%hl:
+    rol eax,4
+    push rax
+    and eax,15
+    cmp eax,10
+    jb %%hd
+    add eax,87
+    jmp %%ho
+%%hd:
+    add eax,48
+%%ho:
+    call emit_serial_only
+    pop rax
+    dec ecx
+    jnz %%hl
+    pop rax
+%endmacro
 .img_found:
     lea rsi,[r14+r9]
     mov r8,r15
@@ -1426,9 +1447,29 @@ http_handle_chat:
     ; Payload starts after the data-URL marker "base64,": the first ','
     ; after the key hit lands between JSON keys when "image_url" also
     ; appears as a message type ("type": "image_url").
+    ; --- debug: Q <match_off> <remaining> / D <32 bytes at match> ---
+    mov al,'Q'
+    call emit_serial_only
+    mov eax,r9d
+    HEXQ
+    mov eax,r8d
+    HEXQ
+    mov al,10
+    call emit_serial_only
+    mov al,'D'
+    call emit_serial_only
+    xor ecx,ecx
+.img_dbpl:
+    movzx eax,byte [rsi+rcx]
+    HEXQ
+    inc ecx
+    cmp ecx,32
+    jb .img_dbpl
+    mov al,10
+    call emit_serial_only
 .img_cscan:
     cmp r8,8
-    jb .img_skip
+    jb .img_xmiss
     lea rdi,[k_img_b64mark]
     mov ecx,8
     repe cmpsb
@@ -1436,8 +1477,20 @@ http_handle_chat:
     sub r8d,8
     add r8d,ecx
     jmp .img_cscan
+.img_xmiss:
+    mov al,'X'
+    call emit_serial_only
+    mov al,10
+    call emit_serial_only
+    jmp .img_skip
 .img_b64mk:
     sub r8,8
+    mov al,'K'
+    call emit_serial_only
+    mov eax,r8d
+    HEXQ
+    mov al,10
+    call emit_serial_only
     mov r10,rsi
     mov r9,rsi
     xor edx,edx

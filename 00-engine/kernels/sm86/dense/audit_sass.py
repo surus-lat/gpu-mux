@@ -92,9 +92,6 @@ EARLY_WAITS_MASKED = {
     # LDGs on one write barrier; the first of them holds it.
     "k_gemm_q4_k_imma_sm86": 2,
     "k_gemm_q6_k_imma_sm86": 42,
-    # ../qwen35-moe/kernels_dp4a.asm: LOP3 R1 | R2 waits on SB0..2 right after
-    # S2R R2 sets SB2; S2R R1, issued the cycle before, holds SB1.
-    "k_moe_gate_up_dp4a_softmax": 1,
 }
 
 

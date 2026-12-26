@@ -453,6 +453,7 @@ def test_masked_early_waits():
     assert unmasked_early_waits("k_rmsnorm_q8_1", site) == []
     assert unmasked_early_waits("k_rmsnorm_q8_1", site + [(0x40, 0x50, 0)]) == site + [(0x40, 0x50, 0)]
     assert unmasked_early_waits("k_causal_gqa_hmma_batch", site) == site
+    assert unmasked_early_waits("k_moe_gate_up_dp4a_softmax", [(0x20, 0x30, 2)]) == [(0x20, 0x30, 2)]
     assert unmasked_early_waits("k_causal_gqa_hmma_batch", []) == []
 
 

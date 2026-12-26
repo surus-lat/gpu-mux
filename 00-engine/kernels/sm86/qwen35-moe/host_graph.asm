@@ -3521,6 +3521,86 @@ emit_one_layer:
     jne .moe_chk_q4k
     cmp dword [rbx+tensor.type],23
     jne .moe_chk_q4k
+%ifdef Q4_MOE_WALK
+    ; One 8-byte descriptor per route in the idle 4 KiB histogram.
+    ; Four routes per CTA. Recover the token index with a logical shift.
+    mov rcx,[batch]
+    sub rcx,3                      ; leave two-row MTP verification on the scalar path
+    cmp rcx,12
+    ja .iq4_scalar
+    mov rcx,[topk]
+    cmp rcx,4
+    jb .iq4_scalar
+    cmp rcx,16
+    ja .iq4_scalar
+    lea rdx,[rcx-1]
+    test rcx,rdx
+    jnz .iq4_scalar
+    cmp rcx,[experts]
+    ja .iq4_scalar
+    cmp qword [experts],256
+    ja .iq4_scalar
+    mov r8,[dim]
+    test r8,r8
+    jz .iq4_scalar
+    test r8d,255
+    jnz .iq4_scalar
+    mov r9,[ffwidth]
+    test r9,r9
+    jz .iq4_scalar
+    mov r10,[experts]
+    mov r11,r8
+    shr r11,8
+    imul r11,136
+%macro IQ4_SHAPE 1
+    cmp [%1+tensor.k],r8d
+    jne .iq4_scalar
+    cmp [%1+tensor.n],r9d
+    jne .iq4_scalar
+    cmp [%1+tensor.experts],r10d
+    jne .iq4_scalar
+    cmp [%1+tensor.row],r11
+    jne .iq4_scalar
+%endmacro
+    IQ4_SHAPE rax
+    IQ4_SHAPE rbx
+%unmacro IQ4_SHAPE 1
+
+    extern k_q4_moe_group, k_q4_moe_iq4xs_walk
+    mov rbx,[batch]
+    imul ebx,[topk]
+    mov dword [grid_y],1
+    mov dword [grid_z],1
+    ARG64_AT 0x00,[sids]
+    ARG64_AT 0x08,[s_exp_cnt]
+    mov [args+0x10],ebx
+    mov esi,ebx
+    shr esi,2
+    OP_EX k_q4_moe_group,rsi,128,32,1024
+    ARG64_AT 0x00,[s_exp_cnt]
+    mov [args+0x08],ebx
+    ARG32_AT 0x0c,[ffwidth]
+    WEIGHT_VA 0x10,[r13+EG]
+    WEIGHT_VA 0x18,[r13+EU]
+    ARG64_AT 0x20,[sx_norm]
+    ARG64_AT 0x28,[sup]
+    shr ebx,2
+    mov [grid_y],ebx
+    bsf eax,[topk]
+    mov [args+0x30],eax
+    ARG32_AT 0x34,[dim]
+    mov rax,[r13+EG]
+    mov eax,[rax+tensor.row]
+    mov [args+0x38],eax
+    mov rsi,[ffwidth]
+    add rsi,3
+    shr rsi,2
+    OP_EX k_q4_moe_iq4xs_walk,rsi,128,96,1024
+    mov eax,[batch]
+    mov [grid_y],eax
+    jmp .moe_down
+.iq4_scalar:
+%endif
     ; Fast 4-warp/CTA IQ4_XS Gate+Up+SwiGLU (reads sx_norm ONCE!)
     mov r8,[weights]
     mov r9,[rax+tensor.offset]
@@ -3666,6 +3746,49 @@ emit_one_layer:
     cmp byte [is_qwen4],0
     je .moe_down_res_ok
     mov dword [args+0x38],0         ; Qwen4: write routed output cleanly to sx
+%ifdef Q4_DOWN_WINDOWS
+    ; At B13 the second window has only one token on its second pass.
+    mov rax,[batch]
+    sub rax,9
+    cmp rax,6
+    ja .down_no_window
+    cmp eax,13-9
+    je .down_no_window
+    cmp qword [dim],2048
+    jne .down_no_window
+    cmp qword [ffwidth],512
+    jne .down_no_window
+    cmp qword [experts],256
+    jne .down_no_window
+    cmp qword [topk],8
+    jne .down_no_window
+    mov rcx,[r13+ED]
+    cmp dword [rcx+tensor.type],12
+    jne .down_no_window
+    cmp dword [rcx+tensor.k],512
+    jne .down_no_window
+    cmp dword [rcx+tensor.n],2048
+    jne .down_no_window
+    cmp dword [rcx+tensor.experts],256
+    jne .down_no_window
+    cmp qword [rcx+tensor.row],288
+    jne .down_no_window
+    test byte [args],15
+    jnz .down_no_window
+    test byte [args+8],15
+    jnz .down_no_window
+    test byte [args+16],7
+    jnz .down_no_window
+    extern k_q4_down_window
+    ARG32_AT 0x3c,[batch]
+    mov dword [grid_y],2
+    mov dword [grid_z],1
+    OP_EX k_q4_down_window,512,256,64,1024
+    mov eax,[batch]
+    mov [grid_y],eax
+    jmp .moe_shared
+.down_no_window:
+%endif
 .moe_down_res_ok:
     mov eax,[batch]
     mov [grid_y],eax

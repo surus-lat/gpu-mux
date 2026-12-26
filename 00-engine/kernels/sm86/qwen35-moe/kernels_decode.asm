@@ -1580,6 +1580,13 @@ KERNEL k_moe_down_q5k_accum
 %endif
 %endmacro
 
+%ifdef Q4_DOWN_WINDOWS
+%ifdef SASS_SM120
+    %error "Q4_DOWN_WINDOWS requires SM86"
+%endif
+%include "down_window.inc"
+%endif
+
 KERNEL k_moe_down_q4k_accum
     S_S2R               R0, SR_TID_X, CTRL_WR(0, 1)
     S_S2R               R1, SR_CTAID_X, CTRL_WR(1, 1)   ; cta_x

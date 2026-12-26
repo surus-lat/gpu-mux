@@ -1482,6 +1482,21 @@ http_handle_chat:
 .img_xmiss:
     mov al,'X'
     call emit_serial_only
+    mov eax,r8d
+    HEXQ
+    mov eax,esi
+    HEXQ
+    mov al,10
+    call emit_serial_only
+    mov al,'B'
+    call emit_serial_only
+    xor ecx,ecx
+.img_xbpl:
+    movzx eax,byte [rsi+rcx]
+    HEXQ
+    inc ecx
+    cmp ecx,16
+    jb .img_xbpl
     mov al,10
     call emit_serial_only
     jmp .img_skip

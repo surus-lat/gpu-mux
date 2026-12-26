@@ -105,6 +105,8 @@ and the new arch answers correctly on HTTP, sequential *and* concurrent.
 
 ## New-arch adaptation procedure
 
+> Checklist operativo end-to-end (converter -> refs -> slices -> HW): `docs/ARCH_RUNBOOK.md`. Esta seccion sigue siendo el resumen; el detalle de comandos/paths esta alla.
+
 1. Parse GGUF offline: dims, layer count/types (attention vs SSM/GDN),
    tied embeddings, vocab size + special token ids, tensor file offsets.
 2. Map per-layer state: KV bytes (attn) vs conv/ssm bytes (GDN) —

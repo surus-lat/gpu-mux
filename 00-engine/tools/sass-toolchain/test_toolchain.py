@@ -31,6 +31,10 @@ class CodecTests(unittest.TestCase):
              0x00005800ff027624, 0x000fe200078e00ff),
             ("@P0 BRA 0x60 | stall=5", 0x0000005000000947, 0x000fea0003800000),
             ("BRA 0x0 | stall=0 yield=1", 0xfffffff000007947, 0x000fc0000383ffff),
+            ("FMUL.RZ R29, R29, 0x3e22f983 | stall=6",
+             0x3e22f9831d1d7820, 0x000fec000040c000),
+            ("HMMA.16816.F16 R160, R56, R64, R160 | stall=4 wait=0x1",
+             0x0000004038a0723c, 0x001fe800000008a0),
             ("IDP.4A.S8.S8 R7, R0, R5, R4 | stall=1", 0x0000000500077226, 0x000fe20000000604),
         ]:
             with self.subTest(op=op):
@@ -38,6 +42,23 @@ class CodecTests(unittest.TestCase):
                 self.assertEqual(assemble(op), binary)
                 self.assertEqual(assemble(next(instructions(binary)).text()), binary)
 
+    def test_register_shift_and_shuffle(self):
+        # nvdisasm -b SM86 -raw: both selectors are GPRs, not immediates.
+        cases = [
+            ("SHFL.IDX PT, R16, R24, R32, 0x1f | wr=2 stall=2",
+             0x000ea400000e000000001f2018107589, ("SM70", "SM86", "SM89")),
+            ("SHF.R.U32.HI R27, RZ, R6, R27 | stall=6",
+             0x000fec000001161b00000006ff1b7219, ("SM86", "SM89")),
+        ]
+        for op, value, targets in cases:
+            raw = value.to_bytes(16, "little")
+            for arch in targets:
+                with self.subTest(arch=arch, op=op):
+                    self.assertEqual(assemble(op, arch=arch), raw)
+                    text = next(instructions(raw, arch=arch)).text(arch)
+                    self.assertEqual(assemble(text, arch=arch), raw)
+        with self.assertRaises(ValueError):
+            assemble(cases[1][0], arch="SM70")
     def test_labels_forward_and_backward(self):
         code = assemble("head: @!P2 BRA tail\nBRA head\ntail: EXIT")
         forward, back, _ = instructions(code)
@@ -477,6 +498,11 @@ class AuditTests(unittest.TestCase):
         self.assertIn("register-bundle", findings("STG.E.64.SYS [R4], R9 | rd=1", arch="SM70"))
         self.assertIn("tensor-latency", findings("HMMA.884.F32.F32.STEP0 R64, R0.ROW, R16.COL, R64\nMOV R8, R65", arch="SM70"))
 
+    def test_hmma_f16_register_pairs(self):
+        op = "HMMA.16816.F16 R162, R56, R66, R162"
+        self.assertNotIn("register-bundle", findings(op))
+        self.assertIn("tensor-latency", findings(op + "\nMOV R8, R163"))
+        self.assertNotIn("tensor-latency", findings(op + "\nMOV R8, R164"))
     def test_tensor_latency_and_bank(self):
         for op in ("HMMA.16816.F32 R16, R8, R4, RZ",
                    "IMMA.16832.S8.S8 R16, R8.ROW, R4.COL, RZ"):

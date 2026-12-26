@@ -1423,17 +1423,21 @@ http_handle_chat:
     lea rsi,[r14+r9]
     mov r8,r15
     sub r8,r9
-.img_comma:
-    test r8,r8
-    jz .img_skip
-    cmp byte [rsi],0x2c
-    je .img_b64
-    inc rsi
-    dec r8
-    jmp .img_comma
-.img_b64:
-    inc rsi
-    dec r8
+    ; Payload starts after the data-URL marker "base64,": the first ','
+    ; after the key hit lands between JSON keys when "image_url" also
+    ; appears as a message type ("type": "image_url").
+.img_cscan:
+    cmp r8,8
+    jb .img_skip
+    lea rdi,[k_img_b64mark]
+    mov ecx,8
+    repe cmpsb
+    je .img_b64mk
+    sub r8d,8
+    add r8d,ecx
+    jmp .img_cscan
+.img_b64mk:
+    sub r8,8
     mov r10,rsi
     mov r9,rsi
     xor edx,edx

@@ -65,6 +65,7 @@ k_p_index:       db `/index.html`,0
 k_p_health:      db `/health`,0
 k_p_models:      db `/v1/models`,0
 k_image_url: db 'image_url'
+k_img_b64mark: db 'base64,'
 k_p_chat:        db `/v1/chat/completions`,0
 k_hndbgG:        db "GEN len=",0
 k_hndbgT:        db " tok=",0

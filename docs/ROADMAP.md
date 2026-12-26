@@ -113,3 +113,59 @@ M0 ──► M1 ──► M2 ──► M3 ──► M4 ──┬──► M5 ─
 | Agent resume (KV warm) | < 50 ms | 37.5 ms |
 | Jail round-trip | < 100 ms | 90 ms |
 | 1,000 tool turns | < 1 s | 0.72 s |
+
+---
+
+## Estado real (2026-12-26) y siguientes iteraciones
+
+Lo de arriba es el plan original M0-M8; esto es lo que hay hoy, probado en HW
+(RTX 3090, VM106), y que sigue. Detalle operativo: `docs/ARCH_RUNBOOK.md`.
+
+**Probado en hardware**
+- 3 endpoints READY simultaneos + chats concurrentes correctos (slot_mux M1).
+- 2 modelos distintos simultaneos: Granite (texto) + Qwen3.5 alternando por
+  switch con reparse (P2b) y blobs residentes en VRAM (P2c); Cohere Transcribe
+  2.0 por HTTP (`/v1/audio/transcriptions`, ventanas de audio largo con
+  `X-Audio-Reset`); Granite-Docling vision ejecuta el pipeline completo por
+  HTTP (OCR semantico diverge del ground-truth host: pendiente, ver abajo).
+- Batched decode en kernels SASS seq-mode: correcto en smoke/boot y en pair
+  HTTP (boot F25C: wall 5.5s, ambos 200). Gate +392 default OFF en producto:
+  la latencia del pair legacy-dinamico es no deterministica por boot
+  (flushes con primer-fetch stale en contexto HTTP; ver
+  `docs/issues/batched-r22-bisect-verdicts.md`).
+
+**Siguientes iteraciones (rankeadas)**
+1. **Coresid: merge + HW simultaneo chat+audio.** La rama
+   `feat/coresid-reconciled` (base d6c2a9b, 13 commits: cohere Q4_K
+   co-residente slot5, fixes de setup/splitk/signmask, rotacion de slots
+   pushbuffer) esta pronta y no mergeada. Trabajo: resolver conflictos con
+   la saga batched (submit path), regenerar GGUFs Q4, rebuild ISO coresid,
+   validar en VM106 chat 200 + audio 200 en simultaneo. Cierra el goal de
+   "3 modelos residentes" sin switch. Esfuerzo medio, riesgo bajo (diff
+   chico: 9 archivos, +798/-253).
+2. **Vision OCR: dumps VP/IMGFEAT vs numpy** (protocolo paso 5 en
+   `docs/issues/vision-semantic-hw-2026-12-21.md`). El path ejecuta; la
+   divergencia semantica no esta localizada (patchify/conector/inyeccion).
+   Esfuerzo bajo-medio, desbloquea el claim completo de Granite-Docling.
+3. **Port manual de piezas SM86 upstream** (no cherry-pick: el CB core
+   depende de `host_slots.inc` nunca vendorizado y hay renames
+   `S_LDG_E->Q6K_LDG_X`, `kq_->q4k_`): scheduler/trace, Q6K pair-rows,
+   warp router, GEMV_Q5K 3-arg, fix 1-linea 59a1a82. Valor: kernels mas
+   rapidos para MoE/Qwen4 futuros; no bloquea nada actual.
+4. **Latencia pair batched por boot**: primera pasada de contenido recien
+   streameado fetch stale en contexto HTTP (mecanismo SKED sin cerrar);
+   el resubmit de flush_graph lo absorbe casi siempre. Si vuelve, dump de
+   canal (DB2DMP ya cableado) antes de mas rondas de bisect.
+
+**Deuda / QoL**
+- Tests rojos pre-existentes en main: `test_tcp`, `native_http_sec`,
+  `native_http_mux` (harnesses legacy sin stubs `seqb_defer`/`llm_hal_*`):
+  arreglar stubs o borrarlos; hoy ensucian todo gate.
+- Ramas `feat/batched-stall-fix*` (x20+) y clones sandbox de trabajo:
+  evidencia archivada en brain; las ramas remotas pueden borrarse.
+- `docs/MULTI_MODEL_BATCHING.md` quedo parcial (era run6): actualizar
+  inventario de templates ISO y estado P1b al cerrar la iteracion 1.
+- Disco sandbox al 100% por co-tenants (1.3G libre): limpiar clones
+  muertos antes de builds grandes; GGUFs de build son regenerables.
+- Deferred conocidos: boot USB GPT (falta .asmbin), xHCI HID en QEMU
+  (solo PCH Intel real), retest bmnet en LAN fisica.

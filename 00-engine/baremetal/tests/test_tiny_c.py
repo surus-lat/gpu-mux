@@ -109,6 +109,91 @@ def test_constant_operator_precedence():
     print("PASS constant operator precedence (initializers, array bounds, switch labels)")
 
 
+def test_sizeof_string_literals():
+    cases = (
+        ('""', 1),
+        ('"a"', 2),
+        ('"hello"', 6),
+        (r'"a\0b"', 4),
+        (r'"\0"', 2),
+        (r'"a\n\tb"', 5),
+        ('"ab" "cd"', 5),
+        (r'"a\0" "bc"', 5),
+        ('"' + 'x' * 300 + '"', 301),
+    )
+    for literal, expected in cases:
+        code = f"""
+        char prior[] = "already allocated";
+        int main() {{
+            int size = sizeof({literal});
+            return size != {expected} || sizeof("next") != 5
+                || sizeof(prior) != 18;
+        }}
+        """
+        rc, out, err = run_c(code)
+        assert rc == 0 and main_ret(out) == 0, (literal, expected, rc, out, err)
+
+    code = """
+    int main() {
+        char c = 'a';
+        char a[7];
+        char *p = "hello";
+        return sizeof(char) != 1 || sizeof(int) != 4 || sizeof(c) != 1
+            || sizeof(a) != 7 || sizeof(p) != sizeof(char *) || sizeof(42) != 4;
+    }
+    """
+    rc, out, err = run_c(code)
+    assert rc == 0 and main_ret(out) == 0, (rc, out, err)
+    print("PASS sizeof string literals (10 fixtures, escapes, concatenation, existing operands)")
+
+
+def test_unsigned_char_casts():
+    values = (-257, -256, -255, -1, 0, 1, 127, 128, 255, 256, 257, 300,
+              65535, 65536, 2147483647, -2147483648)
+    for value in values:
+        expected = value % 256
+        code = f"""
+        int source = {value};
+        int narrow(int x) {{ return (unsigned char)x; }}
+        int main() {{
+            int converted = (unsigned char)source;
+            return converted != {expected} || narrow(source) != {expected}
+                || (unsigned char)({value}) != {expected}
+                || (int)(unsigned char)source != {expected};
+        }}
+        """
+        rc, out, err = run_c(code)
+        assert rc == 0 and main_ret(out) == 0, (value, expected, rc, out, err)
+
+    code = """
+    int calls = 0;
+    int next() { calls++; return 300; }
+    int main() {
+        int value = 5 + (unsigned char)next() * 2;
+        int x = 255;
+        int previous = (unsigned char)x++;
+        return value != 93 || calls != 1 || previous != 255 || x != 256
+            || (unsigned char)(x + 1) != 1;
+    }
+    """
+    rc, out, err = run_c(code)
+    assert rc == 0 and main_ret(out) == 0, (rc, out, err)
+
+    code = """
+    char padding[300];
+    char bytes[2] = {17, 23};
+    int main() {
+        unsigned char *p = (unsigned char *)bytes;
+        unsigned char **pp = (unsigned char **)&p;
+        return p[0] != 17 || p[1] != 23 || (*pp)[1] != 23
+            || (char *)p != bytes || (int)300 != 300;
+    }
+    """
+    rc, out, err = run_c(code)
+    assert rc == 0 and main_ret(out) == 0, (rc, out, err)
+    print("PASS unsigned char casts (18 fixtures, boundaries, side effects, pointer controls)")
+
+
 def test_control_flow_and_switch():
     code = r"""
     int main() {
@@ -216,6 +301,52 @@ def test_arrays_pointers_strings():
     print("PASS 1D/2D arrays (incl. unsized local [] & nested 2D brace init), pointers, strlen/itoa/strcmp")
 
 
+def test_global_string_initializers():
+    cases = (
+        ('"ab"', [97, 98, 0]),
+        ('""', [0]),
+        ('"abc"', [97, 98, 99, 0]),
+        (r'"a\0b"', [97, 0, 98, 0]),
+        (r'"\0ab"', [0, 97, 98, 0]),
+        ('"a" "bc"', [97, 98, 99, 0]),
+        (r'"a\0" "bc"', [97, 0, 98, 99, 0]),
+        (r'"a\nb"', [97, 10, 98, 0]),
+    )
+    for literal, data in cases:
+        sizes = [None, len(data), len(data) + 5]
+        if len(data) > 1:
+            sizes.append(len(data) - 1)  # C permits omitting the final terminator.
+        for size in sizes:
+            count = len(data) if size is None else size
+            expected = (data + [0] * count)[:count]
+            checks = " || ".join(f"s[{i}] != {byte}" for i, byte in enumerate(expected))
+            code = f"""
+            int before = 17;
+            char s[{'' if size is None else size}] = {literal};
+            char after[] = "ok";
+            int main() {{
+                return sizeof(s) != {count} || {checks}
+                    || before != 17 || sizeof(after) != 3
+                    || after[0] != 'o' || after[1] != 'k' || after[2] != 0;
+            }}
+            """
+            rc, out, err = run_c(code)
+            assert rc == 0 and main_ret(out) == 0, (literal, size, rc, out, err)
+
+    code = """
+    char first[8] = "ab", second[] = "xyz", third[6] = "c";
+    int main() {
+        first[0] = 'z';
+        return sizeof(second) != 4 || first[3] != 0 || first[7] != 0
+            || first[0] != 'z' || second[0] != 'x' || second[3] != 0
+            || third[0] != 'c' || third[2] != 0 || third[5] != 0;
+    }
+    """
+    rc, out, err = run_c(code)
+    assert rc == 0 and main_ret(out) == 0, (rc, out, err)
+    print("PASS global string initializers (32 layouts, size, padding, embedded NULs)")
+
+
 def test_partial_local_initializers():
     cases = [
         ("int a[3] = {1}", "a[2]", 0),
@@ -263,6 +394,49 @@ def test_partial_local_initializers():
     rc, out, err = run_c(code, ticks=3)
     assert rc == 0 and "DRAW num(10,10,3,0x4ade80)" in out, (rc, out, err)
     print("PASS omitted local elements (int/byte/pointer/string, large array, loop, callbacks)")
+
+
+def test_local_string_embedded_nuls():
+    cases = (
+        (r'"a\0b"', [97, 0, 98, 0]),
+        (r'"\0ab"', [0, 97, 98, 0]),
+        (r'"a\0\0b"', [97, 0, 0, 98, 0]),
+        (r'"ab\0"', [97, 98, 0, 0]),
+        ('""', [0]),
+        ('"ab"', [97, 98, 0]),
+    )
+    for literal, data in cases:
+        sizes = [None, len(data), len(data) + 5]
+        if len(data) > 1:
+            sizes.append(len(data) - 1)
+        for size in sizes:
+            count = len(data) if size is None else size
+            expected = (data + [0] * count)[:count]
+            checks = " || ".join(f"s[{i}] != {byte}" for i, byte in enumerate(expected))
+            code = f"""
+            int main() {{
+                for (int pass = 0; pass < 3; pass++) {{
+                    char s[{'' if size is None else size}] = {literal};
+                    if (sizeof(s) != {count} || {checks}) return 1;
+                    for (int i = 0; i < {count}; i++) s[i] = 85;
+                }}
+                return 0;
+            }}
+            """
+            rc, out, err = run_c(code)
+            assert rc == 0 and main_ret(out) == 0, (literal, size, rc, out, err)
+
+    code = r"""
+    int main() {
+        char a[8] = "a\0" "bc", b[4] = "x\0y";
+        return a[0] != 'a' || a[1] != 0 || a[2] != 'b' || a[3] != 'c'
+            || a[4] != 0 || a[7] != 0 || b[0] != 'x' || b[1] != 0
+            || b[2] != 'y' || b[3] != 0;
+    }
+    """
+    rc, out, err = run_c(code)
+    assert rc == 0 and main_ret(out) == 0, (rc, out, err)
+    print("PASS local string embedded NULs (24 layouts, repeated initialization, padding)")
 
 
 def test_nested_initializer_rows():
@@ -591,10 +765,14 @@ def test_sandbox_safety():
 if __name__ == "__main__":
     test_arithmetic_and_precedence()
     test_constant_operator_precedence()
+    test_sizeof_string_literals()
+    test_unsigned_char_casts()
     test_control_flow_and_switch()
     test_recursion_and_forward_calls()
     test_arrays_pointers_strings()
+    test_global_string_initializers()
     test_partial_local_initializers()
+    test_local_string_embedded_nuls()
     test_nested_initializer_rows()
     test_sparse_global_initializer_rows()
     test_global_initializer_capacity()

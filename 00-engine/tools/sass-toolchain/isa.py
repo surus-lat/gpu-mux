@@ -134,6 +134,7 @@ for name, opcode in [("IMAD.U32", 0x224), ("IMAD.WIDE.U32", 0x225)]:
 
 form("LOP3.LUT", 0x0212, 0x78e0000, "{D}, {A}, {B}, {C}, {L}, !PT")
 form("LOP3.LUT", 0x0812, 0x78e0000, "{D}, {A}, {I}, {C}, {L}, !PT")
+form("SHF.R.U32.HI", 0x0219, 0x11600, "{D}, {A}, {B}, {C}", arches=SM8X)
 form("SHF.R.U32.HI", 0x0819, 0x11600, "{D}, {A}, {N}, {C}")
 form("SHF.R.U32", 0x0819, 0x1600, "{D}, {A}, {N}, {C}")
 form("SHF.L.U32", 0x0219, 0x600, "{D}, {A}, {B}, {C}")
@@ -145,6 +146,7 @@ for a, a_flag in [("E4M3", 0), ("E5M2", 0x4000)]:
     for b, b_flag in [("E4M3", 0), ("E5M2", 0x8000)]:
         form(f"QMMA.16832.F32.{a}.{b}", 0x027a, 0x2c00 | a_flag | b_flag,
              "{D}, {A}.ROW, {B}.COL, {C}", ada_only=True)
+form("HMMA.16816.F16", 0x023c, 0x0800, "{D}, {A}, {B}, {C}", arches=SM8X)
 form("HMMA.16816.F32", 0x023c, 0x1800, "{D}, {A}, {B}, {C}", arches=SM8X)
 form("I2IP.S8.S32.SAT", 0x0239, 0x1000, "{D}, {A}, {B}, {C}", arches=SM8X)
 form("F2FP.PACK_AB", 0x023e, 0xff, "{D}, {A}, {B}", arches=SM8X)
@@ -173,6 +175,7 @@ form("VOTE.ANY", 0x806, 0x100, "{D}, {P}, {Q}")
 for name, opcode, hi in [("FADD",0x221,0), ("FMUL",0x220,0x400000)]:
     form(name, opcode, hi, "{D}, {A}, {B}")
     form(name, 0x421 if name == "FADD" else 0x820, hi, "{D}, {A}, {F}")
+form("FMUL.RZ", 0x820, 0x40c000, "{D}, {A}, {F}")
 form("FADD", (1 << 63) | 0x221, 0, "{D}, {A}, -{B}")
 form("FFMA", 0x223, 0, "{D}, {A}, {B}, {C}")
 form("FFMA", 0x223, 0x100, "{D}, -{A}, {B}, {C}")
@@ -186,6 +189,7 @@ for half, lo in enumerate([0x20000000ff000230, 0x30000000ff000230]):
     form("HADD2.F32", lo, 0x4100, "{D}, -RZ, {B}" + f".H{half}_H{half}", arches=SM8X)
 for name, mode in [("BFLY", 3 << 58), ("IDX", 0)]:
     form("SHFL." + name, mode | 0x1f0000000f89, 0xe0000, "PT, {D}, {A}, {J}, 0x1f")
+form("SHFL.IDX", 0x1f0000000589, 0x000e0000, "PT, {D}, {A}, {B}, 0x1f")
 
 for suffix, size in [(".U8",0), (".S8",1), (".U16",2), ("",4), (".64",5), (".128",6)]:
     form("LDG.E" + suffix, 0x3f00000981, 0xc1e1100 | size << 9, "{D}, [{A}.64+{O}]", arches=SM8X)

@@ -40,6 +40,8 @@ def operands(ins):
     if tensor:
         if name.startswith("HMMA.884."):
             widths.update(D=2, A=2, B=2, C=2)
+        elif name == "HMMA.16816.F16":
+            widths.update(D=2, A=4, B=2, C=2)
         else:
             widths.update(D=4, A=4, B=2, C=4)
     if name.startswith(("IMAD.WIDE", "LDG.", "STG.")):

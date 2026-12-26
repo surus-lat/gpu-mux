@@ -195,10 +195,15 @@ build/test_tcp: tests/native_tcp.asm $(NET_DEPS) | build
 	nasm -Werror -f elf64 $< -o build/native_tcp.o
 	ld -z noexecstack -o $@ build/native_tcp.o
 
-test-net: build/test_rtl8168h build/test_arp build/test_tcp
+build/test_tcpc: tests/native_tcpc.asm $(NET_DEPS) | build
+	nasm -Werror -f elf64 $< -o build/native_tcpc.o
+	ld -z noexecstack -o $@ build/native_tcpc.o
+
+test-net: build/test_rtl8168h build/test_arp build/test_tcp build/test_tcpc
 	build/test_rtl8168h
 	build/test_arp
 	build/test_tcp
+	build/test_tcpc
 
 verify: build/libgpu.so build/native build/test_tiny_c build/native_http_sec test-net
 	build/native "$(FIRMWARE)"

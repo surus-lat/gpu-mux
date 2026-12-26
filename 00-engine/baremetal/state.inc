@@ -45,6 +45,8 @@ pm1b: resw 1
 slp_a: resb 1
 slp_b: resb 1
 have_s5: resb 1
+reset_val: resb 1                       ; the FADT's reset register: write this
+reset_port: resw 1                      ; to this I/O port, 0: none
 draw_enabled: resb 1
 probe_frame: resq 1
 fw_frame_count: resq 1
@@ -192,7 +194,7 @@ m2_grctx_mem:   resb 24*1024*1024
 ; --- UI & M3 Bare-Metal Qwen3-0.6B Q8_0 Inference State ---
 background:     resd 1
 scroll_top:     resd 1
-font_scale:     resb 1
+font_scale:     resb 1                  ; 0 = log, 1 = 8x8 header text, 2 = chat
 ps2_shift:      resb 1
 m3_think_mode:  resb 1
 ps2_e0:         resb 1
@@ -319,6 +321,7 @@ q35_env:        resq 50
 vp_x0:          resd 1
 vp_x1:          resd 1
 vp_y1:          resd 1
+wm_extra_h:     resd 1                  ; screen lines beyond the 800 of the layout
 tui_active:     resb 1
 hud_cur_gpu_pct: resb 1
 hud_idle_cnt:   resb 1

@@ -2410,6 +2410,18 @@ tc_parse_unary:
     call tc_parse_unary
     call tc_leave_depth
     call tc_rvalue
+    cmp ebx,TY_UCHAR                    ; scalar conversion modulo 256
+    jne .cast_type
+    mov edi,OP_PUSH
+    xor esi,esi
+    call tc_emit
+    mov edi,OP_IMM
+    mov esi,255
+    call tc_emit
+    mov edi,OP_AND
+    xor esi,esi
+    call tc_emit
+.cast_type:
     mov [tc_expr_ty],ebx
     mov dword [tc_is_lval],0
     jmp .done
@@ -2554,6 +2566,12 @@ tc_parse_unary:
     jmp .sz_end
 .sz_def:
     mov ebx,4
+    cmp dword [tc_tok],TK_STR
+    jne .sz_next
+    ; The lexer just appended the full decoded literal, including its final NUL.
+    mov ebx,[tc_data_end]
+    sub ebx,[tc_ival]
+.sz_next:
     call tc_next
 .sz_end:
     mov edi,')'
@@ -3715,11 +3733,16 @@ tc_parse_local_decl:
 
 .arr_str_init:
     mov r14,[tc_ival]                   ; string offset in data_buf
+    ; Copy the full decoded literal, including embedded NULs, within the array.
+    mov r13d,[tc_data_end]
+    sub r13d,r14d
+    cmp r13d,r12d
+    cmova r13d,r12d
     mov r15,[tc_data_buf]
     add r15,r14                         ; ptr to string bytes
     xor ebx,ebx                         ; byte index
 .as_lp:
-    cmp ebx,r12d
+    cmp ebx,r13d
     jae .as_done
     movzx eax,byte [r15+rbx]
     push rax
@@ -3737,8 +3760,6 @@ tc_parse_local_decl:
     xor esi,esi
     call tc_emit
     inc ebx
-    cmp byte [r15+rbx-1],0
-    je .as_done
     jmp .as_lp
 .as_done:
     call tc_next
@@ -4634,22 +4655,16 @@ tc_parse_top:
     ; Global char array initialized from string literal
     mov r14,[tc_ival]                   ; str offset in data_buf
     mov r15,[tc_data_buf]
-    lea r8,[r15+r14]
-    ; Measure strlen + 1
-    xor ecx,ecx
-.gsl:
-    cmp byte [r8+rcx],0
-    je .gsl_end
-    inc ecx
-    jmp .gsl
-.gsl_end:
-    inc ecx                             ; include NUL
+    ; The lexer just appended this literal, including its final NUL.
+    ; Preserve its full length across tc_next and tc_alloc_static calls.
+    mov r13d,[tc_data_end]
+    sub r13d,r14d
     call tc_next
     cmp dword [rsp+8],0
     jne .g_str_fixed
     ; Unsized char s[] = "..." -> point directly at the string literal!
     mov ebx,r14d
-    mov r12d,ecx
+    mov r12d,r13d
     jmp .g_add_sym
 .g_str_fixed:
     mov r12d,[rsp+8]
@@ -4658,6 +4673,7 @@ tc_parse_top:
     call tc_alloc_static
     mov ebx,eax
     ; Copy min(ecx, r12d) bytes
+    mov ecx,r13d
     cmp ecx,r12d
     jbe .gsc_ok
     mov ecx,r12d

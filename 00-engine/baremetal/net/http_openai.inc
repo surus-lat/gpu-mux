@@ -1490,12 +1490,21 @@ http_handle_chat:
     mov al,10
     call emit_serial_only
 .img_cscan:
-    cmp r8,8
+    cmp r8,7
     jb .img_xmiss
     lea rdi,[k_img_b64mark]
-    mov ecx,8
-    repe cmpsb
-    je .img_b64mk
+    xor ecx,ecx
+.img_cchk:
+    movzx eax,byte [rsi+rcx]
+    cmp al,[rdi+rcx]
+    jne .img_cstep
+    inc ecx
+    cmp ecx,7
+    jb .img_cchk
+    add rsi,7
+    sub r8,7
+    jmp .img_b64mk
+.img_cstep:
     inc rsi
     dec r8
     jmp .img_cscan
@@ -1521,7 +1530,6 @@ http_handle_chat:
     call emit_serial_only
     jmp .img_skip
 .img_b64mk:
-    sub r8,8
     mov al,'K'
     call emit_serial_only
     mov eax,r8d

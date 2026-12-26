@@ -7,6 +7,7 @@ GSP_BIN="${4:-build/GSP.DAT}"
 PLE_GGUF="${5:-}"
 WTS2_GGUF="${6:-}"
 VIS_GGUF="${7:-}"
+COH_GGUF="${8:-}"
 
 if [[ ! -f "$GGUF" ]]; then
     echo "Missing GGUF: $GGUF" >&2
@@ -65,11 +66,18 @@ VIS_OFF=0
 if [[ -n "$VIS_GGUF" ]]; then
     VIS_SZ=$(stat -L -c%s "$VIS_GGUF")
     VIS_OFF=$(( ((END_OFF + 4095) / 4096) * 4096 ))
+    END_OFF=$((VIS_OFF + VIS_SZ))
+fi
+COH_SZ=0
+COH_OFF=0
+if [[ -n "$COH_GGUF" ]]; then
+    COH_SZ=$(stat -L -c%s "$COH_GGUF")
+    COH_OFF=$(( ((END_OFF + 4095) / 4096) * 4096 ))
 fi
 
 python3 -c "
 import struct, sys
-sb = struct.pack('<8sQQQQQQQQ', b'ASMLGGUF', $GGUF_SZ, $GGUF_OFF, $PLE_SZ, $PLE_OFF, $WTS2_SZ, $WTS2_OFF, $VIS_SZ, $VIS_OFF)
+sb = struct.pack('<8sQQQQQQQQQQ', b'ASMLGGUF', $GGUF_SZ, $GGUF_OFF, $PLE_SZ, $PLE_OFF, $WTS2_SZ, $WTS2_OFF, $VIS_SZ, $VIS_OFF, $COH_SZ, $COH_OFF)
 sys.stdout.buffer.write(sb + b'\x00' * (4096 - len(sb)))
 " >> "$OUT_ISO"
 
@@ -85,6 +93,10 @@ fi
 if [[ -n "$VIS_GGUF" ]]; then
     truncate -s "$VIS_OFF" "$OUT_ISO"
     cat "$VIS_GGUF" >> "$OUT_ISO"
+fi
+if [[ -n "$COH_GGUF" ]]; then
+    truncate -s "$COH_OFF" "$OUT_ISO"
+    cat "$COH_GGUF" >> "$OUT_ISO"
 fi
 
 # Pad to 2048-byte CD-ROM sector boundary (+64 KiB safety tail for aligned ReadBlocks)

@@ -279,7 +279,11 @@ bm_qwen35_entry:
     je .bm_no_ple
     call gg_parse_ple_mem
 .bm_no_ple:
-
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+400],0
+    je .cores_skip
+    call coh_cores_setup
+.cores_skip:
     lea rdi,[k_bm_init]
     call sys_write_str
     call graph_init
@@ -42771,7 +42775,8 @@ k_coh_inv64: dd 0x3c800000
 k_coh_inv32768: dd 0x38000000
 k_coh_scale128: dd 0x3db504f3
 k_coh_2m24: dd 0x33800000
-k_coh_signmask: dd 0x80000000
+align 16
+k_coh_signmask: dd 0x80000000,0,0,0   ; 16B window: xorps needs alignment (#GP otherwise)
 k_coh_ln2f: dd 0x3f317218
 k_coh_log2e: dd 0x3fb8aa3b
 k_coh_inv80: dd 0x3c4ccccd
@@ -42884,6 +42889,23 @@ k_coh_embw: db 'token_embd.weight',0
 k_coh_decfnw: db 'dec.final_norm.weight',0
 k_tok_key: db 'tokenizer.ggml.tokens',0
 section .text
+; ---- coh_gq4_scan: set coh_gq4=1 iff any parsed tensor is Q4_K (type 12) ----
+; Q8 cohere files stay on the Q8 gemv path; requantized Q4_K files flip it.
+coh_gq4_scan:
+    mov dword [coh_gq4],0
+    mov r14,[tensor_count]
+    lea r15,[tensor_index]
+.cg4_lp:
+    cmp dword [r15+tensor.type],12
+    je .cg4_hit
+    add r15,tensor_size
+    dec r14
+    jnz .cg4_lp
+    ret
+.cg4_hit:
+    mov dword [coh_gq4],1
+    ret
+
 cohere_entry:
     mov dword [coh_from_boot],1
     cld
@@ -42892,6 +42914,7 @@ cohere_entry:
     push r13
     push r14
     push r15
+    call coh_gq4_scan
     ; resolve tensor data pointers (RAM-mode file_base)
     lea rdi,[k_coh_fb_name]
     call gg_tensor
@@ -42935,6 +42958,166 @@ cohere_entry:
     mov rax,[coh_tw_ptr]
     mov eax,[rax+8]
     call eng_hex32
+; ---- coh_cores_setup: Cohere co-residence on a text boot ----
+; env+400/408 = Cohere GGUF fully in UEFI RAM. Parse it, resolve its tensors
+; and token offsets while its state is live, park the cohere index in the
+; shadow, restore the main parser state, then publish the audio contract
+; (+304/312/336/344/352/376) WITHOUT +360 so the chat OS keeps running.
+; coh_mode=1 routes gg_tensor and the coh staging helpers to the shadow.
+coh_cores_setup:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+    mov rcx,[tensor_count]
+    imul rcx,tensor_size
+    lea rdi,[tmp_index]
+    lea rsi,[tensor_index]
+    rep movsb
+    mov rax,[tensor_count]
+    mov [main_tc],rax
+    mov rax,[meta_count]
+    mov [main_mc],rax
+    mov rcx,[meta_count]
+    shl rcx,4
+    lea rdi,[tmp_meta]
+    lea rsi,[metadata]
+    rep movsb
+    mov rax,[data_base]
+    mov [main_data_base],rax
+    mov rax,[file_base]
+    mov [main_file_base],rax
+    mov rax,[file_end]
+    mov [main_file_end],rax
+    movzx eax,byte [is_cohere]
+    mov [main_is_cohere],al
+    mov al,[is_qwen4]
+    mov [main_is_qwen4],al
+    mov al,[is_granite]
+    mov [main_is_granite],al
+    mov al,[is_vision]
+    mov [main_is_vision],al
+    mov al,[use_imma]
+    mov [main_use_imma],al
+    mov al,[kv_half]
+    mov [main_kv_half],al
+    mov rax,[gg_eos_id]
+    mov [main_eos],rax
+    mov rax,[data_bytes]
+    mov [main_data_bytes],rax
+    mov rax,[extra_tensor_count]
+    mov [main_extra_tc],rax
+    mov rax,[bm_env_ptr]
+    mov r12,[rax+400]
+    mov r13,[rax+408]
+    mov [file_base],r12
+    mov r14,r12
+    add r14,r13
+    mov [file_end],r14
+    call gg_parse_at
+    call coh_gq4_scan
+    lea rdi,[k_coh_fb_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_fb_ptr],rax
+    lea rdi,[k_coh_win_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_win_ptr],rax
+    lea rdi,[k_coh_tw_name]
+    call gg_tensor
+    mov rax,[rax+tensor.offset]
+    add rax,[data_base]
+    mov [coh_tw_ptr],rax
+    mov rax,[data_base]
+    mov [shadow_data_base],rax
+    call coh_tok_build_offsets
+    mov rcx,[tensor_count]
+    imul rcx,tensor_size
+    lea rdi,[shadow_index]
+    lea rsi,[tensor_index]
+    rep movsb
+    mov rax,[tensor_count]
+    mov [shadow_tc],rax
+    mov rax,[main_tc]
+    mov [tensor_count],rax
+    mov rcx,rax
+    imul rcx,tensor_size
+    lea rdi,[tensor_index]
+    lea rsi,[tmp_index]
+    rep movsb
+    mov rax,[main_mc]
+    mov [meta_count],rax
+    mov ecx,[main_mc]
+    shl ecx,4
+    lea rdi,[metadata]
+    lea rsi,[tmp_meta]
+    rep movsb
+    mov rax,[main_data_base]
+    mov [data_base],rax
+    mov rax,[main_file_base]
+    mov [file_base],rax
+    mov rax,[main_file_end]
+    mov [file_end],rax
+    movzx eax,byte [main_is_cohere]
+    mov byte [is_cohere],al
+    mov al,[main_is_qwen4]
+    mov byte [is_qwen4],al
+    mov al,[main_is_granite]
+    mov byte [is_granite],al
+    mov al,[main_is_vision]
+    mov byte [is_vision],al
+    mov al,[main_use_imma]
+    mov byte [use_imma],al
+    mov al,[main_kv_half]
+    mov byte [kv_half],al
+    mov rax,[main_eos]
+    mov [gg_eos_id],rax
+    mov rax,[main_data_bytes]
+    mov [data_bytes],rax
+    mov rax,[main_extra_tc]
+    mov [extra_tensor_count],rax
+    mov rdi,80000
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_audio_ptr],rax
+    mov rdi,8192
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_text_ptr],rax
+    mov rdi,98304
+    mov esi,2|8|16
+    call alloc_checked
+    mov [coh_sess_ptr],rax
+    mov qword [coh_sess_len],0
+    mov rcx,[bm_env_ptr]
+    mov rax,[coh_audio_ptr]
+    mov [rcx+304],rax
+    mov qword [rcx+312],40000
+    lea rax,[coh_cores_entry]
+    mov [rcx+336],rax
+    mov rax,[coh_sess_ptr]
+    mov [rcx+344],rax
+    mov qword [rcx+352],0
+    mov qword [rcx+376],rax
+    mov byte [main_gpu_up],1
+    mov byte [coh_mode],0
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+coh_cores_entry:
+    mov byte [coh_mode],1
+    call coh_gq4_scan
+    jmp coh_transcribe_entry
+
 coh_transcribe_entry:
     ; ---- D7: X-Audio-Reset (env+368) -> fresh accumulator ----
     mov rax,[bm_env_ptr]
@@ -43411,6 +43594,8 @@ coh_transcribe_entry:
     ; GPU-init subset (mirrors device_init; cohere path skips text init)
     cmp dword [coh_inited],1
     je .ss_init_done
+    cmp byte [main_gpu_up],0
+    jne .ss_wc_skip
     call gpu_init
     test rax,rax
     js fail_gpu
@@ -44830,6 +45015,8 @@ coh_enc_block:
     lea rsi,[k_suf_ff1dw]
     call coh_stage_named_into
     mov [coh_gw],rax
+    mov al,0x57
+    call bm_emit_ser
     mov rax,[coh_bufP]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -45392,7 +45579,14 @@ coh_ram_ptr:
     push rbx
     call gg_tensor
     mov rax,[rax+tensor.offset]
-    add rax,[data_base]
+    cmp byte [coh_mode],0
+    je .crp_db
+    mov rcx,[shadow_data_base]
+    jmp .crp_add
+.crp_db:
+    mov rcx,[data_base]
+.crp_add:
+    add rax,rcx
     pop rbx
     ret
 
@@ -45406,7 +45600,14 @@ coh_stage_w:
     cmp dword [coh_wcache_done],1
     je .sw_cached
     mov r12,[rax+tensor.offset]
-    add r12,[data_base]
+    cmp byte [coh_mode],0
+    je .sw_db
+    mov r13,[shadow_data_base]
+    jmp .sw_add
+.sw_db:
+    mov r13,[data_base]
+.sw_add:
+    add r12,r13
     mov r13,[rax+tensor.bytes]
     mov rdi,r13
     xor esi,esi
@@ -45460,6 +45661,13 @@ coh_gemv:
     mov eax,[coh_gk_stride]
     test eax,eax
     jnz .cg_stride_ok
+    cmp dword [coh_gq4],0
+    je .cg_q8_stride
+    mov eax,[coh_gk]
+    shr eax,8
+    imul eax,144
+    jmp .cg_stride_ok
+.cg_q8_stride:
     mov eax,[coh_gk]
     shr eax,5
     imul eax,34
@@ -45471,11 +45679,18 @@ coh_gemv:
     mov [grid_y],eax
     mov dword [grid_z],1
     mov dword [k_block_x],128
-    mov dword [k_regs],64
     mov dword [k_shmem],1024
     mov dword [k_smem_cfg],9
     mov dword [k_prefetch],4096
+    cmp dword [coh_gq4],0
+    je .cg_launch_q8
+    mov dword [k_regs],48
+    mov edi,k_gemv_q4k_1w
+    jmp .cg_launch
+.cg_launch_q8:
+    mov dword [k_regs],64
     mov edi,k_gemv_q8_1w
+.cg_launch:
     mov esi,[coh_gm]
     shr esi,2
     call launch_ex
@@ -45781,11 +45996,11 @@ coh_gemv_splitk:
     mov eax,[coh_gkorig]
     add eax,1023
     shr eax,10
-    mov r12d,eax            ; nslices
+    mov [coh_sk_n],eax            ; nslices (memory: coh_gemv clobbers r12)
     mov dword [coh_sk_s],0
 .sk_lp:
     mov eax,[coh_sk_s]
-    cmp eax,r12d
+    cmp eax,[coh_sk_n]
     jae .sk_done
     mov dword [coh_sk_b],0
 .sk_b:
@@ -45838,13 +46053,34 @@ coh_gemv_splitk:
     jmp .sk_b
 .sk_launch:
     mov eax,[coh_gkorig]
+    cmp dword [coh_gq4],0
+    je .sk_str_q8
+    shr eax,8
+    imul eax,144
+    jmp .sk_str_ok
+.sk_str_q8:
     shr eax,5
     imul eax,34
+.sk_str_ok:
     mov [coh_gk_stride],eax
-    mov dword [coh_gk],1024
+    mov eax,[coh_gkorig]
+    mov edx,[coh_sk_s]
+    shl edx,10
+    sub eax,edx
+    cmp eax,1024
+    jbe .sk_gk_ok
+    mov eax,1024
+.sk_gk_ok:
+    mov [coh_gk],eax
     mov rax,[coh_gw0]
     mov edx,[coh_sk_s]
+    cmp dword [coh_gq4],0
+    je .sk_off_q8
+    imul edx,576
+    jmp .sk_off_ok
+.sk_off_q8:
     imul edx,1088
+.sk_off_ok:
     add rax,rdx
     mov [coh_gw],rax
     mov rax,[coh_sx_ptr]
@@ -45856,6 +46092,12 @@ coh_gemv_splitk:
 .sk_f0:
     mov dword [coh_gflags],0
 .sk_call:
+    mov al,0x4b
+    call bm_emit_ser
+    mov eax,[coh_gk]
+    call eng_hex32
+    mov eax,[coh_gk_stride]
+    call eng_hex32
     call coh_gemv
     inc dword [coh_sk_s]
     jmp .sk_lp
@@ -46419,12 +46661,9 @@ coh_build_name:
     xor edx,edx
     mov ecx,10
     div ecx
-    test eax,eax
-    jz .bn_low
     add al,48
     mov [rdi],al
     inc rdi
-.bn_low:
     add dl,48
     mov [rdi],dl
     inc rdi
@@ -46461,7 +46700,14 @@ coh_stage_into:
     cmp dword [coh_wcache_done],1
     je .si_cached
     mov r12,[rax+tensor.offset]
-    add r12,[data_base]
+    cmp byte [coh_mode],0
+    je .si_db
+    mov r13,[shadow_data_base]
+    jmp .si_add
+.si_db:
+    mov r13,[data_base]
+.si_add:
+    add r12,r13
     mov r13,[rax+tensor.bytes]
     mov rdi,[stage]
     mov rsi,r12

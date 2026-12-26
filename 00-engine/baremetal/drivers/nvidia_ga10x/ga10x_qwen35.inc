@@ -132,9 +132,14 @@ load_qwen35_payloads:
     mov [q35_vis_size],rax
     mov rax,[q35_sb_buf+64]
     mov [q35_vis_off],rax
+    mov rax,[q35_sb_buf+72]
+    mov [q35_coh_size],rax
+    mov rax,[q35_sb_buf+80]
+    mov [q35_coh_off],rax
     mov qword [q35_ple_pa],0
     mov qword [q35_wts2_pa],0
     mov qword [q35_vis_pa],0
+    mov qword [q35_coh_pa],0
 
     say k_q35_loading
     mov rax,[q35_gguf_size]
@@ -234,6 +239,27 @@ load_qwen35_payloads:
     ; vis slot is a generic blob (vision GGUF or WAV test blob): no magic check here,
     ; consumers validate their own format (engine GGUF parser / RIFF walk).
 .vis_done:
+    ; Optional fifth superblock slot (Cohere co-residence): env+384 wcache gate + env+400/+408.
+    ; Old ISOs carry zeros here -> size 0 -> skipped (retrocompatible).
+    cmp qword [q35_coh_size],0
+    je .coh_done
+    mov rdx,[q35_coh_size]
+    add rdx,65535
+    shr rdx,12
+    xor edi,edi
+    mov esi,2
+    lea rcx,[q35_coh_pa]
+    boot_call 40
+    checked
+    mov r15,[q35_coh_pa]
+    mov rbx,[q35_coh_size]
+    mov rdx,[q35_coh_off]
+    call .stream_bio_region
+    call nl
+    mov rax,[q35_coh_pa]
+    cmp dword [rax],0x46554747
+    jne fail
+.coh_done:
     ret
 
 ; Stream RBX bytes from ISO byte offset RDX -> RAM R15 using BlockIO R12/R13/R14.
@@ -474,7 +500,6 @@ ga102_run_qwen35:
     lea rbx,[q35_env]
     mov qword [rbx+384],0               ; db2 diag markers (opt-in temp=1 builds)
     mov qword [rbx+392],0
-    mov qword [rbx+400],0               ; baked-chain variant knob (dead: legacy dynamic step)
     lea rax,[q35_dump_gpu_state]
     mov [rbx+304],rax                   ; ENV_GPU_STATE_DUMP: channel-state dump for timeout triage
     lea rax,[m2_tlb_invalidate]
@@ -486,6 +511,16 @@ ga102_run_qwen35:
     lea rax,[gmmu_walk_ctx]
     mov [rbx+336],rax                   ; ENV_GMMU_WALK: resolve VA -> {PA,aperture,bytes} (round19 proof)
     mov qword [rbx+352],0               ; ENV_NESTED_BYTE: nested-context flag, T1 field 47
+    mov qword [rbx+400],0
+    mov qword [rbx+408],0
+    cmp qword [q35_coh_size],0
+    je .coh_absent
+    mov qword [rbx+384],1
+    mov rax,[q35_coh_pa]
+    mov [rbx+400],rax
+    mov rax,[q35_coh_size]
+    mov [rbx+408],rax
+.coh_absent:
     mov rax,[q35_gguf_pa]
     mov [rbx+0],rax
     mov rax,[q35_gguf_size]

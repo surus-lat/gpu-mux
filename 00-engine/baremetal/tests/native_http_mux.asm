@@ -9,6 +9,12 @@ global _start
 %define QWEN35_ENGINE
 %define LLM_INFO_NAME_PTR 0
 %define TH_YOU_FG 0
+; Contract constants the live http_openai.inc decode path references
+; (mirrored from hal/llm_ops.inc; the harnesses stub the HAL wrappers).
+%define LLM_INFO_ARCH_PTR       8
+%define LLM_INFO_TOK_IM_END     52
+%define LLM_INFO_TOK_EOS        104
+
 %macro say 1
 %endmacro
 %include "net/tcp_layout.inc"
@@ -28,6 +34,19 @@ _start:
     mov ecx,32
     rep movsb
 .slot:
+    ; Patch req_asr's fixed-width Content-Length with the real body size
+    mov eax,body_len
+    lea rdi,[cl_digits+5]
+    mov ecx,6
+.cl_patch:
+    xor edx,edx
+    mov esi,10
+    div esi
+    add edx,'0'
+    mov [rdi],dl
+    dec rdi
+    dec ecx
+    jnz .cl_patch
     mov edi,12288
     call slot_table_init
     lea rdi,[fixture_generate]
@@ -97,6 +116,18 @@ agent_run_steps:
     ret
 llm_hal_ctx_switch:
     ret
+llm_hal_decode_piece:
+llm_hal_seq_prep:
+llm_hal_decode_batch2:
+llm_hal_seq_out_a:
+llm_hal_seq_out_b:
+wm_chat_puts:
+wm_chat_emit:
+wm_chat_nl:
+chat_fam_emit_turn:
+chat_fam_emit_asst_open:
+    ret
+
 net_poll:
 net_poll_rx_only:
 tcp_flush_and_close:
@@ -112,6 +143,9 @@ section .rodata
 %include "net/web_ui.inc"
 fixture_token: db '0123456789abcdef0123456789abcdef'
 fixture_app: db 'ok'
+k_agent_sys_prompt: db 'You are a helpful assistant.',0
+K_AGENT_SYS_PROMPT_LEN equ $ - k_agent_sys_prompt - 1
+
 
 req_status_noauth:
     db `GET /admin/status HTTP/1.1\r\nHost: 10.0.0.1:8080\r\n\r\n`
@@ -180,10 +214,20 @@ req_emb:
     db '{"model":"m1","input":"hello"}'
 req_emb_len equ $ - req_emb
 
+section .data
 req_asr:
-    db `POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: application/json\r\nContent-Length: 14\r\n\r\n`
-    db '{"model":"m1"}'
+    db `POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: multipart/form-data; boundary=bnd\r\nContent-Length: `
+cl_digits: db `000000`                ; patched at runtime with the real body size
+    db `\r\n\r\n`
+wav_body:
+    db `--bnd\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n`
+    db 'R','I','F','F',38,0,0,0,'W','A','V','E'
+    db 'f','m','t',' ',16,0,0,0,1,0,1,0,128,62,0,0,0,125,0,0,2,0,16,0
+    db 'd','a','t','a',2,0,0,0,0,0
+    db `\r\n--bnd--\r\n`
 req_asr_len equ $ - req_asr
+body_len equ $ - wav_body
+section .rodata
 
 req_delete:
     db `DELETE /admin/endpoints/0 HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\n\r\n`

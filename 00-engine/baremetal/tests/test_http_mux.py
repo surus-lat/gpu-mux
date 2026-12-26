@@ -5,7 +5,7 @@ fixed 15-request sequence:
   status(401 noauth) -> status(200) -> create(201) -> create dup(409) ->
   create huge(507) -> PUT weights w/ sha256(200 READY) ->
   PUT bad slot(404) -> models(200 m1) -> chat by model(200) ->
-  chat unknown model(404) -> embeddings(200) -> ASR(503 modality) ->
+  chat unknown model(404) -> embeddings(200) -> ASR(503 audio not ready) ->
   chat by X-Endpoint-Id(200) -> DELETE(200) -> status(200 FREE).
   Plus (3-endpoint phase): create ep-c(201) -> PUT slot1(200 READY) ->
   chat by X-Endpoint-Id ep-c(200), inserted after put_bad_slot.
@@ -61,7 +61,7 @@ class HttpMux(unittest.TestCase):
 
     def test_routing_errors(self):
         self.assertIn(b"model_not_found", self.parts["chat_unknown"])
-        self.assertIn(b"modality_not_bound", self.parts["asr_modality"])
+        self.assertIn(b"audio engine not ready", self.parts["asr_modality"])
 
     def test_embeddings_shape(self):
         self.assertIn(b'"embedding":[0.', self.parts["embeddings"])

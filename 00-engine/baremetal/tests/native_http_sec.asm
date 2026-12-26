@@ -5,6 +5,12 @@ global _start
 %define QWEN35_ENGINE
 %define LLM_INFO_NAME_PTR 0
 %define TH_YOU_FG 0
+; Contract constants the live http_openai.inc decode path references
+; (mirrored from hal/llm_ops.inc; the harnesses stub the HAL wrappers).
+%define LLM_INFO_ARCH_PTR       8
+%define LLM_INFO_TOK_IM_END     52
+%define LLM_INFO_TOK_EOS        104
+
 %macro say 1
 %endmacro
 %include "net/tcp_layout.inc"
@@ -26,6 +32,7 @@ _start:
 .with_model:
     lea rdi,[fixture_model]
     call http_set_model_name
+    mov [llm_info_cur],rdi          ; engine-published model name (LLM_INFO_NAME_PTR 0)
     jmp .with_token
 .with_token:
     lea rsi,[fixture_token]
@@ -149,6 +156,18 @@ agent_run_steps:
     ret
 llm_hal_ctx_switch:
     ret
+llm_hal_decode_piece:
+llm_hal_seq_prep:
+llm_hal_decode_batch2:
+llm_hal_seq_out_a:
+llm_hal_seq_out_b:
+wm_chat_puts:
+wm_chat_emit:
+wm_chat_nl:
+chat_fam_emit_turn:
+chat_fam_emit_asst_open:
+    ret
+
 net_poll:
 net_poll_rx_only:
 tcp_flush_and_close:
@@ -164,6 +183,9 @@ section .rodata
 %include "net/web_ui.inc"
 fixture_token: db '0123456789abcdef0123456789abcdef'
 fixture_app: db 'ok'
+k_agent_sys_prompt: db 'You are a helpful assistant.',0
+K_AGENT_SYS_PROMPT_LEN equ $ - k_agent_sys_prompt - 1
+
 fixture_model: db 'bmnet-snp-mock',0
 
 section .data

@@ -102,19 +102,27 @@ class HttpSecurity(unittest.TestCase):
             self.exchange(request(CHAT, HOST, AUTH, b"Content-Length: " + value), 400)
 
     def test_decimal_bounds(self):
+        # The 413 bound is the exact RX-buffer space after the final CRLF
+        # (TCP_RX_BUF_CAP = 1114112): wider values are rejected while parsing
+        # headers; fitting values wait for a body that never arrives at EOF
+        # (silent close -> status None).
         for n in (2**32, 2**63, 2**64 - 1, 2**64, 2**128):
-            self.exchange(request(CHAT, HOST, AUTH, b"Content-Length: " + str(n).encode()), 413)
+            self.exchange(request(CHAT, HOST, AUTH, CT, b"Content-Length: " + str(n).encode()), 413)
         rng = random.Random(8080)
         for digits in (5, 10, 20, 40, 128):
             for _ in range(4):
-                length = str(rng.randrange(10**digits, 10**(digits + 1))).encode()
-                self.exchange(request(CHAT, HOST, AUTH, b"Content-Length: " + length), 413)
-        # With a fixed-width field, changing the value preserves the header size.
-        head = request(CHAT, HOST, AUTH, CT, b"Content-Length: 00000")
-        room = 24576 - len(head)
+                n = rng.randrange(10**digits, 10**(digits + 1))
+                length = str(n).encode()
+                room = 1114112 - len(request(CHAT, HOST, AUTH, CT, b"Content-Length: " + length))
+                self.exchange(request(CHAT, HOST, AUTH, CT, b"Content-Length: " + length),
+                              413 if n > room else None)
+        # With a fixed-width field, changing the value preserves the header
+        # size: the boundary sits at the exact space after the final CRLF.
+        head = request(CHAT, HOST, AUTH, CT, b"Content-Length: 0000000")
+        room = 1114112 - len(head)
         for delta, status in ((-1, 200), (0, 200), (1, 413)):
             n = room + delta
-            wire = head.replace(b"00000", str(n).encode())
+            wire = head.replace(b"0000000", str(n).encode())
             self.exchange(wire + MESSAGES.ljust(min(n, room)), status)
 
     def test_partial_requests(self):

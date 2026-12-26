@@ -1991,6 +1991,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL0_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL0_a8lp:
+    cmp ecx,8
+    jae .attL0_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL0_a8lp
+.attL0_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL0_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL0_noa
     mov rdi,[stage]
@@ -2081,6 +2103,26 @@ vis_pipeline:
     inc ecx
     jmp .attL0_tlp
 .attL0_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL0_b8lp:
+    cmp ecx,8
+    jae .attL0_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL0_b8lp
+.attL0_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -3464,6 +3506,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL1_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL1_a8lp:
+    cmp ecx,8
+    jae .attL1_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL1_a8lp
+.attL1_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL1_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL1_noa
     mov rdi,[stage]
@@ -3554,6 +3618,26 @@ vis_pipeline:
     inc ecx
     jmp .attL1_tlp
 .attL1_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL1_b8lp:
+    cmp ecx,8
+    jae .attL1_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL1_b8lp
+.attL1_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -4937,6 +5021,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL2_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL2_a8lp:
+    cmp ecx,8
+    jae .attL2_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL2_a8lp
+.attL2_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL2_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL2_noa
     mov rdi,[stage]
@@ -5027,6 +5133,26 @@ vis_pipeline:
     inc ecx
     jmp .attL2_tlp
 .attL2_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL2_b8lp:
+    cmp ecx,8
+    jae .attL2_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL2_b8lp
+.attL2_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -6410,6 +6536,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL3_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL3_a8lp:
+    cmp ecx,8
+    jae .attL3_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL3_a8lp
+.attL3_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL3_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL3_noa
     mov rdi,[stage]
@@ -6500,6 +6648,26 @@ vis_pipeline:
     inc ecx
     jmp .attL3_tlp
 .attL3_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL3_b8lp:
+    cmp ecx,8
+    jae .attL3_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL3_b8lp
+.attL3_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -7883,6 +8051,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL4_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL4_a8lp:
+    cmp ecx,8
+    jae .attL4_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL4_a8lp
+.attL4_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL4_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL4_noa
     mov rdi,[stage]
@@ -7973,6 +8163,26 @@ vis_pipeline:
     inc ecx
     jmp .attL4_tlp
 .attL4_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL4_b8lp:
+    cmp ecx,8
+    jae .attL4_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL4_b8lp
+.attL4_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -9356,6 +9566,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL5_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL5_a8lp:
+    cmp ecx,8
+    jae .attL5_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL5_a8lp
+.attL5_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL5_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL5_noa
     mov rdi,[stage]
@@ -9446,6 +9678,26 @@ vis_pipeline:
     inc ecx
     jmp .attL5_tlp
 .attL5_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL5_b8lp:
+    cmp ecx,8
+    jae .attL5_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL5_b8lp
+.attL5_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -10829,6 +11081,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL6_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL6_a8lp:
+    cmp ecx,8
+    jae .attL6_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL6_a8lp
+.attL6_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL6_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL6_noa
     mov rdi,[stage]
@@ -10919,6 +11193,26 @@ vis_pipeline:
     inc ecx
     jmp .attL6_tlp
 .attL6_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL6_b8lp:
+    cmp ecx,8
+    jae .attL6_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL6_b8lp
+.attL6_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -12302,6 +12596,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL7_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL7_a8lp:
+    cmp ecx,8
+    jae .attL7_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL7_a8lp
+.attL7_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL7_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL7_noa
     mov rdi,[stage]
@@ -12392,6 +12708,26 @@ vis_pipeline:
     inc ecx
     jmp .attL7_tlp
 .attL7_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL7_b8lp:
+    cmp ecx,8
+    jae .attL7_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL7_b8lp
+.attL7_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -13775,6 +14111,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL8_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL8_a8lp:
+    cmp ecx,8
+    jae .attL8_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL8_a8lp
+.attL8_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL8_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL8_noa
     mov rdi,[stage]
@@ -13865,6 +14223,26 @@ vis_pipeline:
     inc ecx
     jmp .attL8_tlp
 .attL8_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL8_b8lp:
+    cmp ecx,8
+    jae .attL8_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL8_b8lp
+.attL8_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -15272,6 +15650,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL9_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL9_a8lp:
+    cmp ecx,8
+    jae .attL9_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL9_a8lp
+.attL9_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL9_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL9_noa
     mov rdi,[stage]
@@ -15362,6 +15762,26 @@ vis_pipeline:
     inc ecx
     jmp .attL9_tlp
 .attL9_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL9_b8lp:
+    cmp ecx,8
+    jae .attL9_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL9_b8lp
+.attL9_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -16745,6 +17165,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL10_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL10_a8lp:
+    cmp ecx,8
+    jae .attL10_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL10_a8lp
+.attL10_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL10_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL10_noa
     mov rdi,[stage]
@@ -16835,6 +17277,26 @@ vis_pipeline:
     inc ecx
     jmp .attL10_tlp
 .attL10_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL10_b8lp:
+    cmp ecx,8
+    jae .attL10_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL10_b8lp
+.attL10_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -18218,6 +18680,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL11_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL11_a8lp:
+    cmp ecx,8
+    jae .attL11_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL11_a8lp
+.attL11_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL11_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL11_noa
     mov rdi,[stage]
@@ -18308,6 +18792,26 @@ vis_pipeline:
     inc ecx
     jmp .attL11_tlp
 .attL11_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL11_b8lp:
+    cmp ecx,8
+    jae .attL11_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL11_b8lp
+.attL11_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -19691,6 +20195,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL12_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL12_a8lp:
+    cmp ecx,8
+    jae .attL12_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL12_a8lp
+.attL12_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL12_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL12_noa
     mov rdi,[stage]
@@ -19781,6 +20307,26 @@ vis_pipeline:
     inc ecx
     jmp .attL12_tlp
 .attL12_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL12_b8lp:
+    cmp ecx,8
+    jae .attL12_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL12_b8lp
+.attL12_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -21164,6 +21710,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL13_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL13_a8lp:
+    cmp ecx,8
+    jae .attL13_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL13_a8lp
+.attL13_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL13_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL13_noa
     mov rdi,[stage]
@@ -21254,6 +21822,26 @@ vis_pipeline:
     inc ecx
     jmp .attL13_tlp
 .attL13_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL13_b8lp:
+    cmp ecx,8
+    jae .attL13_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL13_b8lp
+.attL13_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -22637,6 +23225,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL14_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL14_a8lp:
+    cmp ecx,8
+    jae .attL14_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL14_a8lp
+.attL14_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL14_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL14_noa
     mov rdi,[stage]
@@ -22727,6 +23337,26 @@ vis_pipeline:
     inc ecx
     jmp .attL14_tlp
 .attL14_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL14_b8lp:
+    cmp ecx,8
+    jae .attL14_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL14_b8lp
+.attL14_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -24110,6 +24740,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL15_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL15_a8lp:
+    cmp ecx,8
+    jae .attL15_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL15_a8lp
+.attL15_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL15_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL15_noa
     mov rdi,[stage]
@@ -24200,6 +24852,26 @@ vis_pipeline:
     inc ecx
     jmp .attL15_tlp
 .attL15_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL15_b8lp:
+    cmp ecx,8
+    jae .attL15_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL15_b8lp
+.attL15_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -25583,6 +26255,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL16_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL16_a8lp:
+    cmp ecx,8
+    jae .attL16_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL16_a8lp
+.attL16_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL16_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL16_noa
     mov rdi,[stage]
@@ -25673,6 +26367,26 @@ vis_pipeline:
     inc ecx
     jmp .attL16_tlp
 .attL16_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL16_b8lp:
+    cmp ecx,8
+    jae .attL16_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL16_b8lp
+.attL16_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -27080,6 +27794,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL17_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL17_a8lp:
+    cmp ecx,8
+    jae .attL17_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL17_a8lp
+.attL17_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL17_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL17_noa
     mov rdi,[stage]
@@ -27170,6 +27906,26 @@ vis_pipeline:
     inc ecx
     jmp .attL17_tlp
 .attL17_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL17_b8lp:
+    cmp ecx,8
+    jae .attL17_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL17_b8lp
+.attL17_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -28553,6 +29309,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL18_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL18_a8lp:
+    cmp ecx,8
+    jae .attL18_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL18_a8lp
+.attL18_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL18_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL18_noa
     mov rdi,[stage]
@@ -28643,6 +29421,26 @@ vis_pipeline:
     inc ecx
     jmp .attL18_tlp
 .attL18_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL18_b8lp:
+    cmp ecx,8
+    jae .attL18_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL18_b8lp
+.attL18_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -30026,6 +30824,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL19_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL19_a8lp:
+    cmp ecx,8
+    jae .attL19_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL19_a8lp
+.attL19_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL19_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL19_noa
     mov rdi,[stage]
@@ -30116,6 +30936,26 @@ vis_pipeline:
     inc ecx
     jmp .attL19_tlp
 .attL19_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL19_b8lp:
+    cmp ecx,8
+    jae .attL19_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL19_b8lp
+.attL19_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -31499,6 +32339,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL20_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL20_a8lp:
+    cmp ecx,8
+    jae .attL20_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL20_a8lp
+.attL20_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL20_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL20_noa
     mov rdi,[stage]
@@ -31589,6 +32451,26 @@ vis_pipeline:
     inc ecx
     jmp .attL20_tlp
 .attL20_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL20_b8lp:
+    cmp ecx,8
+    jae .attL20_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL20_b8lp
+.attL20_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -32972,6 +33854,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL21_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL21_a8lp:
+    cmp ecx,8
+    jae .attL21_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL21_a8lp
+.attL21_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL21_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL21_noa
     mov rdi,[stage]
@@ -33062,6 +33966,26 @@ vis_pipeline:
     inc ecx
     jmp .attL21_tlp
 .attL21_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL21_b8lp:
+    cmp ecx,8
+    jae .attL21_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL21_b8lp
+.attL21_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -34445,6 +35369,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL22_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL22_a8lp:
+    cmp ecx,8
+    jae .attL22_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL22_a8lp
+.attL22_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL22_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL22_noa
     mov rdi,[stage]
@@ -34535,6 +35481,26 @@ vis_pipeline:
     inc ecx
     jmp .attL22_tlp
 .attL22_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL22_b8lp:
+    cmp ecx,8
+    jae .attL22_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL22_b8lp
+.attL22_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -35918,6 +36884,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL23_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL23_a8lp:
+    cmp ecx,8
+    jae .attL23_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL23_a8lp
+.attL23_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL23_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL23_noa
     mov rdi,[stage]
@@ -36008,6 +36996,26 @@ vis_pipeline:
     inc ecx
     jmp .attL23_tlp
 .attL23_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL23_b8lp:
+    cmp ecx,8
+    jae .attL23_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL23_b8lp
+.attL23_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -37391,6 +38399,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL24_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL24_a8lp:
+    cmp ecx,8
+    jae .attL24_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL24_a8lp
+.attL24_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL24_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL24_noa
     mov rdi,[stage]
@@ -37481,6 +38511,26 @@ vis_pipeline:
     inc ecx
     jmp .attL24_tlp
 .attL24_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL24_b8lp:
+    cmp ecx,8
+    jae .attL24_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL24_b8lp
+.attL24_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -38888,6 +39938,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL25_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL25_a8lp:
+    cmp ecx,8
+    jae .attL25_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL25_a8lp
+.attL25_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL25_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL25_noa
     mov rdi,[stage]
@@ -38978,6 +40050,26 @@ vis_pipeline:
     inc ecx
     jmp .attL25_tlp
 .attL25_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL25_b8lp:
+    cmp ecx,8
+    jae .attL25_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL25_b8lp
+.attL25_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]
@@ -40361,6 +41453,28 @@ vis_pipeline:
     mov esi,96
     call launch_ex
     call flush_graph
+    cmp qword [vis_hcnt],8
+    jne .attL26_a8skip
+    mov rdi,[stage]
+    mov rsi,[vis_p2]
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'a'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL26_a8lp:
+    cmp ecx,8
+    jae .attL26_a8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL26_a8lp
+.attL26_a8done:
+    mov al,10
+    call bm_emit_ser
+.attL26_a8skip:
     cmp qword [vis_hcnt],0
     jne .attL26_noa
     mov rdi,[stage]
@@ -40451,6 +41565,26 @@ vis_pipeline:
     inc ecx
     jmp .attL26_tlp
 .attL26_tdone:
+    mov al,10
+    call bm_emit_ser
+    mov rdi,[stage]
+    mov rsi,[vis_attnpad]
+    add rsi,576*4
+    mov rdx,32
+    call gpu_dma_copy
+    sfence
+    mov al,'b'
+    call bm_emit_ser
+    mov rsi,[stage]
+    xor ecx,ecx
+.attL26_b8lp:
+    cmp ecx,8
+    jae .attL26_b8done
+    mov eax,[rsi+rcx*4]
+    call eng_hex32
+    inc ecx
+    jmp .attL26_b8lp
+.attL26_b8done:
     mov al,10
     call bm_emit_ser
     mov rax,[qmd_pool]

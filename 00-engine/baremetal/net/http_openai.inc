@@ -1469,6 +1469,26 @@ http_handle_chat:
     jb .img_dbpl
     mov al,10
     call emit_serial_only
+    ; --- debug2: C <const bytes> / M <48 bytes at rsi+16> ---
+    mov al,'C'
+    call emit_serial_only
+    mov eax,[k_img_b64mark]
+    HEXQ
+    mov eax,[k_img_b64mark+4]
+    HEXQ
+    mov al,10
+    call emit_serial_only
+    mov al,'M'
+    call emit_serial_only
+    xor ecx,ecx
+.img_mloop:
+    movzx eax,byte [rsi+rcx+16]
+    HEXQ
+    inc ecx
+    cmp ecx,48
+    jb .img_mloop
+    mov al,10
+    call emit_serial_only
 .img_cscan:
     cmp r8,8
     jb .img_xmiss

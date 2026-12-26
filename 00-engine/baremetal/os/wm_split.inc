@@ -53,6 +53,12 @@
 ; ----------------------------------------------------------------------------
 wm_init:
     push rbx
+    mov eax,[height]                    ; the panes are laid out for 800 lines
+    sub eax,800
+    jns .extra
+    xor eax,eax
+.extra:
+    mov [wm_extra_h],eax
     call os_theme_init
     call app_fs_init
     mov byte [tui_active],1
@@ -244,7 +250,9 @@ wm_chat_replay:
     mov dword [vp_x0],24
     mov dword [vp_x1],760
     mov dword [scroll_top],68
-    mov dword [vp_y1],754
+    mov eax,[wm_extra_h]
+    add eax,754                      ; WM_CHAT_Y1 + extra screen lines
+    mov [vp_y1],eax
     mov dword [cursor_x],24
     mov dword [cursor_y],68
 
@@ -353,6 +361,7 @@ wm_draw_focus_borders:
 
     ; Right Pane border
     mov r8d,[os_theme+TH_BORDER]
+    add eax,[wm_extra_h]
     mov r9d,1
     cmp byte [wm_focus],WM_FOCUS_RIGHT
     jne .draw_rb
@@ -1151,12 +1160,14 @@ wm_render_right_pane:
 wm_draw_bottom_bar:
     xor edi,edi
     mov esi,770
+    add esi,[wm_extra_h]
     mov edx,[width]
     mov ecx,30
     mov r8d,[os_theme+TH_BG_BAR]
     call fb_rect
     xor edi,edi
     mov esi,770
+    add esi,[wm_extra_h]
     mov edx,[width]
     mov ecx,1
     mov r8d,[os_theme+TH_BORDER]
@@ -1164,6 +1175,7 @@ wm_draw_bottom_bar:
 
     mov edi,16
     mov esi,781
+    add esi,[wm_extra_h]
     lea rdx,[k_wm_foot_l]
     mov ecx,[os_theme+TH_MUTED]
     mov r8d,[os_theme+TH_BG_BAR]
@@ -1171,6 +1183,7 @@ wm_draw_bottom_bar:
 
     mov edi,836
     mov esi,781
+    add esi,[wm_extra_h]
     lea rdx,[k_wm_foot_r]
     mov ecx,[os_theme+TH_ACCENT]
     mov r8d,[os_theme+TH_BG_BAR]
@@ -1202,6 +1215,7 @@ wm_redraw_all:
     mov esi,WM_LEFT_Y+2
     mov edx,WM_LEFT_W-4
     mov ecx,WM_LEFT_H-4
+    add ecx,[wm_extra_h]
     mov r8d,[os_theme+TH_BG_CHAT]
     call fb_rect
 
@@ -1230,6 +1244,7 @@ wm_clear_chat:
     mov esi,WM_LEFT_Y+2
     mov edx,WM_LEFT_W-4
     mov ecx,WM_LEFT_H-4
+    add ecx,[wm_extra_h]
     mov r8d,[os_theme+TH_BG_CHAT]
     call fb_rect
     mov byte [font_scale],2
@@ -1413,6 +1428,7 @@ wm_read_chat_line:
 ; === Global Hotkey Handlers ===
 .hk_tab:
     call wm_toggle_focus
+    add ecx,[wm_extra_h]
     jmp .rd
 
 .hk_f1:
@@ -1527,6 +1543,7 @@ wm_bg_pump:
 .k_lp:
     call try_read_key_dual
     test eax,eax
+    add ecx,[wm_extra_h]
     jz .do_tick
     movzx ebx,al
 
@@ -1535,6 +1552,7 @@ wm_bg_pump:
     je .bg_tab
     cmp ebx,KEY_CTRL_W
     je .bg_tab
+    add ecx,[wm_extra_h]
     cmp ebx,KEY_F1
     je .bg_f1
     cmp ebx,KEY_F2
@@ -1551,6 +1569,7 @@ wm_bg_pump:
     je .bg_launcher
     cmp byte [wm_right_mode],WM_MODE_APP
     jne .k_next
+    add ecx,[wm_extra_h]
     mov edi,[wm_active_app]
     cmp edi,0
     jl .k_next
@@ -1565,6 +1584,7 @@ wm_bg_pump:
     mov byte [wm_right_mode],WM_MODE_HUD
     mov byte [wm_focus],WM_FOCUS_CHAT
     call wm_draw_topbar
+    add ecx,[wm_extra_h]
     call wm_draw_focus_borders
     call wm_render_right_pane
     jmp .k_next
@@ -2018,3 +2038,4 @@ tc_os_call:
     pop r12
     pop rbx
     ret
+    add esi,[wm_extra_h]

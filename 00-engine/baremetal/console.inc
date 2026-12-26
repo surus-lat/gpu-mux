@@ -223,8 +223,8 @@ scroll_up_px:
     ret
 
 glyph:
-    cmp byte [font_scale],2
-    je .glyph_2x
+    cmp byte [font_scale],1
+    jne .glyph_2x
     cmp al,13
     je .cr
     cmp al,10
@@ -290,6 +290,9 @@ glyph:
 .glyph_2x:
     cmp al,13
     je .cr2
+LOG_SCROLL       equ 16*18             ; px: the log scrolls 16 lines at a time
+
+; Log font (font_scale = 0): CHAT_FONT_MEDIUM.
     cmp al,10
     je .lf2
     cmp al,8
@@ -392,6 +395,10 @@ glyph:
     cmp byte [tui_active],0
     je .def_bs2
     mov edx,[vp_x0]
+    cmp byte [font_scale],0
+    jne .scroll2
+    mov edx,LOG_SCROLL                  ; reading the screen back takes long: do it less often
+.scroll2:
     add edx,16
     cmp eax,edx
     jb .done
@@ -1188,22 +1195,46 @@ clear_screen:
     mov rcx,[fb_size]
     shr rcx,2
     mov eax,0x000a0f18
+    mov [background],eax
     rep stosd
-    mov dword [cursor_x],0
-    mov dword [cursor_y],0
+    mov dword [cursor_x],16
+    mov dword [cursor_y],8
     ret
 show_help:
     say help_msg
     ret
+; As the firmware says in the FADT (Linux does the same), else the chipset's
+; reset register. The keyboard controller comes after them: on some boards its
+; reset stops the CPU without restarting the machine. Last, a triple fault.
 reboot:
-    mov dx,0x64
-.wait:
-    in al,dx
-    test al,2
-    jnz .wait
-    mov al,0xfe
+    cli
+    mov dx,[reset_port]
+    test dx,dx
+    jz .chipset
+    mov al,[reset_val]
     out dx,al
-    jmp halt
+    call .wait
+.chipset:
+    mov dx,0xcf9
+    mov al,2
+    out dx,al
+    mov al,6
+    out dx,al
+    call .wait
+    mov al,0xfe
+    out 0x64,al
+    call .wait
+    push rcx
+    push rcx
+    lidt [rsp]
+    int3
+.wait:                                  ; about a second -> ecx = 0
+    mov ecx,1000000
+.next:
+    in al,0x80
+    dec ecx
+    jnz .next
+    ret
 poweroff:
     cmp byte [have_s5],1
     jne .unsupported

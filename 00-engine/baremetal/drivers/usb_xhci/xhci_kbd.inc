@@ -558,6 +558,8 @@ xhci_kbd_init:
     je .intel_rt
     cmp ax,0x8cb1
     je .intel_rt
+    cmp ax,0x8d31                       ; X99 / C610
+    je .intel_rt
     cmp ax,0x9c31
     je .intel_rt
     cmp ax,0x9cb1

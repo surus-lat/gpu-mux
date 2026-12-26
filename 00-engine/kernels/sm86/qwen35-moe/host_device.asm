@@ -553,6 +553,10 @@ launch_ex:
 section .bss
 target_pool: resq 1
 dec_stale: resb 1          ; decode submit timed out: graph may be in flight
+dec_dump: resb 1           ; round25: one-shot DEC stale channel dump latch
+sub_resub: resb 1          ; round25: 1 = short-poll+resubmit for this submit
+dec_tail_ptr: resq 1       ; round25: tail QMD VA for resubmit re-patch
+resb 7
 dec_stale_seq: resq 1      ; sequence stamped on that decode submit
 fls_stale: resb 1          ; flush/submit_and_wait timed out
 fls_stale_seq: resq 1      ; sequence stamped on that flush submit
@@ -562,6 +566,8 @@ tmo_buf: resb 64           ; channel-state dump staging (from ENV_GPU_STATE_DUMP
 fls_pending: resq 1        ; T1: pending count at flush_graph entry (pre-zeroing)
 fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
 stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
+resb 7
+bsp_cnt:        resq 1         ; round24: bake_static_pool verify count
 qmd_pool2: resq 1          ; round11: 4-pool rotation, reuse distance 4
 qmd_pool3: resq 1
 qmd_pool4: resq 1
@@ -1197,14 +1203,14 @@ bake_batched_pool:
     mov qword [rbx+104],0
     mov rdx,[batch_tot_cnt]
     shl rdx,10
-    mov rdi,[batch_pool]
+    mov rdi,[dec_pool]
     mov esi,qmd_host
 .bklp:
     call stream_to_gpu
     movzx eax,byte [stream_retries]
     cmp eax,4
     jae .bkgive
-    mov rdi,[batch_pool]
+    mov rdi,[dec_pool]
     add rdi,rbx
     sub rdi,qmd_host
     mov eax,[rdi+96]
@@ -1219,12 +1225,31 @@ bake_batched_pool:
 .bkdone:
     mov qword [pending],0
     mov byte [batch_baked],1
+    push rbx
+    mov rax,[bm_env_ptr]
+    cmp qword [rax+384],0
+    je .bdw_nodbg
+    lea rdi,[k_db2_bdw]
+    call sys_write_str
+    mov rax,[dec_pool]
+    call eng_hex32
+    mov rax,[dec_pool]
+    mov eax,[rax+128]
+    call eng_hex32
+    mov rax,[dec_pool]
+    mov eax,[rax+1024+60]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.bdw_nodbg:
+    pop rbx
+    mov byte [dec_long],2
     jmp .bkret
 .bkbad:
     inc byte [stream_retries]
     mov rdx,[batch_tot_cnt]
     shl rdx,10
-    mov rdi,[batch_pool]
+    mov rdi,[dec_pool]
     mov esi,qmd_host
     jmp .bklp
 .bkgive:
@@ -1241,6 +1266,7 @@ bake_batched_pool:
 run_decode_pool:
     push rbx
     push r12
+    mov byte [sub_resub],0
     cmp byte [fls_stale],0
     je .nodrain
     mov rdi,[ctrl]
@@ -1280,6 +1306,7 @@ run_decode_pool:
     add rbx,[dec_pool]
     mov rax,[sequence]
     mov [rbx+104],rax
+    mov [dec_tail_ptr],rbx
     sfence
     mov rdi,[dec_pool]
     call submit_decode_and_wait
@@ -1304,6 +1331,7 @@ run_decode_pool:
 .patch_fwd_seq:
     mov rax,[sequence]
     mov [rbx+104],rax
+    mov [dec_tail_ptr],rbx
     sfence
     mov rdi,[dec_pool]
     call submit_decode_and_wait
@@ -1313,10 +1341,15 @@ run_decode_pool:
 
 ; Bake pending QMDs in qmd_host into static BAR-mapped pool RDI. Returns RAX = QMD count.
 bake_static_pool:
+    ; round24: verify+retry like bake_decode_pool (first stream to a
+    ; fresh pool VA can land corrupt; unverified streams wedge the
+    ; channel at the tail QMD -> submit stale forever)
+    mov byte [stream_retries],0
     push rbx
     push r12
     mov r12,rdi
     mov rax,[pending]
+    mov [bsp_cnt],rax
     mov rbx,rax
     dec rbx
     shl rbx,10
@@ -1329,13 +1362,33 @@ bake_static_pool:
     or ecx,QMD_REL0_FLAGS_64B
     mov [rbx+100],ecx
     mov qword [rbx+104],0
-    mov rdx,rax
+.bsp_lp:
+    mov rdx,[bsp_cnt]
     shl rdx,10
     mov rdi,r12
     mov esi,qmd_host
-    push rax
     call stream_to_gpu
-    pop rax
+    movzx eax,byte [stream_retries]
+    cmp eax,4
+    jae .bsp_done
+    mov rdi,r12
+    add rdi,rbx
+    sub rdi,qmd_host
+    mov eax,[rdi+96]
+    cmp eax,[rbx+96]
+    jne .bsp_bad
+    mov eax,[rdi+100]
+    cmp eax,[rbx+100]
+    jne .bsp_bad
+    mov eax,[rdi+104]
+    cmp eax,[rbx+104]
+    jne .bsp_bad
+    jmp .bsp_done
+.bsp_bad:
+    inc byte [stream_retries]
+    jmp .bsp_lp
+.bsp_done:
+    mov rax,[bsp_cnt]
     mov qword [pending],0
     mov byte [dec_inv_all],1
     pop r12
@@ -1345,12 +1398,14 @@ bake_static_pool:
 ; Execute static BAR-mapped pool RDI with QMD count RSI in ONE BAR0 doorbell ring!
 run_static_pool:
     push rbx
+    mov byte [sub_resub],1
     inc qword [sequence]
     lea rbx,[rsi-1]
     shl rbx,10
     add rbx,rdi
     mov rax,[sequence]
     mov [rbx+104],rax
+    mov [dec_tail_ptr],rbx
     sfence
     call submit_decode_and_wait
     pop rbx
@@ -1360,6 +1415,7 @@ run_static_pool:
 submit_decode_and_wait:
     push rbx
     mov rbx,rdi
+.sdw_build:
     mov rax,[ctrl]
     mov qword [rax+0x2000],0
     mov rdi,[ctrl]
@@ -1388,6 +1444,24 @@ submit_decode_and_wait:
     sfence
     mov esi,8
     call gpu_submit_compute
+    cmp byte [sub_resub],0
+    je .sdw_longpoll
+    mov rdi,[ctrl]
+    add rdi,0x2000
+    mov rsi,[sequence]
+    call poll_cell_short
+    test eax,eax
+    jnz .sdw_ok
+    ; round25: first-fetch-stale resubmit (fix9/10 pattern from
+    ; submit_and_wait): seq+1, re-patch tail release, fresh pb slot.
+    inc qword [sequence]
+    mov rax,[dec_tail_ptr]
+    mov rcx,[sequence]
+    mov [rax+104],rcx
+    sfence
+    mov byte [sub_resub],0
+    jmp .sdw_build
+.sdw_longpoll:
     mov rdi,[ctrl]
     add rdi,0x2000
     mov rsi,[sequence]
@@ -1402,8 +1476,51 @@ submit_decode_and_wait:
     jb .tw_lp
     mov byte [dec_stale],1
     mov [dec_stale_seq],rsi
+    cmp byte [dec_dump],0
+    jne .tw_ret0
+    mov byte [dec_dump],1
+    lea rdi,[tmo_buf]
+    mov rax,[bm_env_ptr]
+    call [rax+ENV_GPU_STATE_DUMP]
+    lea rdi,[k_db2_dmp]
+    call sys_write_str
+    mov eax,[tmo_buf]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+4]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+8]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+16]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+28]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov eax,[tmo_buf+36]
+    call eng_hex32
+    mov al,0x20
+    call bm_emit_ser
+    mov rax,[ctrl]
+    mov eax,[rax+0x2000]
+    call eng_hex32
+    mov al,10
+    call bm_emit_ser
+.tw_ret0:
     xor eax,eax
     jmp .tw_done
+.sdw_ok:
+    mov byte [dec_stale],0
+    mov eax,1
+    pop rbx
+    ret
 .tw_ok:
     mov byte [dec_stale],0
     mov eax,1

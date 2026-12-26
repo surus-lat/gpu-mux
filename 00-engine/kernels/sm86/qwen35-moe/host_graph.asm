@@ -9,6 +9,24 @@ k_gh_hd: db " HD=",0
 k_db2_bat: db "DB2BAT ",0
 k_db2_bak: db "DB2BAK ",0
 k_db2_stl: db "DB2STL ",0
+k_db2_mig: db "DB2MIG ",0
+k_db2_pfb: db "DB2PFB ",0
+k_db2_pft: db "DB2PFT ",0
+k_db2_stp: db "DB2STP ",0
+k_db2_mpv: db "DB2MPV ",0
+k_db2_mct: db "DB2MCT ",0
+k_db2_mcn: db "DB2MCN ",0
+k_db2_mtl: db "DB2MTL ",0
+k_db2_pdw: db "DB2PDW ",0
+k_db2_diag: db "DB2DIAG ",0
+k_db2_di2: db "DB2DI2 ",0
+k_db2_rsp: db "DB2RSP ",0
+k_db2_dic: db "DB2DIC ",0
+k_db2_bsp: db "DB2BSP ",0
+k_db2_wkp: db "DB2WKP ",0
+k_db2_wkb: db "DB2WKB ",0
+k_db2_bdw: db "DB2BDW ",0
+k_db2_dmp: db "DB2DMP ",0
 k_db2_hrd: db "DB2HRD ",0
 k_db2_sp:  db " ",0
 k_db2_chk: db "DB2CHK ",0
@@ -76,6 +94,10 @@ seqtab_cpu:  resb 32
 seq_kv_ptrs: resq 64*2
 prep_pool:    resq 1
 seq_pf_cnt:   resq 1
+seq_mig_res:  resq 1
+seq_pf_res:   resq 1
+seq_mig_cnt:  resq 1
+seq_mig_ctrl: resq 1
 seq_mig_dst:   resq 1
 seq_mig_src:   resq 1
 seq_mig_srcoff: resq 1
@@ -4050,41 +4072,21 @@ bm_decode_batch2:
     rep movsb
     mov qword [batch],2
     mov qword [seq_mode],1
-    cmp byte [batch_baked],1
-    je .db2_baked
-    ; round21: first batched step - bake the seq-mode chain ONCE into the
-    ; dedicated batch_pool (fixed VA) and run it per step through the
-    ; proven DEC path (submit_decode_and_wait, slot 0x2000). dec_pool's
-    ; solo bake stays untouched: no re-bake on return to SINGLE_A.
-    mov rax,[batch_pool]
-    mov [target_pool],rax
-    mov qword [pending],0
-    mov rdi,[token_ids_va]
+    ; round26: baked-DEC batched steps go stale in HTTP context even
+    ; with resubmit (fresh-stream fetch) -> legacy dynamic step via
+    ; flush_graph+greedy_head (fix20-proven pair completion).
+    jmp .db2_legacy
+.db2_baked:
     mov rax,[bm_env_ptr]
-    movzx eax,byte [rax+400]   ; round22 bisect: 1=forward-only, 2=+head (CPU argmax), 0/3=full
-    mov [bake_variant],al
-    call emit_forward_layers
-    cmp byte [bake_variant],1
-    je .bkv_nohd                ; A: forward-only bake, tail on last forward QMD
-    call emit_project_head_b
-    cmp byte [bake_variant],2
-    je .bkv_noamax              ; B: head baked, argmax on CPU per step
-    call emit_argmax2           ; C: full chain
-.bkv_nohd:
-.bkv_noamax:
-    call bake_batched_pool
-    cmp byte [db2_dbg],0
-    je .db2_baknodbg
-    lea rdi,[k_db2_bak]
+    cmp qword [rax+384],0
+    je .stp_nodbg
+    lea rdi,[k_db2_stp]
     call sys_write_str
-    mov eax,[batch_tot_cnt]
+    mov rax,[db2_posA]
     call eng_hex32
     mov al,10
     call bm_emit_ser
-.db2_baknodbg:
-    cmp byte [batch_baked],1
-    jne .db2_legacy            ; capacity overflow: legacy per-step path
-.db2_baked:
+.stp_nodbg:
     ; Per step: patch the fixed arg buffers in place (VAs never move),
     ; stream rope, drain a stale flush, bump sequence, patch the tail
     ; release, ONE doorbell submit through the DEC path.
@@ -4123,11 +4125,13 @@ bm_decode_batch2:
     mov rbx,[batch_tot_cnt]
     dec rbx
     shl rbx,10
-    add rbx,[batch_pool]
+    add rbx,[dec_pool]
     mov rax,[sequence]
     mov [rbx+104],rax
+    mov [dec_tail_ptr],rbx
+    mov byte [sub_resub],1
     sfence
-    mov rdi,[batch_pool]
+    mov rdi,[dec_pool]
     call submit_decode_and_wait
     test eax,eax
     jz .db2_stale
@@ -4368,10 +4372,7 @@ seq_copy_compute:
     mov dword [args+0x28],2048
     mov dword [args+0x2c],2048
     mov dword [args+0x30],2048
-    cmp byte [seq_noflush],0
-    jne .scc_nopb
     call pool_begin
-.scc_nopb:
     mov [grid_y],r15d
     mov dword [grid_z],1
     push r12
@@ -4409,18 +4410,6 @@ seq_copy_compute:
     ret
 
 seq_migrate_kv:
-    ; round24: bake copy chain into prep_pool, run via DEC submit path
-    ; (dynamic flush_graph here wedges the channel in HTTP context)
-    cmp qword [prep_pool],0
-    jne .mig_pool_ok
-    mov edi,2<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [prep_pool],rax
-.mig_pool_ok:
-    mov rax,[prep_pool]
-    mov [target_pool],rax
-    mov qword [pending],0
     mov byte [seq_noflush],1
     mov qword [seq_mig_i],0
 .smig_lp:
@@ -4451,13 +4440,7 @@ seq_migrate_kv:
     jmp .smig_lp
 .smig_done:
     mov byte [seq_noflush],0
-    mov rdi,[prep_pool]
-    call bake_static_pool
-    mov rsi,rax
-    mov rdi,[prep_pool]
-    call run_static_pool
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
+    call flush_graph
     ret
 
 ; bm_seq_prep_impl(rdi=B_ids, rsi=B_count, rdx=&first_tok_B, rcx=&posB)
@@ -4487,8 +4470,6 @@ bm_seq_prep_impl:
     mov [seq_pos_tmp],rax
     call seq_slice_bytes_calc
     mov [seq_slice_bytes],rax
-    cmp qword [seq_pf_rem],900
-    ja .prep_fail
     ; migrate active ctx KV -> seq slice0
     lea rax,[state_ptrs]
     mov [seq_mig_src],rax
@@ -4515,42 +4496,24 @@ bm_seq_prep_impl:
     jb .prep_off
     mov qword [position],0
     mov qword [batch],1
-    ; round24: bake solo graph into prep_pool (state_ptrs = seq slice1)
-    ; and prefill B token-by-token via DEC submit; the dynamic forward()
-    ; flushes here wedge the channel in HTTP context (pair stalls).
-    mov qword [seq_mode],0
-    mov rax,[prep_pool]
-    mov [target_pool],rax
-    mov qword [pending],0
-    mov rdi,[state_va]
-    call emit_forward_layers
-    call emit_project_head
-    call emit_argmax
-    mov rdi,[prep_pool]
-    call bake_static_pool
-    mov [seq_pf_cnt],rax
-    mov rax,[qmd_pool]
-    mov [target_pool],rax
 .prep_pf:
     mov rax,[seq_pf_rem]
     test rax,rax
     jz .prep_pf_done
+    mov ecx,128
+    cmp rax,rcx
+    cmovae rax,rcx
+    mov [seq_pf_chunk],rax
     mov rsi,[seq_pf_ptr]
-    mov eax,[rsi]
-    mov rdx,[state_va]
-    mov [rdx],eax
-    mov rax,[position]
-    mov [rdx+4],eax
-    mov rdi,[prep_pool]
-    mov rsi,[seq_pf_cnt]
-    call run_static_pool
-    inc qword [position]
-    add qword [seq_pf_ptr],4
-    dec qword [seq_pf_rem]
+    mov edx,eax
+    call forward
+    mov rax,[seq_pf_chunk]
+    sub [seq_pf_rem],rax
+    shl rax,2
+    add [seq_pf_ptr],rax
     jmp .prep_pf
 .prep_pf_done:
-    mov rax,[state_va]
-    mov eax,[rax+12]
+    call greedy_head
     mov [seq_first_tmp],rax
     mov rax,[seq_first_tmp]
     mov rcx,[seq_out_first]

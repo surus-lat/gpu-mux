@@ -1446,52 +1446,13 @@ http_handle_chat:
     lea rsi,[r14+r9]
     mov r8,r15
     sub r8,r9
-    ; Payload starts after the data-URL marker "base64,": the first ','
-    ; after the key hit lands between JSON keys when "image_url" also
-    ; appears as a message type ("type": "image_url").
-    ; --- debug: Q <match_off> <remaining> / D <32 bytes at match> ---
-    mov al,'Q'
-    call emit_serial_only
-    mov eax,r9d
-    HEXQ
-    mov eax,r8d
-    HEXQ
-    mov al,10
-    call emit_serial_only
-    mov al,'D'
-    call emit_serial_only
-    xor ecx,ecx
-.img_dbpl:
-    movzx eax,byte [rsi+rcx]
-    HEXQ
-    inc ecx
-    cmp ecx,32
-    jb .img_dbpl
-    mov al,10
-    call emit_serial_only
-    ; --- debug2: C <const bytes> / M <48 bytes at rsi+16> ---
-    mov al,'C'
-    call emit_serial_only
-    mov eax,[k_img_b64mark]
-    HEXQ
-    mov eax,[k_img_b64mark+4]
-    HEXQ
-    mov al,10
-    call emit_serial_only
-    mov al,'M'
-    call emit_serial_only
-    xor ecx,ecx
-.img_mloop:
-    movzx eax,byte [rsi+rcx+16]
-    HEXQ
-    inc ecx
-    cmp ecx,48
-    jb .img_mloop
-    mov al,10
-    call emit_serial_only
+    ; Payload starts after the data-URL marker base64,: the first comma
+    ; after the key hit lands between JSON keys when image_url also
+    ; appears as a message type. Manual byte scan (repe cmpsb proved
+    ; unreliable at this point: ES/DF state).
 .img_cscan:
     cmp r8,7
-    jb .img_xmiss
+    jb .img_skip
     lea rdi,[k_img_b64mark]
     xor ecx,ecx
 .img_cchk:
@@ -1503,39 +1464,12 @@ http_handle_chat:
     jb .img_cchk
     add rsi,7
     sub r8,7
-    jmp .img_b64mk
+    jmp .img_b64
 .img_cstep:
     inc rsi
     dec r8
     jmp .img_cscan
-.img_xmiss:
-    mov al,'X'
-    call emit_serial_only
-    mov eax,r8d
-    HEXQ
-    mov eax,esi
-    HEXQ
-    mov al,10
-    call emit_serial_only
-    mov al,'B'
-    call emit_serial_only
-    xor ecx,ecx
-.img_xbpl:
-    movzx eax,byte [rsi+rcx]
-    HEXQ
-    inc ecx
-    cmp ecx,16
-    jb .img_xbpl
-    mov al,10
-    call emit_serial_only
-    jmp .img_skip
-.img_b64mk:
-    mov al,'K'
-    call emit_serial_only
-    mov eax,r8d
-    HEXQ
-    mov al,10
-    call emit_serial_only
+.img_b64:
     mov r10,rsi
     mov r9,rsi
     xor edx,edx

@@ -2268,7 +2268,6 @@ agent_run_steps:
     cmp byte [g_http_imgpos_valid],0
     je .pf_imgwrite
     mov rcx,[g_http_imgpos]
-    mov byte [g_http_imgpos_valid],0
 .pf_imgwrite:
     mov [rax+280],rcx
 .pf_noimgpos:
@@ -2284,6 +2283,7 @@ agent_run_steps:
     call net_poll
     jmp .pf_chunk
 .pf_done:
+    mov byte [g_http_imgpos_valid],0
 
     mov dword [q35_hud_metrics+HM_INFERRING],2
     xor edi,edi

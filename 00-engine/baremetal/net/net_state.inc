@@ -185,6 +185,7 @@ seqb_utf8_len:          resd 1
 seqb_last_token:        resd 1
 resd 1
 seqb_batched:           resb 1
+seqb_defer:             resb 1
 resb 7
 seqb_posA:              resq 1
 seqb_posB:              resq 1
@@ -193,6 +194,9 @@ seqb_bat_nextA:         resd 1
 resd 3
 seqb_bat_ids:           resd 2
 seqb_bat_out:           resd 2
+
+; --- round23 gated dispatch counter (net/http_admin.inc post_guard) ---
+db2_disp:               resq 1
 
 ; --- Batched-generation buffers ---
 reserve_align 4096

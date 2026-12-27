@@ -492,6 +492,13 @@ emit:
 ui_set_fg:
     ret
 
+; wm_chat_* : window-manager chat output (post_guard debug path, gated by
+; q35_env+384); bmnet ships no WM, stubs keep the symbols alive
+wm_chat_puts:
+wm_chat_emit:
+wm_chat_nl:
+    ret
+
 ; print_dec(rax = unsigned)
 print_dec:
     save_volatile

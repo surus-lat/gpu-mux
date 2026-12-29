@@ -1675,15 +1675,18 @@ http_handle_chat:
 ; POST /v1/audio/transcriptions - OpenAI-compatible multipart WAV upload.
 ;
 ; ENV CONTRACT (q35_env in state.inc, loader <-> engine, 8-byte slots):
-;   +304 ENV_AUDIO_PTR  audio PCM16 buffer VA - published by the engine at
-;                       cohere_entry init (0 = engine not ready).
-;   +312 ENV_AUDIO_CAP  audio buffer capacity in SAMPLES (engine-published).
-;   +320 ENV_AUDIO_TRIG trigger: loader writes 1 after copying samples.
-;   +328 ENV_AUDIO_CNT  sample count copied (engine consumes + clears).
+;   +432 ENV_AUDIO_PTR       audio PCM16 buffer VA (engine-published, 0 = not ready)
+;   +440 ENV_AUDIO_CAP       audio buffer capacity in SAMPLES (engine-published)
+;   +448 ENV_AUDIO_TRIG      trigger: loader writes 1 after copying samples
+;   +456 ENV_AUDIO_CNT       sample count copied (engine consumes + clears)
+;   +464 ENV_AUDIO_RESET     D7 session-start marker
+;   +472 ENV_AUDIO_ENTRY     transcribe entry fn (engine-published)
+;   +480 ENV_AUDIO_TEXT_PTR  result text VA (engine-published)
+;   +488 ENV_AUDIO_TEXT_LEN  result text length (engine-published)
+;   Dedicated block +432..+504: never overlaps the loader fn-pointer slots
+;   +304..+352 (TLB invalidate, map pages, quiesce, nested byte, ...).
 ;   Loader rule: VA==0 or samples>cap -> 503. Else copy PCM16 samples to
-;   [env+304], set [env+320]=1, [env+328]=count. The HTTP response stays
-;   503 JSON ("audio engine not ready") until the engine consumes the
-;   trigger - this slice delivers parse + trigger + serial dump only.
+;   [env+432], set [env+448]=1, [env+456]=count.
 ;   Slot resolution is deferred with engine consumption: the audio route is
 ;   pinned to the cohere endpoint until multi-slot binding lands.
 ;
@@ -1880,10 +1883,10 @@ http_audio_handle:
 
     ; --- env contract: buffer VA + capacity; 503 until engine publishes ---
     shr r9,1                            ; r9 = sample count (bytes/2)
-    mov rax,[q35_env+304]               ; ENV_AUDIO_PTR
+    mov rax,[q35_env+432]               ; ENV_AUDIO_PTR
     test rax,rax
     jz .au_503
-    cmp r9,[q35_env+312]                ; samples vs ENV_AUDIO_CAP
+    cmp r9,[q35_env+440]                ; samples vs ENV_AUDIO_CAP
     ja .au_503
     cld
     mov rdi,rax                         ; PCM16 copy into the engine buffer
@@ -1892,11 +1895,11 @@ http_audio_handle:
     mov rcx,r9
     shl rcx,1
     rep movsb
-    mov qword [q35_env+320],1           ; ENV_AUDIO_TRIG
-    mov [q35_env+328],r9                ; ENV_AUDIO_CNT
+    mov qword [q35_env+448],1           ; ENV_AUDIO_TRIG
+    mov [q35_env+456],r9                ; ENV_AUDIO_CNT
     cmp byte [http_x_reset],0           ; D7: session start marker
     je .au_noreset
-    mov qword [q35_env+368],1           ; ENV_AUDIO_RESET
+    mov qword [q35_env+464],1           ; ENV_AUDIO_RESET
 .au_noreset:
 
     ; --- serial dump: AU <count> <s0> <s1> <s2> <s3> (hndbg_* preserve regs) ---
@@ -1920,8 +1923,8 @@ http_audio_handle:
     jmp .au_dump
 .au_dumped:
 
-    ; --- engine transcribe call (env+336 published by cohere engine) ---
-    mov rax,[q35_env+336]
+    ; --- engine transcribe call (env+472 published by cohere engine) ---
+    mov rax,[q35_env+472]
     test rax,rax
     jz .au_503
     push rbx
@@ -1941,8 +1944,8 @@ http_audio_handle:
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_aud_json0]
     call http_buf_puts
-    mov rsi,[q35_env+344]
-    mov edx,[q35_env+352]
+    mov rsi,[q35_env+480]
+    mov edx,[q35_env+488]
     call json_escape_append
     lea rsi,[k_aud_json1]
     call http_buf_puts

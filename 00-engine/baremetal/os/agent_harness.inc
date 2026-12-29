@@ -3142,7 +3142,7 @@ os_main_run:
     ; Cohere fast-path: engine never published llm_info/HAL text state and the
     ; TUI/window-manager under the cohere CR3 corrupts loader net buffers.
     ; Register the HTTP engine and poll net directly (audio endpoint only).
-    cmp qword [q35_env+360],0
+    cmp qword [q35_env+504],0
     je .os_normal
     lea rdi,[agent_http_generate]
     call http_register_engine
@@ -3218,7 +3218,7 @@ os_main_run:
     lea rdi,[k_os_smoke]
     mov esi,96
     xor edx,edx                         ; tools_en = 0 for fast boot smoke test
-    cmp qword [q35_env+360],0
+    cmp qword [q35_env+504],0
     jne .os_smoke_skip
     call agent_run_tui_turn
     call llm_hal_reset

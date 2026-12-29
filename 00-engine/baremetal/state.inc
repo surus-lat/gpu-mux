@@ -307,19 +307,26 @@ bm_sys_cur:     resq 1
 bm_sys_end:     resq 1
 bm_vram_va_cur: resq 1
 bm_vram_va_mapped: resq 1
-q35_env:        resq 52
-; --- q35_env extended 2026-12-15 (Agent C, feat/cohere-audioep): resq 38->40, then ->48 for D5 slots +336/+344/+352.
-; --- D7 (2026-12-16): +368 ENV_AUDIO_RESET (loader->engine), +376 ENV_SESS_PTR (engine->loader). 48 slots cover +0..+383: no resize.
-; --- coresid 2026-12-20: +384 = wcache gate (1 = cache on, audio path), +392 = batched-decode gate; +400/+408 = Cohere co-residence base/size (resq 50->52).
-; Existing slots (verified in use): +0..+264 loader boot-time setup
-; (ga10x_qwen35.inc), +280 image position (agent_harness.inc), +288 PPM
-; trigger flag and +296 PPM image buffer VA (http_openai.inc image_url path).
-; New audio-endpoint contract (loader <-> engine, engine publishes on top):
-;   +304 ENV_AUDIO_PTR  audio PCM16 buffer VA, engine publishes at
-;                       cohere_entry init (0 = engine not ready)
-;   +312 ENV_AUDIO_CAP  audio buffer capacity in SAMPLES (engine-published)
-;   +320 ENV_AUDIO_TRIG loader writes 1 after copying samples (request trigger)
-;   +328 ENV_AUDIO_CNT  sample count copied by the loader (engine consumes)
+q35_env:        resq 64
+; --- q35_env 64 slots cover +0..+511.
+; --- coresid 2026-12-20: +384 = wcache/diag gate, +392 = batched-decode gate;
+;     +400/+408 = Cohere co-residence base/size.
+; Reserved loader/engine fn-pointer slots (NEVER reuse for data):
+;   +304 ENV_GPU_STATE_DUMP, +312 ENV_TLB_INVALIDATE, +320 ENV_GPU_MAP_4K,
+;   +328 ENV_CPU_MAP_PAGES, +336 ENV_GMMU_WALK, +344 ENV_GPU_QUIESCE,
+;   +352 ENV_NESTED_BYTE.
+; Audio-endpoint contract (loader <-> engine) moved to dedicated block
+; +432..+504 (2026-12-28) so it no longer clobbers the fn-pointer slots:
+;   +432 ENV_AUDIO_PTR       PCM16 buffer VA (engine-published, 0 = not ready)
+;   +440 ENV_AUDIO_CAP       buffer capacity in SAMPLES (engine-published)
+;   +448 ENV_AUDIO_TRIG      loader writes 1 after copying samples
+;   +456 ENV_AUDIO_CNT       sample count copied by loader (dword)
+;   +464 ENV_AUDIO_RESET     D7 session-start marker (loader->engine)
+;   +472 ENV_AUDIO_ENTRY     transcribe/cores entry fn (engine-published)
+;   +480 ENV_AUDIO_TEXT_PTR  result text VA (engine-published)
+;   +488 ENV_AUDIO_TEXT_LEN  result length (dword, engine-published)
+;   +496 ENV_AUDIO_SESS_PTR  session accumulator VA (engine-published)
+;   +504 ENV_AUDIO_FLAG      standalone cohere-only boot flag (fast path)
 ; Loader rule: VA==0 or samples>cap -> 503; else copy, trig=1, cnt=samples.
 ; --- llm.asm Split-Pane TUI & Live nvtop GPU HUD State ---
 vp_x0:          resd 1

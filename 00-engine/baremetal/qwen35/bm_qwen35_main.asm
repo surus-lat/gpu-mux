@@ -43096,14 +43096,14 @@ coh_cores_setup:
     mov qword [coh_sess_len],0
     mov rcx,[bm_env_ptr]
     mov rax,[coh_audio_ptr]
-    mov [rcx+304],rax
-    mov qword [rcx+312],40000
+    mov [rcx+432],rax
+    mov qword [rcx+440],40000
     lea rax,[coh_cores_entry]
-    mov [rcx+336],rax
+    mov [rcx+472],rax
     mov rax,[coh_sess_ptr]
-    mov [rcx+344],rax
-    mov qword [rcx+352],0
-    mov qword [rcx+376],rax
+    mov [rcx+480],rax
+    mov qword [rcx+488],0
+    mov qword [rcx+496],rax
     mov byte [main_gpu_up],1
     mov byte [coh_mode],0
     pop r15
@@ -43121,9 +43121,9 @@ coh_cores_entry:
 coh_transcribe_entry:
     ; ---- D7: X-Audio-Reset (env+368) -> fresh accumulator ----
     mov rax,[bm_env_ptr]
-    cmp qword [rax+368],0
+    cmp qword [rax+464],0
     je .tr_noreset
-    mov qword [rax+368],0
+    mov qword [rax+464],0
     mov rdi,[coh_sess_ptr]
     test rdi,rdi
     jz .tr_noreset
@@ -43137,12 +43137,12 @@ coh_transcribe_entry:
     mov dword [coh_nsamp],16000
     mov dword [coh_from_wav],0
     mov rax,[bm_env_ptr]
-    cmp qword [rax+328],0
+    cmp qword [rax+456],0
     je .tr_vis
-    mov r12,[rax+304]
+    mov r12,[rax+432]
     test r12,r12
     jz .tr_vis
-    mov eax,[rax+328]
+    mov eax,[rax+456]
     cmp eax,1600
     jb .tr_vis
     cmp eax,40000
@@ -43629,11 +43629,14 @@ coh_transcribe_entry:
     mov [stage],rax
     ; ---- D7 weight cache: stage every tensor once into VRAM, reuse ----
     ; (loop state in BSS: gpu_dma_copy is an env shim, clobbers unknown)
-    ; Gate: env+384 (loader diag flag) must be 1, else cache stays off
-    ; and coh_stage_* fall back to per-call staging (pre-D7 behaviour).
+    ; Gate: env+400 (Cohere co-resid slot) != 0 or env+504 (standalone
+    ; cohere-only boot flag) != 0 enables cache; else per-call staging.
     mov rax,[bm_env_ptr]
-    cmp qword [rax+384],1
-    jne .ss_wc_skip
+    cmp qword [rax+400],0
+    jne .ss_wc_on
+    cmp qword [rax+504],0
+    je .ss_wc_skip
+.ss_wc_on:
     mov rdi,[data_bytes]
     add rdi,4096
     xor esi,esi
@@ -43779,14 +43782,14 @@ coh_transcribe_entry:
     mov [coh_text_ptr],rax
     mov rcx,[bm_env_ptr]
     mov rax,[coh_audio_ptr]
-    mov [rcx+304],rax
-    mov qword [rcx+312],40000
+    mov [rcx+432],rax
+    mov qword [rcx+440],40000
     lea rax,[coh_transcribe_entry]
-    mov [rcx+336],rax
+    mov [rcx+472],rax
     mov rax,[coh_text_ptr]
-    mov [rcx+344],rax
-    mov qword [rcx+352],0
-    mov qword [rcx+360],1
+    mov [rcx+480],rax
+    mov qword [rcx+488],0
+    mov qword [rcx+504],1
     ; ---- D7 session accumulator (96 KiB, zero-filled by alloc) ----
     mov rdi,98304
     mov esi,2|8|16
@@ -43794,9 +43797,9 @@ coh_transcribe_entry:
     mov [coh_sess_ptr],rax
     mov qword [coh_sess_len],0
     mov rcx,[bm_env_ptr]
-    mov [rcx+376],rax
-    mov [rcx+344],rax
-    mov qword [rcx+352],0
+    mov [rcx+496],rax
+    mov [rcx+480],rax
+    mov qword [rcx+488],0
 .ss_init_done:
     ; ---- conv0: [1,101,128] -> bufA [256,51,64], valid oh<50 ----
     mov dword [coh_c],0
@@ -44805,7 +44808,7 @@ coh_transcribe_entry:
     mov al,'X'
     call bm_emit_ser
     mov rcx,[bm_env_ptr]
-    mov eax,[rcx+352]
+    mov eax,[rcx+488]
     call eng_hex32
     mov r12,[coh_text_ptr]
     test r12,r12
@@ -47951,18 +47954,18 @@ coh_detok:
     mov rsi,[coh_sess_ptr]
     test rsi,rsi
     jz .dt_pub_raw
-    mov [rax+344],rsi
+    mov [rax+480],rsi
     mov rdx,[coh_sess_len]
-    mov [rax+352],rdx
-    mov qword [rax+320],0
+    mov [rax+488],rdx
+    mov qword [rax+448],0
     pop r15
     pop r14
     pop r13
     pop r12
     ret
 .dt_pub_raw:
-    mov [rax+352],r13
-    mov qword [rax+320],0
+    mov [rax+488],r13
+    mov qword [rax+448],0
     pop r15
     pop r14
     pop r13

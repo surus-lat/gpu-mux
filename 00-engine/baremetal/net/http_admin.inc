@@ -456,6 +456,36 @@ http_resolve_slot:
     mov eax,-2
     jmp .out
 .notfound:
+    ; Legacy single-engine mode (no provisioned slots): a JSON "model" that
+    ; matches the loaded engine's published name (/v1/models id) is accepted;
+    ; unknown names still 404.
+    cmp byte [http_req_model],0
+    je .nf_ret
+    xor r14d,r14d
+.lg_slot_lp:
+    cmp r14d,MAX_SLOTS
+    jae .lg_no_slots
+    mov edi,r14d
+    call slot_ctx_ptr
+    cmp dword [rax+SLOT_STATE],SLOT_ST_FREE
+    jne .nf_ret
+    inc r14d
+    jmp .lg_slot_lp
+.lg_no_slots:
+    mov r15,[llm_info_cur+LLM_INFO_NAME_PTR]
+    test r15,r15
+    jz .nf_ret
+    lea rdi,[http_req_model]
+    call mux_zlen
+    lea rdi,[http_req_model]
+    mov esi,eax
+    mov rdx,r15
+    call mux_slice_eq
+    test eax,eax
+    jz .nf_ret
+    xor eax,eax
+    jmp .out
+.nf_ret:
     mov eax,-1
 .out:
     pop r15

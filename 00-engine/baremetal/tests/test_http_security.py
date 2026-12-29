@@ -142,5 +142,17 @@ class HttpSecurity(unittest.TestCase):
         _, reply = self.exchange(request(CHAT, HOST, AUTH, CT, field, body=MESSAGES), 200, "model")
         self.assertEqual(json.loads(reply)["model"], "bmnet-snp-mock")
 
+    def test_legacy_explicit_model_routing(self):
+        # Legacy single-engine mode (all slots FREE): an OpenAI JSON "model"
+        # equal to the published /v1/models id is accepted; unknown -> 404.
+        body = json.dumps({"model": "bmnet-snp-mock",
+                           "messages": [{"role": "user", "content": "hi"}]}).encode()
+        field = b"Content-Length: " + str(len(body)).encode()
+        self.exchange(request(CHAT, HOST, AUTH, CT, field, body=body), 200, "model")
+        body = json.dumps({"model": "no-such-model",
+                           "messages": [{"role": "user", "content": "hi"}]}).encode()
+        field = b"Content-Length: " + str(len(body)).encode()
+        self.exchange(request(CHAT, HOST, AUTH, CT, field, body=body), 404, "model")
+
 if __name__ == "__main__":
     unittest.main()

@@ -334,7 +334,7 @@ drain_bounded:
     ret
 
 ; gpu-mux round10: short poll (rdi=cell, rsi=target) -> eax=1 signaled / 0 miss.
-; ~5ms budget at TSC ~2.1e9 ticks/s. A miss means the first pass over freshly
+; ~100ms budget at TSC ~2.1e9 ticks/s. A miss means the first pass over freshly
 ; streamed content fetched stale (probe R, fix9 HW): resubmit, do not wait.
 poll_cell_short:
     push rcx
@@ -343,7 +343,8 @@ poll_cell_short:
     shl rdx,32
     or rax,rdx
     mov rcx,rax
-    add rcx,10500000
+    mov rax,210000000          ; ~100 ms: >5 ms legitimate kernels must not resubmit
+    add rcx,rax
 .ps_lp:
     mov rax,[rdi]
     cmp rax,rsi

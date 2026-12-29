@@ -513,9 +513,19 @@ ga102_run_qwen35:
     mov qword [rbx+352],0               ; ENV_NESTED_BYTE: nested-context flag, T1 field 47
     mov qword [rbx+400],0
     mov qword [rbx+408],0
+    ; dedicated audio contract block +432..+504 (see state.inc)
+    mov qword [rbx+432],0
+    mov qword [rbx+440],0
+    mov qword [rbx+448],0
+    mov qword [rbx+456],0
+    mov qword [rbx+464],0
+    mov qword [rbx+472],0
+    mov qword [rbx+480],0
+    mov qword [rbx+488],0
+    mov qword [rbx+496],0
+    mov qword [rbx+504],0
     cmp qword [q35_coh_size],0
     je .coh_absent
-    mov qword [rbx+384],1
     mov rax,[q35_coh_pa]
     mov [rbx+400],rax
     mov rax,[q35_coh_size]

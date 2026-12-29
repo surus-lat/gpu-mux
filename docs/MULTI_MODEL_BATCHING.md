@@ -820,3 +820,69 @@ verification.
   degradacion post-par (SINGLE_C 69 s, output repetitivo) viene del
   estado seq leftover. Abierta: timing por QMD del graph de
   migracion para separar copy engine vs compute.
+
+## Estado 2026-12-26 (snapshot; no reescribe la historia de arriba)
+
+### Probado en hardware (RTX 3090, VM106, appliance)
+
+- **Tres endpoints, dual-arch**: el objetivo de tres endpoints (chat
+  qwen35, docling granite, audio cohere) con concurrency real está
+  probado por parejas/templates: `gpumux-full.iso` (granite+qwen, 2.7 GB,
+  probe_b regression green: create+PUT alternados, chats 200) y la
+  co-residencia coresid (granite+cohere+qwen en UNA iso de 2.68 GiB,
+  Fase 1 cerrada: relrms directos 0.071/0.072, greedy Granite 9/12,
+  Cohere GENIDS idénticos). Audio coresid en HW: subsampler+encoder
+  48 layers sanos (dumps finitos), crash del decoder Q8 en
+  `coh_emb_lookup` del primer token — abierto (RAM mapping sospechada).
+- **Cohere HTTP + longaudio**: P4/D6 audio en 2.5 s + MSEB y subsampler
+  verificados (2026-12-15); D7 long-audio (windowed chunking + session
+  accumulation) con protocolo implementado y cache decisions cerradas
+  (2026-12-16). En HTTP el slice actual es multipart WAV: 400 sin WAV
+  válido, 503 `audio engine not ready` hasta que el engine publica el
+  buffer (env +304/+312/+320/+328).
+- **Batched smoke + pair F25C, gate OFF por defecto**: HW F25C
+  (EFI 65c26be1, main `b9dfe55`): PAIR BMAX=250 ambos 200 con texto
+  real (wall 5.5 s), SINGLE_C 200, 0 exceptions, sin stall. El gate
+  `env+392` queda default OFF: el segmented ctx1 interleave es la
+  concurrencia productiva; el path batched es opt-in vía build GATES.
+  Latencia del pair no determinística entre boots (F25B, mismo código
+  con markers on: timeout 300 s sin wedge).
+- **Vision**: image path 200 a nivel protocolo; geometría/rescale PPM y
+  cap RX 1.0625 MiB verificados en HW (2026-12-21). OCR semántico
+  abierto: 512x512 con salidas degeneradas en dumps; los vision OCR
+  dumps son la iteración siguiente rankeada.
+- **2026-12-26**: sync upstream (84 commits) integrado en main
+  (`8ffe136`): net tcp_client ACK + e1000 STATUS, tiny-c x4, loader/
+  harness, sass-toolchain; cherry-pick SM86 parcial (`1c88dbb`: B
+  grouped-MoE down-window + D radix CoW; el resto bloqueado
+  estructuralmente — port manual por pieza). EFI de producto b2369507
+  en el template dual, regresión de chat real OK.
+- **Tests legacy (esta rama)**: harnesses viejos sincronizados con el
+  contrato actual — `test-net` (test_tcp/test_tcpc/arp/rtl8168h) verde,
+  `gpumux-verify` verde (tiny_c + 11 http_sec + 8 http_mux OK),
+  `bmnet-test` verde en QEMU (health/web UI/models/chat/stream).
+
+### Inventario de templates ISO en proxmox (clustercito, /var/lib/vz/template/iso)
+
+| Archivo | Tamaño | Fecha |
+|---|---|---|
+| gpumux-cohere.iso | 2.3G | 2026-12-18 |
+| gpumux-coresid2.iso | 1.8G | 2026-12-22 |
+| gpumux-coresid3.iso | 3.0G | 2026-12-22 |
+| gpumux-coresid4.iso | 1.8G | 2026-12-23 |
+| gpumux-full.iso | 2.7G | 2026-12-26 |
+| gpumux-granite-batched.iso | 2.0G | 2026-12-26 |
+| gpumux-vision.iso | 2.7G | 2026-12-26 |
+| noble-server-cloudimg-amd64.img | 580M | 2026-12-15 |
+| ubuntu-22.04.5-live-server-amd64.iso | 2.0G | 2024-09-11 |
+
+Total del directorio: 19G. Sin GGUFs intermedios acumulados en el
+sandbox (disco al 100%, ~1.3G libres: borrar intermedios apenas se
+pueden; ISO cap 3G en juego).
+
+### Runbook
+
+Para agregar una arquitectura/modelo y servirla desde Ring-0:
+`docs/ARCH_RUNBOOK.md` (checklist preflight → budget → slice →
+verificación; lecciones duras en
+`skills/baremetal-arch-adaptation/SKILL.md`).

@@ -263,5 +263,4 @@ tcpc_nranges: resd 1
 tcpc_snd_len: resd 1
 tcpc_ranges: resq 2 * TCPC_RANGES
 tcpc_seg_buf: resb 2048
-; symbol referenced by net/tcp.inc (seqb close hook), not in net/net_state.inc
-seqb_defer:     resb 1
+

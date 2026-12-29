@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Q4_K layout pin: spec-independent reader vs quant_k vs real files.
+"""Q4_K layout pin: canonical GGML Q4_K reader vs quant_k vs real files.
 
-Layout (engine-internal, NOT llama.cpp-canonical 12-byte bit-concat):
+Layout (canonical GGML Q4_K, type 12):
   144 B superblock = [0:2] f16 d | [2:4] f16 dmin | [4:16] scales/mins | [16:144] qs.
-Scale packing (_pack_scales), 8 six-bit scales s[], 8 six-bit mins m[]:
+Scale packing (_pack_scales, get_scale_min_k4), 8 six-bit scales s[], 8 mins m[]:
   p[j]   = s[j] | (s[j+4] >> 4) << 6        j<4
   p[4+j] = m[j] | (m[j+4] >> 4) << 6        j<4
-  p[8+j] = (s[j+4] & 0xF) | (m[j+4] << 4)   j<4
+  p[8+j] = (s[j+4] & 0xF) | ((m[j+4] & 0xF) << 4)   j<4
+Nibbles: 4 chunks x 32 bytes; chunk c byte l: low nibble = elem 64c+l
+(subblock 2c), high nibble = elem 64c+l+32 (subblock 2c+1).
+dequant: y = d*s*q - dmin*m.
 k_gemv_q4k_1w / EMIT_Q4K_COMPUTE_BLK reads exactly this layout: verified by
 running the real SASS in sass_emu on crafted super-blocks (L2 match 3.5e-5,
-llama.cpp-canonical L1 mismatch 1.5e2). dequant: y = d*s*q - dmin*m.
+non-canonical mismatch 1.5e2).
+NOTE: tests/reqquant_q4_legacy.py used an incompatible linear 6-bit scale
+concat + interleaved nibble packing; files it produced (e.g. Dec 26
+granite/cohere/qwen Q4_K GGUFs) fail this layout. reqquant_q4.py now uses
+quant_k.quantize_q4k_rows (canonical).
 """
-import json, mmap, re, struct, sys
+import json, mmap, os, re, struct, sys
 from pathlib import Path
 import numpy as np
 
@@ -20,9 +27,9 @@ sys.path.insert(0, str(HERE))
 from quant_k import quantize_q4k_rows, dequantize_q4k_rows
 
 ROOT = Path.home()
-COHERE = ROOT / "gpu-mux-coresid/00-engine/baremetal/build/CohereTranscribe2-q4_k.gguf"
+B = Path(os.environ.get("GPUMUX_GGUF_DIR", ROOT / "gpu-mux/00-engine/baremetal/build"))
+COHERE = Path(os.environ.get("GPUMUX_COHERE_Q4", B / "CohereTranscribe2-q4_k.gguf"))
 SRC = ROOT / "models/cohere-transcribe-2.0/model.safetensors"
-B = ROOT / "gpu-mux-coresid/00-engine/baremetal/build"
 
 
 def unpack_spec(p):
@@ -148,24 +155,53 @@ def test_cohere_file_vs_source():
     print(f"PASS cohere file ({n_checked} ff tensors): relerr max={worst:.4f} < 0.12, finite")
 
 
-def test_plausibility(granite=True, qwen=True):
-    for path, tag in ((B / "Granite-Docling-text-q4_k.gguf", "granite"),
-                       (B / "Qwen3.5-0.8B-Q4_K_M-unfused.gguf", "qwen")):
+def q8_dequant_block(raw):
+    b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 34)
+    sc = b[:, :2].copy().view("<f2").astype(np.float32).reshape(-1, 1)
+    q = b[:, 2:].view(np.int8).astype(np.float32)
+    return (sc * q).reshape(-1)
+
+
+def test_plausibility():
+    for path, q8path, tag in (
+        (B / "Granite-Docling-text-q4_k.gguf", B / "Granite-Docling-text-q8_0.gguf", "granite"),
+        (B / "Qwen3.5-0.8B-q4_k_m.gguf", B / "Qwen3.5-0.8B-Q8_0-wts2.gguf", "qwen"),
+        (COHERE, B / "CohereTranscribe2-q8_0.gguf", "cohere"),
+    ):
         if not path.exists():
-            print(f"SKIP {tag}"); continue
+            print(f"SKIP {tag} file"); continue
         g, tensors, ds = gguf_tables(path)
+        q8m = None
+        if q8path.exists():
+            g8, t8, ds8 = gguf_tables(q8path)
+            q8m = (g8, {n: (dims, tt, off) for n, dims, tt, off in t8}, ds8)
         n = 0
         for name, dims, tt, off in tensors:
-            if tt != 12: continue
+            if tt != 12:
+                continue
             rows, k = dims[1], dims[0]
-            if k % 256: continue
+            if k % 256:
+                continue
             g.seek(ds + off)
             raw = g.read(min((k // 256) * 144 * rows, 144 * 8))
             for sb in range(len(raw) // 144):
                 d, dmin, y = dequant_sb(raw[sb * 144:(sb + 1) * 144])
-                assert np.isfinite(y).all() and abs(float(np.max(np.abs(y)))) < 1e3, (tag, name, sb, d, dmin)
+                assert np.isfinite(y).all() and abs(float(np.max(np.abs(y)))) < 1e3, (
+                    tag, name, sb, d, dmin)
                 n += 1
-        print(f"PASS {tag} plausibility: {n} sampled super-blocks finite, |y| < 1e3")
+            if q8m is not None:
+                g8, tab8, ds8 = q8m
+                if name in tab8:
+                    d8, t8_, o8 = tab8[name]
+                    if t8_ == 8 and list(d8) == list(dims):
+                        g8.seek(ds8 + o8)
+                        q8raw = g8.read(8 * 34)
+                        ref = q8_dequant_block(q8raw)
+                        d, dmin, y0 = dequant_sb(raw[:144])
+                        rel = float(np.linalg.norm(y0 - ref) /
+                                    max(np.linalg.norm(ref), 1e-12))
+                        assert rel < 0.2, (tag, name, "canonical relerr", rel)
+        print(f"PASS {tag} plausibility: {n} super-blocks finite, |y| < 1e3; canonical row0 rel vs q8 ok")
 
 
 def test_small_reconvert():

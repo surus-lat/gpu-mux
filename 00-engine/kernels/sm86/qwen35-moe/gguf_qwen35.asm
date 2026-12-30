@@ -70,6 +70,10 @@ vis_dsout0: resq 1
 vis_dsout1: resq 1
 vis_dsout2: resq 1
 g_img_pos: resq 1
+img_inj_lo: resq 1
+img_inj_cnt: resq 1
+img_inj_dst: resq 1
+img_inj_srcoff: resq 1
 g_img_inject: resb 1
 g_ppm_buf: resq 1
 g_ppm_data: resq 1

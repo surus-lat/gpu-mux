@@ -1419,21 +1419,57 @@ http_handle_chat:
     je .img_found
     inc r9
     jmp .img_find
+; Emit eax as 8 hex chars over serial (macro-local labels).
+%macro HEXQ 0
+    push rdi
+    push rax
+    mov edi,8
+%%hl:
+    rol eax,4
+    push rax
+    and eax,15
+    cmp eax,10
+    jb %%hd
+    add eax,87
+    jmp %%ho
+%%hd:
+    add eax,48
+%%ho:
+    call emit_serial_only
+    pop rax
+    dec edi
+    jnz %%hl
+    pop rax
+    pop rdi
+%endmacro
 .img_found:
     lea rsi,[r14+r9]
     mov r8,r15
     sub r8,r9
-.img_comma:
-    test r8,r8
-    jz .img_skip
-    cmp byte [rsi],0x2c
-    je .img_b64
+    ; Payload starts after the data-URL marker base64,: the first comma
+    ; after the key hit lands between JSON keys when image_url also
+    ; appears as a message type. Manual byte scan (repe cmpsb proved
+    ; unreliable at this point: ES/DF state).
+.img_cscan:
+    cmp r8,7
+    jb .img_skip
+    lea rdi,[k_img_b64mark]
+    xor ecx,ecx
+.img_cchk:
+    movzx eax,byte [rsi+rcx]
+    cmp al,[rdi+rcx]
+    jne .img_cstep
+    inc ecx
+    cmp ecx,7
+    jb .img_cchk
+    add rsi,7
+    sub r8,7
+    jmp .img_b64
+.img_cstep:
     inc rsi
     dec r8
-    jmp .img_comma
+    jmp .img_cscan
 .img_b64:
-    inc rsi
-    dec r8
     mov r10,rsi
     mov r9,rsi
     xor edx,edx

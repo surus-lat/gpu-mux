@@ -2202,13 +2202,46 @@ emit_forward_layers:
     je .no_img
     cmp byte [g_img_inject],0
     je .no_img
-    call flush_graph
-    mov rdi,[sx]
+    cmp qword [seq_mode],0
+    jne .no_img
+    ; round27: inject only overlap of [imgpos,imgpos+256) with this chunk
+    ; (sx rows are chunk-local; absolute-pos writes corrupt chunks >=1)
+    mov qword [img_inj_cnt],0
     mov rax,[g_img_pos]
+    mov rcx,[position]
+    cmp rax,rcx
+    jae .inj_lo
+    mov rax,rcx
+.inj_lo:
+    mov rdx,[g_img_pos]
+    add rdx,256
+    mov rcx,[position]
+    add rcx,[batch]
+    cmp rdx,rcx
+    jbe .inj_hi
+    mov rdx,rcx
+.inj_hi:
+    cmp rax,rdx
+    jae .no_img
+    mov [img_inj_lo],rax
+    sub rdx,rax
+    mov [img_inj_cnt],rdx
+    mov rax,[img_inj_lo]
+    sub rax,[position]
     shl rax,13
-    add rdi,rax
-    mov rsi,[vis_imgfeat]
-    mov rdx,256*2048*4
+    add rax,[sx]
+    mov [img_inj_dst],rax
+    mov rax,[img_inj_lo]
+    sub rax,[g_img_pos]
+    shl rax,13
+    mov [img_inj_srcoff],rax
+    call flush_graph
+    mov rdi,[img_inj_dst]
+    mov rax,[img_inj_srcoff]
+    add rax,[vis_imgfeat]
+    mov rsi,rax
+    mov rdx,[img_inj_cnt]
+    shl rdx,13
     call gpu_dma_copy
     sfence
 .no_img:
@@ -2239,14 +2272,14 @@ emit_forward_layers:
     je .no_ds
     cmp byte [g_img_inject],0
     je .no_ds
-    mov rax,[sx]
-    mov rcx,[g_img_pos]
-    shl rcx,13
-    add rax,rcx
+    cmp qword [img_inj_cnt],0
+    je .no_ds
+    mov rax,[img_inj_dst]
     mov [args+0x00],rax
     mov [args+0x10],rax
     lea rcx,[vis_dsout0]
     mov rax,[rcx+r12*8]
+    add rax,[img_inj_srcoff]
     mov [args+0x08],rax
     mov dword [args+0x18],2048
     mov dword [args+0x1c],2048
@@ -2255,7 +2288,8 @@ emit_forward_layers:
     mov dword [args+0x28],2048
     mov dword [args+0x2c],2048
     mov dword [args+0x30],2048
-    mov dword [grid_y],256
+    mov rax,[img_inj_cnt]
+    mov [grid_y],eax
     mov dword [grid_z],1
     OP_EX k_vit_add,1,32,48,1024
 .no_ds:

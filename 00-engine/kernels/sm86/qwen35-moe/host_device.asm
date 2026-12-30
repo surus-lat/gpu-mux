@@ -44,73 +44,56 @@ device_init:
     mov esi,1|2|8
     call alloc_checked
     mov [ctrl],rax
-    ; round11: 4 x 2 MiB coherent sysmem QMD regions (flag 2 -> syspool).
-    ; Syspool budget (64 MiB): ctrl 1 + pools 8 + dec 2 + main's blob_win 32
-    ; + g_ppm_buf 8 + vis 4+4.5+0.03 ~= 59.5 worst case -> the 4 pools are
-    ; net zero vs the old 2x4 MiB, and the 4 MiB evict buffer fits (~63.5).
-    mov edi,2<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [qmd_pool],rax
-    mov [pool_ptrs],rax
-    mov edi,2<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [qmd_pool2],rax
-    mov [pool_ptrs+8],rax
-    mov edi,2<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [qmd_pool3],rax
-    mov [pool_ptrs+16],rax
-    mov edi,2<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [qmd_pool4],rax
-    mov [pool_ptrs+24],rax
-    ; round14: 8 MiB evict buffer (syspool budget 43/64, fits without
-    ; trimming). Hypothesis: GA102 L2 = 6 MiB > the 4 MiB churn of fix11,
-    ; which left the pool's hot lines resident; 8 MiB > L2 forces turnover.
-    mov edi,8<<20
-    mov esi,2|8|16
-    call alloc_checked
-    mov [evict_buf],rax
-    ; round15: 16 rotating VA slots per pool (64 total), SAME PA, distinct
-    ; VA. Base 0x400000000 (2^34): above the 8 GiB identity RAM map (no
-    ; CPU PTE collision) and < 2^40 so the DEP0 link (VA>>8, 32-bit)
-    ; stays representable. GPU: m2_map_pages_4k (COH_SYS, volatile) once
-    ; at init; CPU: map_pages (cacheable) once. Per flush the rotation is
-    ; a pure pointer choice; the existing per-flush gpu_tlb_invalidate
-    ; covers the new slot VA. 32768 gmmu_map calls at boot (~50-150 ms).
+    ; 8 x 2 MiB = 16 MiB coherent sysmem QMD regions (> 6 MiB GA102 L2),
+    ; mapped interleaved across 64 VA windows (slot = j*8 + k, k=0..7, j=0..7)
+    ; so physical reuse distance is 8 flushes (14 MiB intervening PA) while
+    ; virtual reuse distance stays 64 windows (2 MiB full chain per window).
     push rbx
     push rbp
+    push r12
     push r13
     push r14
     push r15
     lea rbp,[pool_ptrs]
+    xor ebx,ebx
+.alloc_pools:
+    mov edi,2<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [rbp+rbx*8],rax
+    inc ebx
+    cmp ebx,8
+    jb .alloc_pools
+    mov rax,[pool_ptrs]
+    mov [qmd_pool],rax
+    mov edi,8<<20
+    mov esi,2|8|16
+    call alloc_checked
+    mov [evict_buf],rax
     mov rbx,0x400000000
-    xor r15d,r15d               ; k: pool 0..3
+    xor r15d,r15d               ; k: pool 0..7
 .slk:
     mov rax,[rbp+r15*8]
     mov r13,rax                 ; r13 = pool VA (== PA, identity syspool)
-    xor r14d,r14d               ; j: slot 0..15
+    xor r14d,r14d               ; j: group 0..7
 .slj:
-    mov rcx,r15
-    shl rcx,4                   ; k*16
-    add rcx,r14
+    mov rcx,r14
+    shl rcx,3                   ; j*8
+    add rcx,r15                 ; slot = j*8 + k (interleaved PA across consecutive windows)
     shl rcx,21
     add rcx,rbx
     mov r12,rcx                 ; r12 = slot VA
     call map_slot
     inc r14
-    cmp r14,16
+    cmp r14,8
     jb .slj
     inc r15
-    cmp r15,4
+    cmp r15,8
     jb .slk
     pop r15
     pop r14
     pop r13
+    pop r12
     pop rbp
     pop rbx
     ; round19: sample proof after the pre-map. 'W' markers: ok byte +
@@ -419,14 +402,21 @@ pool_begin:
     ; (mov rax,[qmd_pool]) stamp the window without any call - pool_begin
     ; clobbers ONLY rax, matching the idiom's register contract (fix16's
     ; call also clobbered rcx/ecx and broke downstream sites).
-    movzx eax,byte [pool_sel]
-    and eax,63                   ; 64 windows = all 4 pools' 16 slots
-    shl eax,21
+    push rcx
+    mov eax,[pool_sel]
+    mov ecx,eax
+    and eax,63                   ; 64 2-MiB VA windows
+    shl rax,21
+    shr ecx,3
+    and ecx,15                   ; 16 x 64 KiB PA sub-offsets -> 8 MiB PA sweep (>6 MiB L2)
+    shl rcx,16
+    add rax,rcx
     add rax,[win_base]
+    pop rcx
 .pbst:
     mov [pool_cur],rax
     mov [qmd_pool],rax           ; round17: [qmd_pool] tracks the window
-    inc byte [pool_sel]
+    inc dword [pool_sel]
     mov byte [pool_open],1
 .pb_cur:
     mov rax,[pool_cur]
@@ -569,11 +559,9 @@ fls_last_qmd: resq 1       ; T1: CPU ptr of the patched last QMD (qmd_host side)
 stream_retries: resb 1     ; T2/T3: tail-verify re-stream counter (global cap 4)
 resb 7
 bsp_cnt:        resq 1         ; round24: bake_static_pool verify count
-qmd_pool2: resq 1          ; round11: 4-pool rotation, reuse distance 4
-qmd_pool3: resq 1
-qmd_pool4: resq 1
-pool_sel: resb 1           ; round11: next-pool selector (masked 0..3 on read)
-pool_ptrs: resq 4          ; round15: the 4 pool VAs, for the slot pre-map
+pool_sel: resd 1           ; next-window/sub-offset selector
+alignb 8
+pool_ptrs: resq 8          ; 8 x 2 MiB physical pool VAs, interleaved across 64 slots
 wk_slot: resq 3            ; round19: gmmu_walk out (PA, aperture, bytes)
 wk_ctrl: resq 3
 wk_ok0: resb 1
@@ -780,21 +768,25 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    mov rax,[ctrl]
-    add rax,0x2000
-    mov ecx,8
+    push r12
+    push r13
+    mov r12,[ctrl]
+    add r12,0x2000
+    mov r13d,8
 .tnb_lp:
-    mov eax,[rax]
+    mov eax,[r12]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    mov eax,[rax+4]
+    mov eax,[r12+4]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    add rax,8
-    dec ecx
+    add r12,8
+    dec r13d
     jnz .tnb_lp
+    pop r13
+    pop r12
     mov rdi,[pool_cur]
     mov rax,[fls_pending]
     dec rax
@@ -812,7 +804,7 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    movzx eax,byte [pool_sel]
+    mov eax,[pool_sel]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
@@ -854,7 +846,7 @@ submit_and_wait:
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    movzx eax,byte [pool_sel]
+    mov eax,[pool_sel]
     and eax,63
     call eng_hex32
     mov al,0x20
@@ -874,28 +866,35 @@ submit_and_wait:
     ; round9 item 3: one-shot dump of every migrated QMD's release fields
     ; (+96..+112, host side = what was streamed). 'U' marker. If 0xcc0690e3 /
     ; 0x00ba0023 shows up as some QMD's +104, the walk is off by one.
-    mov rsi,[fls_last_qmd]
+    push r12
+    push r13
+    push r14
+    mov r12,[fls_last_qmd]
     mov rax,[fls_pending]
     dec rax
     shl rax,10
-    sub rsi,rax
+    sub r12,rax
+    mov r13d,[fls_pending]
     mov al,0x55
     call bm_emit_ser
-    mov r9d,[fls_pending]
 .udq_lp:
-    mov ecx,4
+    xor r14d,r14d
 .udq_w:
-    mov eax,[rsi+96]
+    mov eax,[r12+r14*4+96]
     call eng_hex32
     mov al,0x20
     call bm_emit_ser
-    add rsi,4
-    dec ecx
-    jnz .udq_w
+    inc r14d
+    cmp r14d,4
+    jb .udq_w
     mov al,10
     call bm_emit_ser
-    dec r9d
+    add r12,1024
+    dec r13d
     jnz .udq_lp
+    pop r14
+    pop r13
+    pop r12
     jmp .resub
 .resub:
     ; round10: normal-path re-submit of the same graph (probe R promoted).
@@ -1025,13 +1024,6 @@ flush_graph:
     mov [rbx+100],eax
     mov rax,[sequence]
     mov [rbx+104],rax
-    mov rax,[fls_cell_off]
-    add rax,16
-    cmp rax,0x2050
-    jae .rot_ok
-    mov rax,0x2010
-.rot_ok:
-    mov [fls_cell_off],rax
     mov rdx,[pending]
     shl rdx,10
     mov rdi,[pool_cur]
@@ -1093,6 +1085,13 @@ flush_graph:
                                  ; submit. Falling past .vf_done left the
                                  ; chain unsubmitted and pending dirty.
 .vf_ret:
+    mov rax,[fls_cell_off]
+    add rax,16
+    cmp rax,0x2050
+    jb .rot_ok
+    mov rax,0x2010
+.rot_ok:
+    mov [fls_cell_off],rax
 %ifdef PROFILE_QMD
     call profile_dump
 %endif
@@ -1467,13 +1466,21 @@ submit_decode_and_wait:
     add rdi,0x2000
     mov rsi,[sequence]
     push rcx
-    xor ecx,ecx
+    push rdx
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    mov rcx,rax
+    mov rax,1050000000
+    add rcx,rax
 .tw_lp:
     cmp qword [rdi],rsi
     jae .tw_ok
     pause
-    inc ecx
-    cmp ecx,3000000
+    rdtsc
+    shl rdx,32
+    or rax,rdx
+    cmp rax,rcx
     jb .tw_lp
     mov byte [dec_stale],1
     mov [dec_stale_seq],rsi
@@ -1523,9 +1530,11 @@ submit_decode_and_wait:
     pop rbx
     ret
 .tw_ok:
+    lfence
     mov byte [dec_stale],0
     mov eax,1
 .tw_done:
+    pop rdx
     pop rcx
     pop rbx
     ret

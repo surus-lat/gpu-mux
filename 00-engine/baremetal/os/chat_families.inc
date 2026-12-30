@@ -97,7 +97,7 @@ chat_fam_contains_ci:
 ; ----------------------------------------------------------------------------
 chat_fam_by_id:
     lea rax,[chat_fam_table]
-    cmp edi,3
+    cmp edi,4
     ja .def
     imul rcx,rdi,CF_ENTRY_SIZE
     add rax,rcx
@@ -152,6 +152,18 @@ chat_fam_select:
     test eax,eax
     jnz .sel_ds
 
+    ; Check granite (ChatML without <think>)
+    mov rdi,r12
+    lea rsi,[k_cf_match_gran]
+    call chat_fam_contains_ci
+    test eax,eax
+    jnz .sel_gran
+    mov rdi,r13
+    lea rsi,[k_cf_match_gran]
+    call chat_fam_contains_ci
+    test eax,eax
+    jnz .sel_gran
+
     ; Check qwen (covers Qwen2.5, Qwen3, Qwen3.5, Qwen3.6)
     mov rdi,r12
     lea rsi,[k_cf_match_qwen]
@@ -182,6 +194,10 @@ chat_fam_select:
     jmp .out
 .sel_ds:
     mov edi,FAM_DEEPSEEK
+    call chat_fam_by_id
+    jmp .out
+.sel_gran:
+    mov edi,FAM_GRANITE
     call chat_fam_by_id
 .out:
     pop r13

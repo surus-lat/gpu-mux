@@ -65,10 +65,25 @@ chat_fam_table:
     dd k_cf_tr_close   - chat_fam_table
     dd k_cf_nl2        - chat_fam_table
 
+    ; Entry 4: FAM_GRANITE (ChatML <|im_start|>/<|im_end|> without <think>)
+    dd FAM_GRANITE
+    dd CF_FLAG_IM_TOKS
+    dd k_cf_gran_name  - chat_fam_table
+    dd k_cf_qwen_sys   - chat_fam_table
+    dd k_cf_qwen_usr   - chat_fam_table
+    dd k_cf_qwen_ast   - chat_fam_table
+    dd k_cf_nl         - chat_fam_table
+    dd k_cf_tc_open    - chat_fam_table
+    dd k_cf_tc_close   - chat_fam_table
+    dd k_cf_tr_open    - chat_fam_table
+    dd k_cf_tr_close   - chat_fam_table
+    dd k_cf_nl2        - chat_fam_table
+
 k_cf_qwen_name:   db 'qwen3_chatml',0
 k_cf_llama_name:  db 'llama3',0
 k_cf_gemma_name:  db 'gemma',0
 k_cf_ds_name:     db 'deepseek',0
+k_cf_gran_name:   db 'granite_chatml',0
 k_cf_qwen_sys:    db 'system',10,0
 k_cf_qwen_usr:    db 'user',10,0
 k_cf_qwen_ast:    db 'assistant',10,0
@@ -89,6 +104,7 @@ k_cf_match_qwen:  db 'qwen',0
 k_cf_match_llama: db 'llama',0
 k_cf_match_gemma: db 'gemma',0
 k_cf_match_ds:    db 'deepseek',0
+k_cf_match_gran:  db 'granite',0
 
 ; ============================================================================
 ; 2. Theme Presets & Color Tables (os/theme.inc)
@@ -568,3 +584,15 @@ k_os_c_help:       db '/help',0
 k_os_c_shell:      db '/shell',0
 k_os_c_reboot:     db '/reboot',0
 k_os_c_shutdown:   db '/shutdown',0
+
+k_bs_match_gran:   db 'granite',0
+k_bs_ep_granite:   db 'ep-granite',0
+k_bs_md_granite:   db 'ibm-granite/granite-docling-v2-2b',0
+k_bs_fm_granite:   db 'granite',0
+k_bs_ep_primary:   db 'ep-primary',0
+k_bs_ep_qwen:      db 'ep-qwen',0
+k_bs_md_qwen:      db 'Qwen3.5-0.8B',0
+k_bs_fm_qwen:      db 'qwen35',0
+k_bs_ep_cohere:    db 'ep-cohere',0
+k_bs_md_cohere:    db 'CohereLabs/cohere-transcribe-2.0',0
+k_bs_fm_cohere:    db 'cohere',0

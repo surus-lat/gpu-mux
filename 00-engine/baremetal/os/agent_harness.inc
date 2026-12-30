@@ -3021,6 +3021,12 @@ agent_http_generate:
 
     ; Fresh KV state for stateless HTTP request; mark TUI KV reset needed next turn
     call llm_hal_reset
+    call llm_hal_refresh_info
+    mov rdi,[llm_info_cur+LLM_INFO_ARCH_PTR]
+    mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
+    mov edx,[llm_info_cur+LLM_INFO_FAMILY_ID]
+    call chat_fam_select
+    mov [agent_fam_ptr],rax
     mov byte [agent_kv_started],0
     mov byte [agent_need_im_end],0
     ; API requests never think out loud: force the no-think template for
@@ -3135,6 +3141,102 @@ agent_http_generate:
 ; ============================================================================
 ; Section 5: Model-Agnostic Bare-Metal OS Main Entry (os_main_run)
 ; ============================================================================
+os_register_one_slot:
+    ; rdi=ep, rsi=model, rdx=family, rcx=raw_bytes, r8=ctx_max, r9=slot_id
+    push rbx
+    push r12
+    add rcx,0x1fffff
+    and rcx,-0x200000
+    jnz .ros_sz_ok
+    mov ecx,0x200000
+.ros_sz_ok:
+    mov rbx,rcx
+    mov r12,r9
+    call slot_alloc
+    cmp rax,0
+    jl .ros_done
+    mov edi,eax
+    call slot_ctx_ptr
+    mov dword [rax+SLOT_STATE],SLOT_ST_READY
+    mov [rax+SLOT_USED_BYTES],rbx
+    shr rbx,MUX_PAGE_SHIFT
+    lea rdx,[slot_vram_used_pg]
+    mov [rdx+r12*4],ebx
+.ros_done:
+    pop r12
+    pop rbx
+    ret
+
+os_register_boot_slots:
+    push rbx
+    cmp qword [q35_env+504],0
+    je .rbs_multi
+    ; Standalone Cohere boot: register slot 2
+    mov rcx,[q35_env+8]
+    test rcx,rcx
+    jz .rbs_done
+    lea rdi,[k_bs_ep_cohere]
+    lea rsi,[k_bs_md_cohere]
+    lea rdx,[k_bs_fm_cohere]
+    mov r8d,448
+    mov r9d,2
+    call os_register_one_slot
+    jmp .rbs_done
+.rbs_multi:
+    ; Slot 0: primary LLM (Granite + optional vision shard, or primary GGUF name)
+    mov rcx,[q35_env+8]
+    test rcx,rcx
+    jz .rbs_chk_s1
+    add rcx,[q35_env+264]
+    mov rbx,rcx
+    mov rdi,[llm_info_cur+LLM_INFO_NAME_PTR]
+    lea rsi,[k_bs_match_gran]
+    call chat_fam_contains_ci
+    test eax,eax
+    jz .rbs_s0_dyn
+    lea rdi,[k_bs_ep_granite]
+    lea rsi,[k_bs_md_granite]
+    lea rdx,[k_bs_fm_granite]
+    jmp .rbs_s0_do
+.rbs_s0_dyn:
+    lea rdi,[k_bs_ep_primary]
+    mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
+    test rsi,rsi
+    jnz .rbs_s0_have_nm
+    lea rsi,[k_bs_md_qwen]
+.rbs_s0_have_nm:
+    lea rdx,[k_bs_fm_qwen]
+.rbs_s0_do:
+    mov rcx,rbx
+    mov r8,[llm_info_cur+LLM_INFO_CTX_MAX]
+    xor r9d,r9d
+    call os_register_one_slot
+.rbs_chk_s1:
+    ; Slot 1: secondary LLM (Qwen3.5-0.8B)
+    mov rcx,[q35_env+248]
+    test rcx,rcx
+    jz .rbs_chk_s2
+    lea rdi,[k_bs_ep_qwen]
+    lea rsi,[k_bs_md_qwen]
+    lea rdx,[k_bs_fm_qwen]
+    mov r8,[llm_info_cur+LLM_INFO_CTX_MAX]
+    mov r9d,1
+    call os_register_one_slot
+.rbs_chk_s2:
+    ; Slot 2: co-resident Cohere ASR
+    mov rcx,[q35_env+408]
+    test rcx,rcx
+    jz .rbs_done
+    lea rdi,[k_bs_ep_cohere]
+    lea rsi,[k_bs_md_cohere]
+    lea rdx,[k_bs_fm_cohere]
+    mov r8d,448
+    mov r9d,2
+    call os_register_one_slot
+.rbs_done:
+    pop rbx
+    ret
+
 os_main_run:
     push rbx
     push r12
@@ -3144,6 +3246,7 @@ os_main_run:
     ; Register the HTTP engine and poll net directly (audio endpoint only).
     cmp qword [q35_env+504],0
     je .os_normal
+    call os_register_boot_slots
     lea rdi,[agent_http_generate]
     call http_register_engine
     call net_arp_announce
@@ -3164,6 +3267,7 @@ os_main_run:
     mov edx,[llm_info_cur+LLM_INFO_FAMILY_ID]
     call chat_fam_select
     mov [agent_fam_ptr],rax
+    call os_register_boot_slots
 
     mov byte [agent_effort],1           ; Default: reasoning ON at effort=low (/effort off|low|high|xhigh)
     mov byte [agent_no_think],0

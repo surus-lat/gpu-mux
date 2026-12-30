@@ -83,7 +83,7 @@ M3-Engine: Packing IMMA Q8 views, DeltaNet/KV states & decode graph...
 *** BARE-METAL LLM ENGINE READY ON REAL RTX 3090 (ZERO LINUX!) ***
 NET: running DHCPv4...
 NET: [e1000] MAC=BC:24:11:1B:E2:4D link=UP
-NET: http://192.168.1.22:8080/  GW=192.168.1.1 (DHCP)
+NET: http://<dhcp-ip>:8080/  GW=192.168.1.1 (DHCP)
 NET: Bearer b1fb15227fe1c3b306009cfe9dbddb6b
 NET: rx_pkts=108 tx_pkts=4 http_reqs=0
 llm.asm OS :: Qwen3.5-0.8B Online (RTX 3090)
@@ -94,11 +94,11 @@ Qwen3.5> A GPU (Graphic Processing Unit) acts as an advanced computing power cor
 [token limit reached]
 [96 tok | 214.5 tok/s | ctx=133/65536]
 You> 
-[LAN 192.168.1.11] POST /v1/chat/completions -> 24 tok @ 185.9 tok/s
+[LAN <client-ip>] POST /v1/chat/completions -> 24 tok @ 185.9 tok/s
 You> 
-[LAN 192.168.1.11] POST /v1/chat/completions -> 24 tok @ 195.2 tok/s
+[LAN <client-ip>] POST /v1/chat/completions -> 24 tok @ 195.2 tok/s
 You> 
-[LAN 192.168.1.11] POST /v1/chat/completions -> 24 tok @ 201.8 tok/s
+[LAN <client-ip>] POST /v1/chat/completions -> 24 tok @ 201.8 tok/s
 You> shutdown
 Qwen3.5> [THINK] <ipad-chattool>
 <ipad-chattool>

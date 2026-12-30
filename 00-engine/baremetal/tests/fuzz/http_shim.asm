@@ -12,7 +12,9 @@ global http_req_msg_count, http_req_max_tokens, http_msg_text_cur, http_msg_text
 %define LLM_INFO_CTX_POS   16
 %define LLM_INFO_CTX_MAX   24
 %define LLM_INFO_N_LAYERS  32
+%define LLM_INFO_TOK_IM_END 52
 %define LLM_INFO_SHORT_PTR 72
+%define LLM_INFO_TOK_EOS   104
 %define TH_YOU_FG 0
 %macro say 1
 %endmacro
@@ -100,6 +102,16 @@ agent_http_generate:
 agent_run_steps:
     ret
 llm_hal_ctx_switch:
+llm_hal_decode_piece:
+llm_hal_seq_prep:
+llm_hal_decode_batch2:
+llm_hal_seq_out_a:
+llm_hal_seq_out_b:
+wm_chat_puts:
+wm_chat_emit:
+wm_chat_nl:
+chat_fam_emit_turn:
+chat_fam_emit_asst_open:
     ret
 net_poll:
 net_poll_rx_only:
@@ -119,6 +131,8 @@ fixture_name:  db 'fuzz-model',0
 fixture_arch:  db 'qwen3',0
 fixture_short: db 'Fuzz',0
 fixture_app:   db 'ok'
+k_agent_sys_prompt: db 'You are a helpful assistant.',0
+K_AGENT_SYS_PROMPT_LEN equ $ - k_agent_sys_prompt - 1
 
 section .bss
 %imacro reserve_align 1

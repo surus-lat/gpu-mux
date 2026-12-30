@@ -1,6 +1,6 @@
 # R22 bisect — veredictos HW (2026-12-24)
 
-Rama `feat/batched-stall-fix22` @ c1a2b38, EFIs GATES V1/V2/V3, VM106, ISO batched (Granite Docling Q8), `probe_batch2.py` BMAX=250.
+Rama `feat/batched-stall-fix22` @ c1a2b38, EFIs GATES V1/V2/V3, <test-vm>, ISO batched (Granite Docling Q8), `probe_batch2.py` BMAX=250.
 
 Criterio de paso: DB2BAT>0 en smoke + SINGLE_A ~5s con texto real + pair ambos 200. **Ninguna variante pasa.**
 

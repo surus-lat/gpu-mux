@@ -119,7 +119,7 @@ M0 ──► M1 ──► M2 ──► M3 ──► M4 ──┬──► M5 ─
 ## Estado real (2026-12-26) y siguientes iteraciones
 
 Lo de arriba es el plan original M0-M8; esto es lo que hay hoy, probado en HW
-(RTX 3090, VM106), y que sigue. Detalle operativo: `docs/ARCH_RUNBOOK.md`.
+(RTX 3090, <test-vm>), y que sigue. Detalle operativo: `docs/ARCH_RUNBOOK.md`.
 
 **Probado en hardware**
 - 3 endpoints READY simultaneos + chats concurrentes correctos (slot_mux M1).
@@ -140,7 +140,7 @@ Lo de arriba es el plan original M0-M8; esto es lo que hay hoy, probado en HW
    co-residente slot5, fixes de setup/splitk/signmask, rotacion de slots
    pushbuffer) esta pronta y no mergeada. Trabajo: resolver conflictos con
    la saga batched (submit path), regenerar GGUFs Q4, rebuild ISO coresid,
-   validar en VM106 chat 200 + audio 200 en simultaneo. Cierra el goal de
+   validar en <test-vm> chat 200 + audio 200 en simultaneo. Cierra el goal de
    "3 modelos residentes" sin switch. Esfuerzo medio, riesgo bajo (diff
    chico: 9 archivos, +798/-253).
 2. **Vision OCR: dumps VP/IMGFEAT vs numpy** (protocolo paso 5 en
@@ -169,3 +169,10 @@ Lo de arriba es el plan original M0-M8; esto es lo que hay hoy, probado en HW
   muertos antes de builds grandes; GGUFs de build son regenerables.
 - Deferred conocidos: boot USB GPT (falta .asmbin), xHCI HID en QEMU
   (solo PCH Intel real), retest bmnet en LAN fisica.
+
+## Actualizacion 2026-12-30 (cierre de iteraciones 1, 2 y suites legacy)
+
+- **Iteracion 1 CERRADA (3 modelos co-residentes en 2.9 GiB ISO)**: `ibm-granite/granite-docling-v2-2b` + `Qwen3.5-0.8B` + `CohereLabs/cohere-transcribe-2.0` corriendo simultaneamente en una RTX 3090 (`BOOT HEALTH_OK = 28–30 s`, chat `0.11–0.15 s`, ASR `2.24 s` 1 ventana / `19.98 s` 8 ventanas con `r0_delta = 0`, D7 multi-chunk `X-Audio-Reset: 1 -> 0 -> 0 -> 1` exacto, 3 endpoints en paralelo `200/200/200`, `free_pages_2mb = 11904` constante).
+- **Iteracion 2 CERRADA (Vision OCR semantico)**: `ed7d75a` corrige inyeccion en chunks de prefill (`BM_PREFILL_STEP = 128`), persistencia de `imgpos` y budget `poll_cell_short` (`100 ms`), leyendo `HELLO` (`3.4 s`) y `<strong>HELLO WORLD</strong>` (`3.7 s`) en hardware.
+- **Deuda / QoL CERRADA**: `gpumux-verify`, `test-net`, `bmnet`, `fuzz-replay` (`http_shim.asm` sincronizado con stubs P1/P2), `test_q4k_spec.py`, `test_audio_parse.py` y `unittest discover` todos en verde; template ISO unico `<= 2.9 GiB`.
+

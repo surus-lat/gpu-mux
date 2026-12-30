@@ -111,7 +111,11 @@ net_rx_ring:            resb NET_RX_DESC_CNT * 16
 net_tx_ring:            resb NET_TX_DESC_CNT * 16
 net_rx_bufs:            resb NET_RX_DESC_CNT * NET_PKT_BUF_STRIDE
 net_tx_bufs:            resb NET_TX_DESC_CNT * NET_PKT_BUF_STRIDE
-net_tcp_rx_bufs:        resb 32 * 98304   ; TCP_MAX_CONNS * TCP_RX_BUF_CAP
+%ifdef TCP_RX_BUF_CAP
+net_tcp_rx_bufs:        resb TCP_MAX_CONNS * TCP_RX_BUF_CAP
+%else
+net_tcp_rx_bufs:        resb 32 * 1114112 ; TCP_MAX_CONNS * TCP_RX_BUF_CAP
+%endif
 net_tcp_tx_bufs:        resb 32 * 16384   ; TCP_MAX_CONNS * TCP_TX_BUF_CAP
 ; --- Agent / LLM scalars ---
 agent_fam_ptr:          resq 1
@@ -174,7 +178,8 @@ mux_route_published_slot: resd 1
 seqb_valid:             resb 1
 seqb_started:           resb 1
 seqb_done:              resb 1
-resb 5
+m2_tlb_dirty:           resb 1
+resb 4
 seqb_tcb:               resq 1
 seqb_max_tokens:        resq 1
 seqb_generated:         resq 1

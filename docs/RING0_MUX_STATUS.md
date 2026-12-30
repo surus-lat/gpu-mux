@@ -110,3 +110,22 @@ make fuzz-replay     # committed libFuzzer corpus (http/json/dhcp)
   `BOOTX64_QWEN35.EFI` path (real GSP blobs, GMMU arena live,
   `mux_fb_base` publish), VFIO slot isolation on a coordinated window —
   deliberately not part of the sandbox-only M1–M3 verification.
+
+## M4 + P1/P2/P3/P4 — Hardware-verified 3-endpoint co-residency on RTX 3090 (2026-12-30)
+
+`BOOTX64_QWEN35.EFI` (`1.1 MiB`) + single `gpumux-full.iso` (`2.9 GiB`, <= 3 GiB cap) packs three distinct Q4_K GGUF architectures and GSP `610.43.02` onto one physical GA102 GPU (`24 GiB` GDDR6X):
+
+| Slot | Endpoint | Model (`model` selector) | Modality & Route | VRAM Quota | Verified Latency & Accuracy |
+|---|---|---|---|---|---|
+| `0` | `ep-granite` | `ibm-granite/granite-docling-v2-2b` | Chat + Vision OCR (`POST /v1/chat/completions`) | `1120 MiB` | `0.152 s` chat; `3.4–3.7 s` 512x512 ViT+DeepStack OCR (`HELLO`, `<strong>HELLO WORLD</strong>`) |
+| `1` | `ep-qwen` | `Qwen3.5-0.8B` | Chat (`POST /v1/chat/completions`) | `550 MiB` | `0.112 s` chat; cross-arch VRAM pointer swap + nested/segmented concurrency |
+| `2` | `ep-cohere` | `CohereLabs/cohere-transcribe-2.0` | ASR (`POST /v1/audio/transcriptions`) | `1150 MiB` | `2.240 s` (`en035.wav`), `19.983 s` (`mseb773.wav` 16.5 s / 8 windows), exact greedy transcript |
+
+### Key architectural closures
+
+- **Zero QMD L2 resubmit stalls (`r0_delta = 0`)**: `pool_begin` (`host_device.asm`) rotates QMD pushbuffer physical sub-offsets across `128 x 64 KiB = 8 MiB` (> GA102 `6 MiB` L2 cache), eliminating stale QMD fetches and `100 ms` `R00000000` resubmit stalls during dense QMD chains.
+- **GMMU TLB dirty-gating (`ga10x_m2.inc`, `slot_mux.inc`)**: `m2_tlb_dirty` tracks PTE mutations (`m2_map_pages_4k`, `m2_map_pages_2m`, `m2_or_leaf_4k`, slot mux mapping) so `m2_tlb_invalidate` fast-returns without BAR0 MMIO polling when page tables are clean.
+- **Cohere Q4_K GPU & SSE fast-path (`bm_qwen35_main.asm`)**: non-flushing QMD chaining (`coh_gemv_q`, `coh_gemv_splitk_q`, `coh_dec_gemv1_q`) once weights are cached in VRAM (`coh_wcache_done = 1`), single `M = 16384` GPU vocab GEMV in `coh_argmax_blocks`, in-place `coh_silu_launch`, hoisted RoPE table, and 4-wide SSE inner loops.
+- **Multi-hour D7 audio (`http_openai.inc`, `bm_qwen35_main.asm`)**: server-side sliding window (`W = 40000` samples = `2.5 s`, stride `33600`, `0.4 s` overlap, tail snap) plus client-side multi-chunk session accumulation controlled by `X-Audio-Reset: 1` (default, new utterance) vs `X-Audio-Reset: 0` (append with <=8-word exact boundary seam deduplication into `96 KiB` `coh_sess_ptr`).
+- **Strict OpenAI `model` routing & concurrency isolation**: unknown `model` or cross-modality mismatch (`Qwen3.5-0.8B` on `/v1/audio/transcriptions` or `CohereLabs/cohere-transcribe-2.0` on `/v1/chat/completions`) returns deterministic `HTTP 404`; `http_active_slot` is saved/restored across nested admission and `seqb` 16-token segments; `free_pages_2mb = 11904` remains invariant before and after full sequential + 3-endpoint concurrent load.
+

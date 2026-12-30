@@ -58,6 +58,7 @@
 %define FAM_LLAMA3              1
 %define FAM_GEMMA               2
 %define FAM_DEEPSEEK            3
+%define FAM_GRANITE             4
 
 ; ----------------------------------------------------------------------------
 ; Thin HAL dispatch wrappers (all SysV ABI, 100% PIC-safe via llm_ops_table)

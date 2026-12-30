@@ -777,7 +777,7 @@ verification.
   xHCI HID: el driver bindea PCHs Intel; QEMU no emula ese PCI ID
   ("USB: no xHCI controller found" aun con qemu-xhci+hub+kbd) ->
   validacion solo en HW real Intel. bmnet (SNP): bootea y anuncia
-  "Serving on port 8080" en QEMU y en VM106/LAN real, pero su DHCP
+  "Serving on port 8080" en QEMU y en <test-vm>/LAN real, pero su DHCP
   cierra OFFLINE en ambos entornos (incompatibilidad del stack SNP
   upstream con estos OVMF; el stack de red propio de gpu-mux si
   completa DHCP en los mismos entornos). USB GPT boot: requiere
@@ -823,7 +823,7 @@ verification.
 
 ## Estado 2026-12-26 (snapshot; no reescribe la historia de arriba)
 
-### Probado en hardware (RTX 3090, VM106, appliance)
+### Probado en hardware (RTX 3090, <test-vm>, appliance)
 
 - **Tres endpoints, dual-arch**: el objetivo de tres endpoints (chat
   qwen35, docling granite, audio cohere) con concurrency real está
@@ -862,7 +862,7 @@ verification.
   `gpumux-verify` verde (tiny_c + 11 http_sec + 8 http_mux OK),
   `bmnet-test` verde en QEMU (health/web UI/models/chat/stream).
 
-### Inventario de templates ISO en proxmox (clustercito, /var/lib/vz/template/iso)
+### Inventario de templates ISO en hypervisor (/var/lib/vz/template/iso)
 
 | Archivo | Tamaño | Fecha |
 |---|---|---|
@@ -886,3 +886,20 @@ Para agregar una arquitectura/modelo y servirla desde Ring-0:
 `docs/ARCH_RUNBOOK.md` (checklist preflight → budget → slice →
 verificación; lecciones duras en
 `skills/baremetal-arch-adaptation/SKILL.md`).
+
+## Cierre 2026-12-30: 3 arquitecturas co-residentes + Vision OCR + D7 multi-hora en RTX 3090
+
+- **Unico template ISO (`gpumux-full.iso`, `2.9 GiB`, cap `< 3 GiB`)**:
+  contiene `granite-docling-text-q4_k.gguf` (`1.12 GiB`) +
+  `qwen35-0.8b-q4_k_m.gguf` (`549 MiB`) + `cohere-q4_k.gguf` (`1.15 GiB`) +
+  `GSP.DAT` (`610.43.02`) + `BOOTX64_QWEN35.EFI` (`1.1 MiB`). Todos los ISOs
+  intermedios fueron purgados respetando el presupuesto `<= 3 GiB` total.
+- **Verificacion E2E en RTX 3090 (`<test-vm>`, 16 GiB RAM)**:
+  - Boot frio UEFI -> `GET /health 200` en `27.97–30.08 s`; `GET /v1/models` lista los 3 modelos; `GET /admin/status` reporta `free_pages_2mb = 11904` invariante pre y post carga.
+  - Guardas `404` verificadas: modelo desconocido en chat/ASR -> `404`, modelo ASR en chat -> `404`, modelo chat en ASR -> `404`.
+  - Chat pre-ASR, post-ASR alternado cross-arch y concurrente anidado: `ibm-granite/granite-docling-v2-2b` (`0.152 s`) y `Qwen3.5-0.8B` (`0.112 s`) responden `HTTP 200` con aislamiento de `http_active_slot` y `SLOT_MODEL`.
+  - Audio Cohere Q4_K con rotacion PA de `8 MiB` en `pool_begin` + TLB dirty-gating + QMD chaining: `en035.wav` -> `"Examination colon hip."` en `2.240 s` (`r0_delta = 0`); `mseb773.wav` (`16.5 s`, 8 ventanas en un unico POST HTTP) -> `"Examination code. colon hip ultrasound next paragraph finding slash impression colon. Normal hip ultrasound. Period."` en `19.983 s` (`r0_delta = 0`).
+  - Streaming multi-hora D7 (`X-Audio-Reset: 1 -> 0 -> 0 -> 1`): 3 fragmentos WAV solapados de `mseb773.wav` acumulan y deduplican costuras exactamente al transcript completo, y `X-Audio-Reset: 1` reinicia limpio en `2.24 s`.
+  - Carga concurrente de los 3 endpoints en paralelo (`ThreadPoolExecutor(3)`): `200 / 200 / 200` sin fugas de paginas (`free_pages_2mb = 11904`).
+- **Vision OCR cerrado (`ed7d75a`)**: `BM_PREFILL_STEP = 128` con inyeccion por solape de chunk, persistencia de `g_http_imgpos_valid`, y budget `poll_cell_short` `5 ms -> 100 ms` (evita doble aplicacion de bias/gelu/add por falso resubmit); verificado en RTX 3090 (`HELLO` en `3.4 s`, `<strong>HELLO WORLD</strong>` en `3.7 s`).
+

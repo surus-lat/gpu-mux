@@ -318,6 +318,7 @@ m2_map_pages_4k:
     dec r14
     jmp .lp
 .ok:
+    mov byte [m2_tlb_dirty],1
     mov eax,1
     jmp .out
 .fail:
@@ -363,6 +364,7 @@ m2_map_pages_2m:
     dec r14
     jmp .lp
 .ok:
+    mov byte [m2_tlb_dirty],1
     mov eax,1
     jmp .out
 .fail:
@@ -416,6 +418,7 @@ m2_or_leaf_4k:
     dec r9
     jmp .pg
 .done:
+    mov byte [m2_tlb_dirty],1
     ret
 
 ; ----------------------------------------------------------------------------
@@ -425,6 +428,9 @@ m2_or_leaf_4k:
 ; Preserves m2_params!
 ; ----------------------------------------------------------------------------
 m2_tlb_invalidate:
+    cmp byte [m2_tlb_dirty],0
+    je .done
+    mov byte [m2_tlb_dirty],0
     mfence
     mov r8,[gpu_bar0]
     mov rax,[m2_gmmu_ctx+8]             ; PD3 PA (coherent sysmem)
@@ -1280,6 +1286,7 @@ ga102_run_m2:
     jz .err18
 
     ; 5h. Invalidate GPU MMU TLB so all GMMU mappings are live!
+    mov byte [m2_tlb_dirty],1
     call m2_tlb_invalidate
     test eax,eax
     jz .err19

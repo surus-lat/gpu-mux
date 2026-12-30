@@ -1,4 +1,4 @@
-# Vision semantica — probe HW 2026-12-21 (VM106, rama feat/vision-semantic-2026-12-20)
+# Vision semantica — probe HW 2026-12-21 (<test-vm>, rama feat/vision-semantic-2026-12-20)
 
 - ISO de prueba: `gpumux-vision.iso` 2827747328 B (sha256 abajo), empaquetada en el
   clon con pack_iso.sh: text granite (arg1), EFI de la rama, GSP R610, vision (arg7).

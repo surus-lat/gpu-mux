@@ -176,12 +176,12 @@ sha256 en ambos lados. ISO completo solo si cambia layout/blob.
 Templates Proxmox: nunca >3GiB total por ISO; dejar UN template final
 gpumux-full.iso (dual) + los de prueba historicos.
 
-## 10. Verificacion HW (VM106, RTX 3090 GPU2)
+## 10. Verificacion HW (<test-vm>, RTX 3090 GPU2)
 
 Recrear EXACTO (si no, el bring-up GSP parece colgado):
-1. `qm stop 106` si corre; `qm set 106 --ide2 local:iso/<iso>,media=cdrom`
+1. `qm stop <vmid>` si corre; `qm set <vmid> --ide2 local:iso/<iso>,media=cdrom`
 2. `rm -f /root/gpumux-m4-serial.log`
-3. `qm start 106`
+3. `qm start <vmid>`
 4. Drain persistente ANTES del probe:
    `setsid python3 -u /root/serial_drain.py > /root/drain_run.log 2>&1 < /dev/null &`
    (muere al desconectar: RELANZAR tras cada stop/start; sin reader el
@@ -193,7 +193,7 @@ Criterios en orden (no saltear): dumps por stage vs host ref ->
 SINGLE correcto (~5s, texto real) -> recien entonces pair/multimodal.
 Flakes conocidos de boot ~15-20% (DMA hang, BAR0 ffffffff tras
 destroy+create, colision DHCP): reintentar mismo ISO antes de tocar codigo.
-VM100 NO se toca nunca (GPU reservada, corre con 3 GPU).
+<prod-vm> NO se toca nunca (GPU reservada, corre con 3 GPU).
 
 ## 11. Cierre del slice
 

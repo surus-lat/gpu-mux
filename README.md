@@ -162,7 +162,14 @@ Some `llm.asm` bare-metal runtimes assume one static model is loaded before `Exi
 
 ### Ring-0 implementation status
 
-Current status (**M1 control plane + M3 self-evolution**): see [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md). This includes vendored `00-engine/baremetal` NASM sources, a tagged 2 MiB slot allocator, authenticated `/admin/*` + multi-slot `/v1/*` ring-0 routing, `uasm` hot-reload apps with `#PF` / `#UD` trap recovery, and diskless `BOOTX64_GPUMUX.EFI` (OVMF-verified).
+Current status (**M0–M4 hardware-verified on physical RTX 3090, 3-endpoint co-resident UEFI appliance**): see [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md) and [`docs/MULTI_MODEL_BATCHING.md`](docs/MULTI_MODEL_BATCHING.md).
+
+- **Pure Ring-0 UEFI + SM86 SASS (`BOOTX64_QWEN35.EFI` / `BOOTX64_GPUMUX.EFI`)**: zero Linux, zero CUDA, zero `nvidia.ko`, zero libc; GSP-RM `610.43.02`, GMMU v2 tagged 2 MiB allocator (`12288` pages on 24 GiB GDDR6X), and `uasm` hot-reload with `#UD/#GP/#PF` trap recovery.
+- **3 distinct architectures co-resident on one GPU (`gpumux-full.iso`, `2.9 GiB`)**:
+  1. `ibm-granite/granite-docling-v2-2b` (`POST /v1/chat/completions`, text + ViT/DeepStack vision `image_url` OCR)
+  2. `Qwen3.5-0.8B` (`POST /v1/chat/completions`, hybrid Gated-DeltaNet + attention, cross-arch VRAM pointer swap + 16-token cooperative interleave)
+  3. `CohereLabs/cohere-transcribe-2.0` (`POST /v1/audio/transcriptions`, 48-layer conformer + 8-layer cross-attn decoder, multi-hour D7 sliding-window & `X-Audio-Reset` session streaming)
+- **Measured hardware telemetry (RTX 3090)**: cold UEFI boot to `/health 200` in `28.0–30.1 s`; pre/post-ASR chat `0.11–0.15 s`; `en035.wav` ASR in `2.24 s` and 16.5 s 8-window `mseb773.wav` in `19.98 s` (`0` QMD L2 resubmit stalls via 8 MiB PA sub-offset rotation + GMMU TLB dirty-gating); constant `free_pages_2mb = 11904` across sequential, concurrent 3-endpoint, and multi-chunk D7 workloads.
 
 ```bash
 make -C 00-engine/baremetal gpumux-verify gpumux-efi

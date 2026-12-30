@@ -79,7 +79,7 @@ GPUMUX: GA102 present, GSP bring-up done, engine launch skipped in GPUMUX_OS (no
 GPUMUX: mux_fb_base= bytes=0000383800000000
 NET: running DHCPv4...
 NET: [e1000] MAC=BC:24:11:52:DC:A9 link=UP
-NET: http://192.168.1.15:8080/  GW=192.168.1.1 (DHCP)
+NET: http://<dhcp-ip>:8080/  GW=192.168.1.1 (DHCP)
 NET: Bearer 88ea16e7a403e8e4e0955e0795ae3690
 NET: rx_pkts=258 tx_pkts=4 http_reqs=0
 m0> help

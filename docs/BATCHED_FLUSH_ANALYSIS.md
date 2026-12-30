@@ -23,7 +23,7 @@ Falsifiable prediction: making the decode timeout observable and draining it bef
 - submit_decode_and_wait: returns eax=1/0 and records dec_stale + dec_stale_seq on expiry (no silent abandon).
 - flush_graph / submit_and_wait / run_decode_pool: drain any stale in-flight submit (gpu_wait_u64 on its stamped slot/seq) before enrolling new work; clear on success.
 - Single-seq path unchanged (flags stay 0); dedicated slot +0x2010 + pre-arm kept from a9f28c9.
-## 2026-12-21 HW validation (post-fix cc8151e; test EFIs: env+392=1, RX cap 96K variant, +384 dbg variant; VM106 granite-batched ISO)
+## 2026-12-21 HW validation (post-fix cc8151e; test EFIs: env+392=1, RX cap 96K variant, +384 dbg variant; <test-vm> granite-batched ISO)
 
 - Boot A (dbg EFI): SINGLE_A 250tok wall 3.7s (guest @69.2). PAIR BMAX=250: B 200 wall 1.0s (guest "250 tok @293.9"), A 200 wall 4.1s (guest @81.0), PAIR wall 4.1s, SINGLE_C 200. No flush hangs this boot (pre-fix boot had B dt=215s + A timeout; that boot was also net-wedged, so confounded).
 - Boot B (solos): SOLO_B 200 wall 3.44s, completion_tokens=250 but only 323 chars (degenerate short tokens; completion_tokens alone is NOT a reliable token counter — always check CHARS). SOLO_A 200 wall 5.1s, 425 chars.

@@ -308,7 +308,9 @@ coh_rn_i: resd 1
 coh_rn_j: resd 1
 coh_emb_type: resd 1
 alignb 8
-alignb 8
+coh_silu_tmp: resq 1
+coh_sk_out: resq 1
+coh_gy0: resq 1
 ple_file_base: resq 1
 ple_file_end: resq 1
 ple_table_base: resq 1
@@ -536,6 +538,7 @@ gg_parse_at:
     mov byte [is_granite],0
     mov byte [is_vision],0
     mov byte [is_cohere],0
+    mov byte [kv_half],1
     mov qword [extra_tensor_count],0
     lea rdi,[arch_dense]
     call gg_equal

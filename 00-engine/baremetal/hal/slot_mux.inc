@@ -474,6 +474,7 @@ gmmu_mux_alloc_tagged:
     inc r13
     jmp .map_lp
 .map_done:
+    mov byte [rel m2_tlb_dirty],1
 .map_skip:
     cmp qword [rsp+24],-1
     je .ret_va

@@ -34,7 +34,7 @@ _start:
     mov ecx,32
     rep movsb
 .slot:
-    ; Patch req_asr's fixed-width Content-Length with the real body size
+    ; Patch req_asr / req_asr_404 fixed-width Content-Length
     mov eax,body_len
     lea rdi,[cl_digits+5]
     mov ecx,6
@@ -47,6 +47,18 @@ _start:
     dec rdi
     dec ecx
     jnz .cl_patch
+    mov eax,body_404_len
+    lea rdi,[cl_404_digits+5]
+    mov ecx,6
+.cl_404_patch:
+    xor edx,edx
+    mov esi,10
+    div esi
+    add edx,'0'
+    mov [rdi],dl
+    dec rdi
+    dec ecx
+    jnz .cl_404_patch
     mov edi,12288
     call slot_table_init
     lea rdi,[fixture_generate]
@@ -214,19 +226,46 @@ req_emb:
     db '{"model":"m1","input":"hello"}'
 req_emb_len equ $ - req_emb
 
+req_create_asr:
+    db `POST /admin/endpoints HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: application/json\r\nContent-Length: 110\r\n\r\n`
+    db '{"endpoint_id":"ep-asr","model":"cohere-asr","family":"cohere_asr","vram_quota_bytes":209715200,"ctx_max":512}'
+req_create_asr_len equ $ - req_create_asr
+req_put2:
+    db `PUT /admin/slots/2/weights HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nX-Expected-Sha256: 6bc286b1244900caf29cc27a0fc29ecfb20f09463bee621a0a23d59bb24e92c4\r\nContent-Length: 256\r\n\r\n`
+    db `GGUF`
+    times 252 db 0xAB
+req_put2_len equ $ - req_put2
+req_chat_audio_404:
+    db `POST /v1/chat/completions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: application/json\r\nContent-Length: 66\r\n\r\n`
+    db '{"model":"cohere-asr","messages":[{"role":"user","content":"hi"}]}'
+req_chat_audio_404_len equ $ - req_chat_audio_404
+
 section .data
 req_asr:
-    db `POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: multipart/form-data; boundary=bnd\r\nContent-Length: `
+    db `POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nX-Audio-Reset: 0\r\nContent-Type: multipart/form-data; boundary=bnd\r\nContent-Length: `
 cl_digits: db `000000`                ; patched at runtime with the real body size
     db `\r\n\r\n`
 wav_body:
-    db `--bnd\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n`
+    db `--bnd\r\nContent-Disposition: form-data; name="model"\r\n\r\ncohere-asr\r\n--bnd\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n`
     db 'R','I','F','F',38,0,0,0,'W','A','V','E'
     db 'f','m','t',' ',16,0,0,0,1,0,1,0,128,62,0,0,0,125,0,0,2,0,16,0
     db 'd','a','t','a',2,0,0,0,0,0
     db `\r\n--bnd--\r\n`
 req_asr_len equ $ - req_asr
 body_len equ $ - wav_body
+
+req_asr_404:
+    db `POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 10.0.0.1:8080\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\nContent-Type: multipart/form-data; boundary=bnd\r\nContent-Length: `
+cl_404_digits: db `000000`
+    db `\r\n\r\n`
+wav_body_404:
+    db `--bnd\r\nContent-Disposition: form-data; name="model"\r\n\r\nnope-asr\r\n--bnd\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n`
+    db 'R','I','F','F',38,0,0,0,'W','A','V','E'
+    db 'f','m','t',' ',16,0,0,0,1,0,1,0,128,62,0,0,0,125,0,0,2,0,16,0
+    db 'd','a','t','a',2,0,0,0,0,0
+    db `\r\n--bnd--\r\n`
+req_asr_404_len equ $ - req_asr_404
+body_404_len equ $ - wav_body_404
 section .rodata
 
 req_delete:
@@ -248,7 +287,11 @@ req_table:
     dq req_models, req_models_len
     dq req_chat, req_chat_len
     dq req_chat_404, req_chat_404_len
+    dq req_create_asr, req_create_asr_len
+    dq req_put2, req_put2_len
+    dq req_chat_audio_404, req_chat_audio_404_len
     dq req_emb, req_emb_len
+    dq req_asr_404, req_asr_404_len
     dq req_asr, req_asr_len
     dq req_chat_xep, req_chat_xep_len
     dq req_delete, req_delete_len

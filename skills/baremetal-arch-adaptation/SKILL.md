@@ -502,3 +502,28 @@ Techniques that cracked it:
   timeouts (~21 s each, boot-variant) while identical submits in
   the agent loop signal instantly; batch copies into one flush and
   gate risky paths default-off (env+392) behind the proven path.
+
+## Co-residency, QMD L2 rotation & D7 seam lessons (2026-12-30)
+
+- **QMD pushbuffer PA rotation must exceed GPU L2 capacity**: GA102 has a
+  `6 MiB` L2 cache. Recycling only 2 pushbuffer slots (`128 KiB`) causes
+  SKED to prefetch stale QMD lines on rapid `flush_graph` loops, hitting
+  `100 ms` `R00000000` resubmit timeouts (~400 stalls per 8-window ASR).
+  Rotating `pool_sel` across `128 x 64 KiB = 8 MiB` (`((rot & 63) << 21) +
+  (((rot >> 3) & 15) << 16)`) while preserving `rcx` drops runtime
+  `R00000000` stalls to `0` (`72 s -> 19.98 s` on 8-window ASR).
+- **Dirty-gate GMMU TLB invalidation**: `m2_tlb_invalidate` polls BAR0 MMIO;
+  calling it unconditionally on paths where no PTE changed wastes MMIO
+  bandwidth. Gate it on `m2_tlb_dirty` set at every PTE write site
+  (`m2_map_pages_4k`, `m2_map_pages_2m`, `m2_or_leaf_4k`, `slot_mux`).
+- **Seam deduplicator boundary checks**: in multi-window ASR accumulation,
+  reaching end-of-new-span (`rcx == seNL`) or start-of-accumulator (`rcx == 0`)
+  at the end of the `j`-th word is a valid word boundary (`je .dt_wf_end`),
+  not a mismatch; and if the entire new window matches the overlap suffix,
+  skip emitting a trailing joiner space.
+- **Caller slot preservation across nested & segmented chat**: `http_handle_chat`
+  must push/pop `[http_active_slot]` across nested admission, and `seqb` must
+  swap partner saved slot around `http_nested_begin` / `http_seqb_body` /
+  `http_nested_end` so `SLOT_MODEL` and quota accounting never bleed across
+  concurrent cross-arch requests.
+

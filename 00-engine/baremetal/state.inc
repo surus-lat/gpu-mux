@@ -165,6 +165,7 @@ m2_vram_cur:    resq 1
 m2_vram_limit:  resq 1
 m2_low_va_cur:  resq 1
 m2_high_va_cur: resq 1
+m2_tlb_dirty:   resb 1
 reserve_align 4096
 m2_gmmu_arena:  resb 512*4096
 reserve_align 4096

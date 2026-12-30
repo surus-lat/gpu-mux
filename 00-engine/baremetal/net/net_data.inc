@@ -206,6 +206,11 @@ k_boundary:      db "boundary=",0
 k_boundary_len   equ 9
 k_filename:      db "filename=",0
 k_filename_len   equ 9
+k_mp_model:      db 'name="model"',0
+k_mp_model_len   equ 12
+k_aud_m_coh:     db "CohereLabs/cohere-transcribe-2.0",0
+k_aud_m_alias:   db "cohere-asr",0
+k_aud_m_ep:      db "ep-cohere",0
 k_hdAU:          db "AU ",0
 k_dbgW1:      db "W1 ",0
 k_dbgW2:      db "W2 ",0

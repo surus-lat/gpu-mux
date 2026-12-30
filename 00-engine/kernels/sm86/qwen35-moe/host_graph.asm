@@ -260,6 +260,7 @@ section .text
     mov [%1],rax
 %endmacro
 graph_init:
+    mov qword [nlinear],0
     PARAM nlayer,'block_count'
     PARAM interval,'full_attention_interval'
     cmp qword [interval],0
@@ -404,6 +405,12 @@ graph_init:
     mov [lm_head],rax
     cmp byte [is_qwen4],0
     jne .q4_meta
+    mov byte [mtp_ready],0
+    PARAM temp,'nextn_predict_layers'
+    mov rax,[temp]
+    cmp rax,[nlayer]
+    jae bad_shape
+    sub [nlayer],rax
     REQUIRED final_norm,final_norm_name
     jmp .meta_done
 .q4_meta:
@@ -724,9 +731,9 @@ graph_alloc:
     add rax,rax
     cmp r8,rax
     cmovb r8,rax                    ; r8 = w_qkv = max(convwidth, 2*qwidth)
-    test r8,r8
-    jnz .w_qkv_ok
-    mov r8d,1
+    cmp r8,8192
+    jae .w_qkv_ok
+    mov r8d,8192                    ; >= cross-arch DeltaNet/QKV ceiling (e.g. 6144)
 .w_qkv_ok:
     mov r9,[valuewidth]
     cmp r9,[qwidth]
@@ -735,16 +742,16 @@ graph_alloc:
     cmovb r9,[keywidth]
     cmp r9,[kvwidth]
     cmovb r9,[kvwidth]              ; r9 = w_val = max(valuewidth, qwidth, keywidth, kvwidth)
-    test r9,r9
-    jnz .w_val_ok
-    mov r9d,1
+    cmp r9,4096
+    jae .w_val_ok
+    mov r9d,4096
 .w_val_ok:
     mov r10,[keywidth]
     cmp r10,[kvwidth]
     cmovb r10,[kvwidth]             ; r10 = w_key = max(keywidth, kvwidth)
-    test r10,r10
-    jnz .w_key_ok
-    mov r10d,1
+    cmp r10,2048
+    jae .w_key_ok
+    mov r10d,2048
 .w_key_ok:
     mov r11,[topk]
     test r11,r11
@@ -755,9 +762,9 @@ graph_alloc:
     imul rcx,r11
     cmp rcx,[sharedwidth]
     cmovb rcx,[sharedwidth]
-    cmp rcx,256
+    cmp rcx,8192
     jae .w_ff_ok
-    mov ecx,256                     ; >= 1024B for argmax scratch in sgate
+    mov ecx,8192                    ; >= cross-arch FFN ceiling & argmax scratch
 .w_ff_ok:                           ; rcx = w_ff
     mov rdx,[experts]
     cmp rdx,256
@@ -765,16 +772,21 @@ graph_alloc:
     mov edx,256                     ; rdx = w_exp = max(experts, 256)
 .w_exp_ok:
     mov rsi,[hvalue]
-    test rsi,rsi
-    jnz .w_hv_ok
-    mov esi,1                       ; rsi = w_hv = max(hvalue, 1)
+    cmp rsi,64
+    jae .w_hv_ok
+    mov esi,64                      ; >= cross-arch DeltaNet head ceiling
 .w_hv_ok:
+    mov r13,[dim]
+    cmp r13,2048
+    jae .w_dim_ok
+    mov r13d,2048                   ; >= cross-arch hidden-dim ceiling
+.w_dim_ok:
     ; Pass 1: compute offsets relative to 0 in R12 (stored temporarily in slot vars)
     xor r12d,r12d
-    ACT_SLOT_BYTES sx,[dim]
-    ACT_SLOT_BYTES sx_norm,[dim]
-    ACT_SLOT_BYTES sdn,[dim]
-    ACT_SLOT_BYTES srouted,[dim]
+    ACT_SLOT_BYTES sx,r13
+    ACT_SLOT_BYTES sx_norm,r13
+    ACT_SLOT_BYTES sdn,r13
+    ACT_SLOT_BYTES srouted,r13
     ACT_SLOT_BYTES sqkv,r8
     ACT_SLOT_BYTES sconv,r8
     ACT_SLOT_BYTES sz,r9
@@ -876,7 +888,17 @@ graph_alloc:
     add rax,rcx
     cmp r12,rax
     jb .layer
-    ; Cache inverse frequencies for partial RoPE.
+    call update_rope_freq
+    call clear_state
+    ; NOTE: context-1 state is allocated LAZILY on first bm_ctx_switch(1).
+    ; Eager allocation here shifted the bump-heap layout and regressed
+    ; decode ~10x on hardware (window 14) — never move it back to init.
+    ; Build the persistent graph for the initial context length.
+    jmp build_decode_graph
+
+; Recompute cached inverse frequencies for partial RoPE (called on init + cross-arch switch).
+global update_rope_freq
+update_rope_freq:
     xor ecx,ecx
 .freq:
     cvtsi2ss xmm0,ecx
@@ -902,12 +924,7 @@ graph_alloc:
     lea eax,[rcx*2]
     cmp rax,[rope_dim]
     jb .freq
-    call clear_state
-    ; NOTE: context-1 state is allocated LAZILY on first bm_ctx_switch(1).
-    ; Eager allocation here shifted the bump-heap layout and regressed
-    ; decode ~10x on hardware (window 14) — never move it back to init.
-    ; Build the persistent graph for the initial context length.
-    jmp build_decode_graph
+    ret
 
 clear_state:
     mov qword [position],0
@@ -1217,6 +1234,7 @@ bm_ctx_switch:
 .ctxsw_parsed_src:
     call gg_parse_at
     call graph_init
+    call update_rope_freq
     call tokenizer_init
     call tok_tr_refresh
     call bm_extract_gguf_meta

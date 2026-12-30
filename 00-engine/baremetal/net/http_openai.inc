@@ -1329,6 +1329,9 @@ http_handle_chat:
     push r13
     push r14
     push r15
+    sub rsp,16
+    mov eax,[http_active_slot]
+    mov [rsp+0],eax
     mov rbx,rdi                         ; tcb
     cmp qword [q35_env+384],0
     je .ent_nodbg
@@ -1374,6 +1377,8 @@ http_handle_chat:
     call http_send_simple
     jmp .done
 .route_ok:
+    cmp dword [http_active_slot],2
+    jge .route_404
 
     ; Check inference engine callback is registered
     cmp qword [http_gen_fn],0
@@ -1387,6 +1392,31 @@ http_handle_chat:
     jmp .done
 
 .have_eng:
+    ; If another generation is live on a distinct TCB, defer this request cleanly
+    ; when nested context is already occupied OR when dual-arch mode targets the
+    ; exact same LLM slot (preventing KV clobber before http_parse_chat_json).
+    cmp byte [g_http_gen_active],0
+    je .adm_parse
+    mov rax,[http_gen_req+HREQ_CB_CTX]
+    test rax,rax
+    jz .adm_parse
+    cmp rax,rbx
+    je .adm_parse
+    cmp byte [rax+TCB_STATE],TCP_CLOSED
+    je .adm_parse
+    cmp byte [g_http_nested],0
+    jne .adm_defer_tcb
+    cmp byte [g_wts2_present],0
+    je .adm_parse
+    mov eax,[http_active_slot]
+    cmp eax,[g_http_cur_slot]
+    jne .adm_parse
+.adm_defer_tcb:
+    and byte [rbx+TCB_FLAGS],~TCB_F_HTTP_DONE
+    mov byte [g_http_defer_close],1
+    xor eax,eax
+    jmp .done
+.adm_parse:
     ; Parse JSON body
     mov rdi,rsi
     mov esi,edx
@@ -1543,6 +1573,7 @@ http_handle_chat:
     jmp .done
 .nest_complete:
     call http_nested_begin
+    jmp .seqsw_done
 .nest_skip:
     cmp dword [http_active_slot],-1
     je .seqsw_done
@@ -1639,6 +1670,19 @@ http_handle_chat:
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_cmpl_0a]
     call http_buf_puts
+    cmp dword [http_active_slot],0
+    jl .cm_nonslot
+    push rdi
+    mov edi,[http_active_slot]
+    call slot_ctx_ptr
+    pop rdi
+    test rax,rax
+    jz .cm_nonslot
+    cmp byte [rax+SLOT_MODEL],0
+    je .cm_nonslot
+    lea rsi,[rax+SLOT_MODEL]
+    jmp .cm_mn
+.cm_nonslot:
 %ifdef QWEN35_ENGINE
     mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
     test rsi,rsi
@@ -1699,6 +1743,9 @@ http_handle_chat:
     mov byte [net_in_infer],0
 .fin_done:
 .done:
+    mov eax,[rsp+0]
+    mov [http_active_slot],eax
+    add rsp,16
     pop r15
     pop r14
     pop r13
@@ -1745,6 +1792,14 @@ http_audio_handle:
     push r15
     sub rsp,544                         ; [rsp] = expected closing delimiter
     cld                                 ; DF not guaranteed on handler entry
+    mov rbx,rdi                         ; tcb
+    mov r14,rsi                         ; body_ptr (headers are [r12, r14))
+    mov r15d,edx                        ; body_len
+    mov [rsp+528],r14
+    mov [rsp+536],r15
+    lea rax,[r12+9]
+    cmp r14,rax
+    jb .au_bmiss
 
     ; --- boundary= token out of the raw Content-Type header ---
     lea r13,[r14-9]                     ; last valid boundary= start (9 bytes)
@@ -1782,6 +1837,8 @@ http_audio_handle:
 .au_tend:
     sub rsi,rdi
     jz .au_bmiss                        ; empty boundary token
+    cmp rsi,256
+    ja .au_bmiss                        ; bound delimiter on stack
     mov [http_aud_bptr],rdi
     mov [http_aud_blen],rsi
 
@@ -1821,6 +1878,7 @@ http_audio_handle:
     mov byte [rdi],13
     mov byte [rdi+1],10
     mov word [rdi+2],0x2d2d
+    lea rdi,[rsp+4]
     mov rsi,[http_aud_bptr]
     mov rcx,[http_aud_blen]
     rep movsb
@@ -1846,7 +1904,118 @@ http_audio_handle:
     inc rsi
     jmp .au_dscan
 .au_dfound:
+    mov [rsp+512],rsi                   ; wav_end (before sub)
     sub rsi,r12                         ; data length (bounded by body end)
+    mov [rsp+504],rsi                   ; save wav_len
+
+    ; --- Optional multipart name="model" validation (outside [r12, wav_end)) ---
+    mov r8,[rsp+528]                    ; body_ptr
+    mov r9,[rsp+536]                    ; body_len
+    cmp r9,16
+    jb .au_model_done
+    lea r13,[r8+r9-16]
+    mov rdi,r8
+.au_mscan:
+    cmp rdi,r13
+    ja .au_model_done
+    cmp rdi,r12
+    jb .au_mchk
+    cmp rdi,[rsp+512]
+    jae .au_mchk
+    mov rdi,[rsp+512]                   ; skip binary WAV bytes
+    jmp .au_mscan
+.au_mchk:
+    lea rsi,[k_mp_model]
+    xor eax,eax
+.au_mcmp:
+    movzx edx,byte [rdi+rax]
+    cmp dl,[rsi+rax]
+    jne .au_mnext
+    inc eax
+    cmp eax,k_mp_model_len
+    jb .au_mcmp
+    ; Found name="model"; advance past CRLFCRLF to value start
+    lea rsi,[rdi+k_mp_model_len]
+    lea r13,[r8+r9-4]
+.au_mhend:
+    cmp rsi,r13
+    ja .au_bmiss
+    cmp dword [rsi],0x0a0d0a0d
+    je .au_mhfound
+    inc rsi
+    jmp .au_mhend
+.au_mhfound:
+    add rsi,4                           ; model value start
+    mov r14,rsi
+    lea r13,[r8+r9]
+    sub r13,r10                         ; r10 = closing delimiter len in [rsp]
+.au_mdscan:
+    cmp rsi,r13
+    ja .au_bmiss
+    xor ecx,ecx
+.au_mdcmp:
+    cmp rcx,r10
+    jae .au_mdfound
+    movzx eax,byte [rsi+rcx]
+    cmp al,[rsp+rcx]
+    jne .au_mdnext
+    inc rcx
+    jmp .au_mdcmp
+.au_mdnext:
+    inc rsi
+    jmp .au_mdscan
+.au_mdfound:
+    sub rsi,r14                         ; model value len
+.au_mtrim:
+    test rsi,rsi
+    jz .au_model_done                   ; empty -> treat as omitted
+    movzx eax,byte [r14+rsi-1]
+    cmp al,13
+    je .au_mtrim_dec
+    cmp al,10
+    je .au_mtrim_dec
+    cmp al,32
+    je .au_mtrim_dec
+    jmp .au_mtrim_done
+.au_mtrim_dec:
+    dec rsi
+    jmp .au_mtrim
+.au_mtrim_done:
+    mov r15d,esi
+    mov rdi,r14
+    mov esi,r15d
+    lea rdx,[k_aud_m_coh]
+    call mux_slice_eq
+    test eax,eax
+    jnz .au_model_done
+    mov rdi,r14
+    mov esi,r15d
+    lea rdx,[k_aud_m_alias]
+    call mux_slice_eq
+    test eax,eax
+    jnz .au_model_done
+    mov rdi,r14
+    mov esi,r15d
+    lea rdx,[k_aud_m_ep]
+    call mux_slice_eq
+    test eax,eax
+    jnz .au_model_done
+    mov rdi,r14
+    mov esi,r15d
+    call slot_find_by_model_slice
+    cmp rax,2
+    je .au_model_done
+    mov rdi,r14
+    mov esi,r15d
+    call slot_find_by_endpoint_slice
+    cmp rax,2
+    je .au_model_done
+    jmp .au_404
+.au_mnext:
+    inc rdi
+    jmp .au_mscan
+.au_model_done:
+    mov rsi,[rsp+504]                   ; restore wav_len
 
     ; --- WAV walk: RIFF/WAVE + fmt/data chunks ---
     cmp rsi,12
@@ -1918,22 +2087,72 @@ http_audio_handle:
     mov r13,r9                          ; sample bytes (r13 = data length)
 
     ; --- env contract: buffer VA + capacity; 503 until engine publishes ---
-    shr r9,1                            ; r9 = sample count (bytes/2)
-    mov rax,[q35_env+432]               ; ENV_AUDIO_PTR
-    test rax,rax
+    shr r9,1                            ; r9 = total sample count (bytes/2)
+    cmp qword [q35_env+432],0           ; ENV_AUDIO_PTR
+    je .au_503
+    mov rcx,[q35_env+440]               ; W = ENV_AUDIO_CAP (e.g. 40000 = 2.5s @ 16 kHz)
+    test rcx,rcx
     jz .au_503
-    cmp r9,[q35_env+440]                ; samples vs ENV_AUDIO_CAP
-    ja .au_503
+    cmp qword [q35_env+472],0           ; engine transcribe entry
+    je .au_503
+    mov rax,[rsp+520]                   ; part data payload offset
+    add rax,r12                         ; + WAV pointer = pcm_base
+    mov [rsp+0],rax                     ; [rsp+0]  = pcm_base
+    mov [rsp+8],r9                      ; [rsp+8]  = total_samples
+    mov [rsp+16],rcx                    ; [rsp+16] = W (window cap)
+    mov rdx,rcx
+    shr rdx,2                           ; fallback overlap = W/4 when W <= 8000
+    cmp rcx,8000
+    jbe .au_ov_ok
+    mov edx,6400                        ; 0.4s seam overlap at 16 kHz (D7 2.1s stride)
+.au_ov_ok:
+    mov rax,rcx
+    sub rax,rdx                         ; S = W - overlap (>= 1)
+    mov [rsp+24],rax                    ; [rsp+24] = stride S
+    mov qword [rsp+32],0                ; [rsp+32] = cur_off (samples)
+    mov byte [rsp+40],1                 ; [rsp+40] = is_first_win
+    mov byte [rsp+41],0                 ; [rsp+41] = is_last_win
+
+.au_win_loop:
+    mov r8,[rsp+8]                      ; total_samples
+    mov rcx,[rsp+16]                    ; W
+    cmp r8,rcx
+    ja .au_win_multi
+    xor edx,edx                         ; single window: win_off = 0
+    mov r9,r8                           ; win_cnt = total_samples
+    mov byte [rsp+41],1
+    jmp .au_win_have
+.au_win_multi:
+    mov rdx,[rsp+32]                    ; cur_off
+    mov rax,r8
+    sub rax,rdx                         ; rem = total_samples - cur_off
+    cmp rax,rcx
+    ja .au_win_mid
+    mov rdx,r8
+    sub rdx,rcx                         ; snap final window to [total_samples - W, total_samples)
+    mov r9,rcx
+    mov byte [rsp+41],1
+    jmp .au_win_have
+.au_win_mid:
+    mov r9,rcx
+    mov rax,[rsp+24]
+    add [rsp+32],rax                    ; cur_off += S
+.au_win_have:
+    mov rax,[rsp+0]
+    lea rsi,[rax+rdx*2]                 ; window PCM16 start
+    mov [rsp+48],rsi
     cld
-    mov rdi,rax                         ; PCM16 copy into the engine buffer
-    mov rsi,[rsp+520]                   ; part data (payload offset)
-    add rsi,r12                         ; + WAV pointer
+    mov rdi,[q35_env+432]               ; PCM16 copy into the engine buffer
     mov rcx,r9
     shl rcx,1
     rep movsb
     mov qword [q35_env+448],1           ; ENV_AUDIO_TRIG
     mov [q35_env+456],r9                ; ENV_AUDIO_CNT
-    cmp byte [http_x_reset],0           ; D7: session start marker
+    mov qword [q35_env+464],0           ; ENV_AUDIO_RESET = 0 on continuation windows
+    cmp byte [rsp+40],0
+    je .au_noreset
+    mov byte [rsp+40],0
+    cmp byte [http_x_reset],0           ; D7: window 0 obeys X-Audio-Reset (default 1)
     je .au_noreset
     mov qword [q35_env+464],1           ; ENV_AUDIO_RESET
 .au_noreset:
@@ -1945,8 +2164,7 @@ http_audio_handle:
     call hndbg_hex32
     lea rdi,[k_hdAUsp]
     call hndbg_puts
-    mov rsi,[rsp+520]
-    add rsi,r12
+    mov rsi,[rsp+48]
     xor ecx,ecx
 .au_dump:
     cmp ecx,4
@@ -1961,8 +2179,6 @@ http_audio_handle:
 
     ; --- engine transcribe call (env+472 published by cohere engine) ---
     mov rax,[q35_env+472]
-    test rax,rax
-    jz .au_503
     push rbx
     push rbp
     push r12
@@ -1976,6 +2192,8 @@ http_audio_handle:
     pop r12
     pop rbp
     pop rbx
+    cmp byte [rsp+41],0
+    je .au_win_loop
     lea rdi,[http_resp_buf]
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_aud_json0]
@@ -1991,6 +2209,14 @@ http_audio_handle:
     mov rdi,rbx
     lea rsi,[k_http_200]
     lea rdx,[k_ct_json]
+    call http_send_simple
+    jmp .au_out
+.au_404:
+    mov rdi,rbx
+    lea rsi,[k_http_404]
+    lea rdx,[k_ct_json]
+    lea rcx,[k_err_nomodel]
+    mov r8d,K_ERR_NOMODEL_LEN
     call http_send_simple
     jmp .au_out
 .au_503:
@@ -2272,11 +2498,28 @@ http_nested_begin:
     lea rdi,[nested_save_msgs]
     mov ecx,64 * 24
     rep movsb
+    mov eax,[g_http_cur_slot]
+    mov [rbx+168],rax
+    mov eax,[http_active_slot]
+    mov [rbx+176],rax
+    mov rax,[agent_fam_ptr]
+    mov [rbx+184],rax
     mov byte [g_http_nested],1
     mov qword [q35_env+352],1
+    cmp byte [g_wts2_present],0
+    je .nb_ctx1
+    mov edi,[http_active_slot]
+    cmp edi,0
+    jge .nb_sw
+.nb_ctx1:
     mov edi,1
+.nb_sw:
+    mov r8d,edi
+    cmp edi,[g_http_cur_slot]
+    je .nb_sw_done
     call llm_hal_ctx_switch
-    mov dword [g_http_cur_slot],1
+    mov [g_http_cur_slot],r8d
+.nb_sw_done:
     pop r15
     pop r14
     pop r13
@@ -2348,12 +2591,20 @@ http_nested_end:
     lea rdi,[ag_tag_buf]
     mov ecx,32
     rep movsb
+    mov rax,[rbx+184]
+    mov [agent_fam_ptr],rax
+    mov rax,[rbx+176]
+    mov [http_active_slot],eax
+    mov r8d,[rbx+168]
     mov byte [g_http_nested],0
     mov qword [q35_env+352],0
     mov byte [g_http_gen_active],1
-    xor edi,edi
+    cmp r8d,[g_http_cur_slot]
+    je .ne_sw_done
+    mov edi,r8d
     call llm_hal_ctx_switch
-    mov dword [g_http_cur_slot],0
+    mov [g_http_cur_slot],r8d
+.ne_sw_done:
     pop r15
     pop r14
     pop r13
@@ -2391,6 +2642,8 @@ http_seqb_register:
     mov qword [seqb_prompt_total],0
     mov dword [seqb_gen_len],0
     mov dword [seqb_utf8_len],0
+    mov eax,[http_active_slot]
+    mov [nested_scalars+200],rax
     call http_nested_begin
     call http_seqb_body
     call http_nested_end
@@ -2411,17 +2664,25 @@ http_seqb_segment_once:
     push r13
     push r14
     push r15
+    sub rsp,16
     cmp byte [seqb_valid],0
     je .once_ret
     cmp byte [seqb_done],0
     jne .once_ret
+    mov eax,[http_active_slot]
+    mov [rsp+0],eax
+    mov rax,[nested_scalars+200]
+    mov [http_active_slot],eax
     call http_nested_begin
     call http_seqb_body
     call http_nested_end
+    mov eax,[rsp+0]
+    mov [http_active_slot],eax
     cmp byte [seqb_done],0
     je .once_ret
     mov byte [seqb_valid],0
 .once_ret:
+    add rsp,16
     pop r15
     pop r14
     pop r13
@@ -2468,9 +2729,13 @@ http_seqb_body:
     lea rdi,[seqb_req]
     lea rsi,[http_gen_stats]
     call agent_http_generate
+    mov rax,[agent_fam_ptr]
+    mov [nested_scalars+192],rax
     mov byte [seqb_started],1
     jmp .body_collect
 .body_resume:
+    mov rax,[nested_scalars+192]
+    mov [agent_fam_ptr],rax
     mov eax,[seqb_gen_len]
     mov [http_gen_len],eax
     mov eax,[seqb_utf8_len]
@@ -2555,6 +2820,19 @@ http_seqb_finish:
     lea r14,[rdi+HTTP_RESP_BUF_CAP-4]
     lea rsi,[k_cmpl_0a]
     call http_buf_puts
+    cmp dword [http_active_slot],0
+    jl .sf_nonslot
+    push rdi
+    mov edi,[http_active_slot]
+    call slot_ctx_ptr
+    pop rdi
+    test rax,rax
+    jz .sf_nonslot
+    cmp byte [rax+SLOT_MODEL],0
+    je .sf_nonslot
+    lea rsi,[rax+SLOT_MODEL]
+    jmp .sf_mn
+.sf_nonslot:
 %ifdef QWEN35_ENGINE
     mov rsi,[llm_info_cur+LLM_INFO_NAME_PTR]
     test rsi,rsi
@@ -3183,7 +3461,7 @@ http_try_handle:
     mov dword [http_x_endpoint_len],0
     mov qword [http_x_sha_ptr],0
     mov dword [http_x_sha_len],0
-    mov byte [http_x_reset],0
+    mov byte [http_x_reset],1           ; D7: default fresh session unless X-Audio-Reset: 0
     xor ebp,ebp                         ; HTTP_SEEN_* flags
 
     mov [rsp],r12
@@ -3436,6 +3714,11 @@ http_try_handle:
     jmp .header
 .x_reset:
     mov byte [http_x_reset],1
+    cmp r10,r11
+    jae .header
+    cmp byte [r10],48                   ; "0" -> continue existing D7 accumulator
+    jne .header
+    mov byte [http_x_reset],0
     jmp .header
 
 .headers_done:

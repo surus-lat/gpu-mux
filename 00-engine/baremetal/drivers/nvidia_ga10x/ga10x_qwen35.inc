@@ -10,7 +10,7 @@
 
 %define Q35_SUPER_OFF       0x06800000          ; 104 MiB fixed superblock offset in ISO/USB
 %define Q35_ARENA_PAGES     8192                ; 32 MiB CPU arena mapped at VA 0x400000
-%define Q35_SYSPOOL_PAGES   16384               ; 64 MiB identity-mapped coherent sysmem pool
+%define Q35_SYSPOOL_PAGES   49152               ; 192 MiB identity-mapped coherent sysmem pool
 %define Q35_READ_CHUNK      (2 * 1024 * 1024)   ; 2 MiB BlockIO chunks (safe for real UEFI USB xHCI)
 
 ; ----------------------------------------------------------------------------

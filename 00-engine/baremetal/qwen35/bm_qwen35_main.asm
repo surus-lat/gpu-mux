@@ -292,6 +292,15 @@ bm_qwen35_entry:
     ; Auto-size max_seq (64K -> 32K -> 16K -> 8K -> 4K -> 2K) to exact free VRAM!
     mov rax,[bm_env_ptr]
     mov rbx,[rax+ENV_VRAM_FREE]
+    mov rdx,[rax+408]                   ; reserve VRAM for co-resident Cohere weight cache
+    add rdx,[rax+248]                   ; + secondary slot weights if present
+    cmp rbx,rdx
+    jbe .bm_vram_res_zero
+    sub rbx,rdx
+    jmp .bm_vram_res_ok
+.bm_vram_res_zero:
+    xor ebx,ebx
+.bm_vram_res_ok:
     mov rcx,[data_bytes]
     add rcx,260*1024*1024               ; activations + DeltaNet + alignment headroom
     cmp byte [is_qwen4],0
@@ -42893,14 +42902,24 @@ section .text
 ; Q8 cohere files stay on the Q8 gemv path; requantized Q4_K files flip it.
 coh_gq4_scan:
     mov dword [coh_gq4],0
-    mov r14,[tensor_count]
-    lea r15,[tensor_index]
+    cmp byte [coh_mode],0
+    je .cg4_main
+    mov rcx,[shadow_tc]
+    lea rdx,[shadow_index]
+    jmp .cg4_chk
+.cg4_main:
+    mov rcx,[tensor_count]
+    lea rdx,[tensor_index]
+.cg4_chk:
+    test rcx,rcx
+    jz .cg4_ret
 .cg4_lp:
-    cmp dword [r15+tensor.type],12
+    cmp dword [rdx+tensor.type],12
     je .cg4_hit
-    add r15,tensor_size
-    dec r14
+    add rdx,tensor_size
+    dec rcx
     jnz .cg4_lp
+.cg4_ret:
     ret
 .cg4_hit:
     mov dword [coh_gq4],1
@@ -43035,6 +43054,8 @@ coh_cores_setup:
     mov [coh_tw_ptr],rax
     mov rax,[data_base]
     mov [shadow_data_base],rax
+    mov rax,[data_bytes]
+    mov [shadow_data_bytes],rax
     call coh_tok_build_offsets
     mov rcx,[tensor_count]
     imul rcx,tensor_size
@@ -43116,7 +43137,9 @@ coh_cores_setup:
 coh_cores_entry:
     mov byte [coh_mode],1
     call coh_gq4_scan
-    jmp coh_transcribe_entry
+    call coh_transcribe_entry
+    mov byte [coh_mode],0
+    ret
 
 coh_transcribe_entry:
     ; ---- D7: X-Audio-Reset (env+368) -> fresh accumulator ----
@@ -43595,7 +43618,7 @@ coh_transcribe_entry:
     cmp dword [coh_inited],1
     je .ss_init_done
     cmp byte [main_gpu_up],0
-    jne .ss_wc_skip
+    jne .ss_wc_chk
     call gpu_init
     test rax,rax
     js fail_gpu
@@ -43607,6 +43630,18 @@ coh_transcribe_entry:
     mov esi,2|8|16
     call alloc_checked
     mov [qmd_pool],rax
+    mov r13,rax
+    mov rbx,0x400000000
+    xor r14d,r14d
+.ss_map_win:
+    mov r12,r14
+    shl r12,21
+    add r12,rbx
+    call map_slot
+    inc r14d
+    cmp r14d,64
+    jb .ss_map_win
+    mov qword [fls_cell_off],0x2010
     mov edi,2<<20
     mov esi,2|8|16
     call alloc_checked
@@ -43627,52 +43662,46 @@ coh_transcribe_entry:
     mov esi,2|16
     call alloc_checked
     mov [stage],rax
-    ; ---- D7 weight cache: stage every tensor once into VRAM, reuse ----
-    ; (loop state in BSS: gpu_dma_copy is an env shim, clobbers unknown)
-    ; Gate: env+400 (Cohere co-resid slot) != 0 or env+504 (standalone
-    ; cohere-only boot flag) != 0 enables cache; else per-call staging.
-    mov rax,[bm_env_ptr]
-    cmp qword [rax+400],0
-    jne .ss_wc_on
-    cmp qword [rax+504],0
-    je .ss_wc_skip
-.ss_wc_on:
-    mov rdi,[data_bytes]
-    add rdi,4096
+.ss_wc_chk:
+    ; ---- D7 weight cache: contiguous <=16 MiB DMA upload so wcache_base+tensor.offset is exact ----
+    cmp byte [coh_mode],0
+    je .ss_wc_src_main
+    mov r12,[shadow_data_base]
+    mov r13,[shadow_data_bytes]
+    jmp .ss_wc_src_ok
+.ss_wc_src_main:
+    mov r12,[data_base]
+    mov r13,[data_bytes]
+.ss_wc_src_ok:
+    test r12,r12
+    jz .ss_wc_skip
+    test r13,r13
+    jz .ss_wc_skip
+    lea rdi,[r13+4096]
     xor esi,esi
     call alloc_checked
     mov [coh_wcache_base],rax
     mov [coh_wc_cur],rax
-    lea r12,[tensor_index]
     mov [coh_wc_p],r12
-    mov rax,[tensor_count]
-    mov [coh_wc_n],rax
+    mov [coh_wc_n],r13
 .ss_wc_lp:
-    mov r12,[coh_wc_p]
-    mov r14,[coh_wc_n]
-    test r14,r14
-    jz .ss_wc_done
-    mov rdx,[r12+tensor.bytes]
+    mov rdx,[coh_wc_n]
     test rdx,rdx
-    jz .ss_wc_next
-    cmp rdx,16777216                     ; stage is 16 MiB; bigger tensors
-    ja .ss_wc_next                        ; (token_embd) are RAM-read, skip
-    mov rsi,[r12+tensor.offset]
-    add rsi,[data_base]
+    jz .ss_wc_done
+    mov ecx,16777216
+    cmp rdx,rcx
+    cmova rdx,rcx
+    mov r13,rdx
     mov rdi,[stage]
+    mov rsi,[coh_wc_p]
     call stream_to_gpu
     mov rdi,[coh_wc_cur]
     mov rsi,[stage]
-    mov rdx,[r12+tensor.bytes]
+    mov rdx,r13
     call gpu_dma_copy
-    mov rax,[r12+tensor.bytes]
-    add rax,255
-    and rax,-256
-    add [coh_wc_cur],rax
-.ss_wc_next:
-    add r12,tensor_size
-    mov [coh_wc_p],r12
-    dec qword [coh_wc_n]
+    add [coh_wc_cur],r13
+    add [coh_wc_p],r13
+    sub [coh_wc_n],r13
     jmp .ss_wc_lp
 .ss_wc_done:
     mov dword [coh_wcache_done],1
@@ -43771,7 +43800,9 @@ coh_transcribe_entry:
     lea rdi,[k_coh_outw]
     call coh_stage_w
     mov [coh_w_out],rax
-    ; audio/text buffers + env publish (first init only)
+    ; audio/text buffers + env publish (standalone boot only; coh_cores_setup owns co-resident buffers)
+    cmp byte [main_gpu_up],0
+    jne .ss_init_done
     mov rdi,80000
     mov esi,2|8|16
     call alloc_checked
@@ -44665,8 +44696,27 @@ coh_transcribe_entry:
     mov dword [coh_inited],1
 .d2_init_done:
     lea rdi,[k_coh_embw]
-    call coh_ram_ptr
-    mov [coh_emb_ram],rax
+    call gg_tensor
+    mov ecx,[rax+tensor.type]
+    mov [coh_emb_type],ecx
+    mov rdx,[rax+tensor.offset]
+    xor ecx,ecx
+    cmp dword [coh_wcache_done],1
+    jne .d2_no_evram
+    mov rcx,[coh_wcache_base]
+    test rcx,rcx
+    jz .d2_no_evram
+    add rcx,rdx
+.d2_no_evram:
+    mov [coh_emb_vram],rcx
+    cmp byte [coh_mode],0
+    je .d2_emb_main
+    add rdx,[shadow_data_base]
+    jmp .d2_emb_set
+.d2_emb_main:
+    add rdx,[data_base]
+.d2_emb_set:
+    mov [coh_emb_ram],rdx
     ; cross KV precompute all layers
     mov dword [coh_dec_j],0
 .ss_xkv_lp:
@@ -44847,12 +44897,7 @@ coh_transcribe_entry:
     hlt
     jmp .coh_halt
 coh_enc_block:
-    ; ================= encoder block0 chunk1: FF1 =================
-    mov al,'5'
-    call bm_emit_ser
-    mov al,'6'
-    call bm_emit_ser
-    ; rmsnorm_ff1: enc -> bufT
+    ; ================= encoder block chunk1: FF1 =================
     mov rax,[coh_enc_ptr]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -44864,23 +44909,7 @@ coh_enc_block:
     mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
-    mov al,'7'
-    call bm_emit_ser
-    mov al,'R'
-    call bm_emit_ser
-    mov al,'1'
-    call bm_emit_ser
-    mov r12,[coh_bufT]
-    xor ecx,ecx
-.ss_dR1:
-    cmp ecx,8
-    jae .ss_dR1_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dR1
-.ss_dR1_done:
-    ; gate GEMV splitk: bufT -> bufP [13][3840]
+    ; gate GEMV splitk: bufT -> bufP [Tv][3840]
     lea rsi,[k_suf_ff1gw]
     call coh_stage_named_into
     mov [coh_gw],rax
@@ -44893,8 +44922,6 @@ coh_enc_block:
     mov eax,[coh_Tv]
     mov [coh_gbatch],eax
     call coh_gemv_splitk
-    mov al,'8'
-    call bm_emit_ser
     ; up GEMV splitk: bufT -> coh_ff2
     lea rsi,[k_suf_ff1uw]
     call coh_stage_named_into
@@ -44908,22 +44935,6 @@ coh_enc_block:
     mov eax,[coh_Tv]
     mov [coh_gbatch],eax
     call coh_gemv_splitk
-    mov al,'G'
-    call bm_emit_ser
-    mov al,'A'
-    call bm_emit_ser
-    mov r12,[coh_bufP]
-    xor ecx,ecx
-.ss_dGA:
-    cmp ecx,8
-    jae .ss_dGA_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dGA
-.ss_dGA_done:
-    mov al,'9'
-    call bm_emit_ser
     ; bias gate
     mov rax,[coh_bufP]
     mov [coh_gy],rax
@@ -44936,20 +44947,6 @@ coh_enc_block:
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
     call coh_bias_mask
-    mov al,'U'
-    call bm_emit_ser
-    mov al,'A'
-    call bm_emit_ser
-    mov r12,[coh_ff2_ptr]
-    xor ecx,ecx
-.ss_dUA:
-    cmp ecx,8
-    jae .ss_dUA_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dUA
-.ss_dUA_done:
     ; bias up
     mov rax,[coh_ff2_ptr]
     mov [coh_gy],rax
@@ -44962,31 +44959,13 @@ coh_enc_block:
     mov dword [coh_bstride],3840
     mov dword [coh_mask_from],0xffffffff
     call coh_bias_mask
-    mov al,':'
-    call bm_emit_ser
     ; silu gate (bufP) in-place
     mov rdi,[coh_bufP]
     mov esi,3840
     mov edx,3840
     mov ecx,[coh_Tv]
     call coh_silu_launch
-    mov al,';'
-    call bm_emit_ser
-    mov al,'G'
-    call bm_emit_ser
-    mov al,'9'
-    call bm_emit_ser
-    mov r12,[coh_bufP]
-    xor ecx,ecx
-.ss_dG9:
-    cmp ecx,8
-    jae .ss_dG9_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dG9
-.ss_dG9_done:
-    ; mul: bufP *= coh_ff2 (scalar CPU loop, no calls inside)
+    ; mul: bufP *= coh_ff2
     mov r12,[coh_bufP]
     mov r13,[coh_ff2_ptr]
     imul ecx,[coh_Tv],3840
@@ -44998,28 +44977,10 @@ coh_enc_block:
     add r13,4
     dec ecx
     jnz .ss_mul_lp
-    mov al,'<'
-    call bm_emit_ser
-    mov al,'M'
-    call bm_emit_ser
-    mov al,'9'
-    call bm_emit_ser
-    mov r12,[coh_bufP]
-    xor ecx,ecx
-.ss_dM9:
-    cmp ecx,8
-    jae .ss_dM9_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dM9
-.ss_dM9_done:
-    ; down GEMV splitk: bufP -> bufT [13][1280]
+    ; down GEMV splitk: bufP -> bufT [Tv][1280]
     lea rsi,[k_suf_ff1dw]
     call coh_stage_named_into
     mov [coh_gw],rax
-    mov al,0x57
-    call bm_emit_ser
     mov rax,[coh_bufP]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -45029,8 +44990,6 @@ coh_enc_block:
     mov eax,[coh_Tv]
     mov [coh_gbatch],eax
     call coh_gemv_splitk
-    mov al,'='
-    call bm_emit_ser
     ; bias down
     mov rax,[coh_bufT]
     mov [coh_gy],rax
@@ -45043,22 +45002,6 @@ coh_enc_block:
     mov dword [coh_bstride],1280
     mov dword [coh_mask_from],0xffffffff
     call coh_bias_mask
-    mov al,'>'
-    call bm_emit_ser
-    mov al,'D'
-    call bm_emit_ser
-    mov al,'9'
-    call bm_emit_ser
-    mov r12,[coh_bufT]
-    xor ecx,ecx
-.ss_dD9:
-    cmp ecx,8
-    jae .ss_dD9_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dD9
-.ss_dD9_done:
     ; residual: coh_enc += 0.5 * bufT
     mov r12,[coh_enc_ptr]
     mov r13,[coh_bufT]
@@ -45073,23 +45016,7 @@ coh_enc_block:
     add r13,4
     dec ecx
     jnz .ss_res_lp
-    ; dump E1
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'1'
-    call bm_emit_ser
-    mov r12,[coh_enc_ptr]
-    xor ecx,ecx
-.ss_de1:
-    cmp ecx,8
-    jae .ss_de1_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_de1
-.ss_de1_done:
-    ; ================= encoder block0 chunk2: attention =================
-    ; rmsnorm_attn: enc -> bufT
+    ; ================= encoder block chunk2: attention =================
     mov rax,[coh_enc_ptr]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -45101,21 +45028,6 @@ coh_enc_block:
     mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
-    mov al,'N'
-    call bm_emit_ser
-    mov al,'B'
-    call bm_emit_ser
-    mov r12,[coh_bufT]
-    xor ecx,ecx
-.ss_dNB:
-    cmp ecx,8
-    jae .ss_dNB_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dNB
-.ss_dNB_done:
-    ; stage attn weights
     ; Q GEMV
     lea rsi,[k_suf_attqw]
     call coh_stage_named_into
@@ -45155,83 +45067,25 @@ coh_enc_block:
     mov eax,[coh_Tv]
     mov [coh_gbatch],eax
     call coh_gemv_splitk
-    mov al,'Q'
-    call bm_emit_ser
-    mov al,'B'
-    call bm_emit_ser
-    mov r12,[coh_q_ptr]
-    xor ecx,ecx
-.ss_dQB:
-    cmp ecx,8
-    jae .ss_dQB_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dQB
-.ss_dQB_done:
-    ; qknorm Q
+    ; qknorm Q & K
     lea rsi,[k_suf_qnormw]
     call coh_ram_named
     mov rsi,rax
     mov rdi,[coh_q_ptr]
     call coh_qknorm
-    ; qknorm K
     lea rsi,[k_suf_knormw]
     call coh_ram_named
     mov rsi,rax
     mov rdi,[coh_k_ptr]
     call coh_qknorm
-    mov al,'Q'
-    call bm_emit_ser
-    mov al,'A'
-    call bm_emit_ser
-    mov r12,[coh_q_ptr]
-    xor ecx,ecx
-.ss_dQA:
-    cmp ecx,8
-    jae .ss_dQA_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dQA
-.ss_dQA_done:
     ; rope tables + apply
     call coh_rope_tables
     mov rdi,[coh_q_ptr]
     call coh_rope_apply
     mov rdi,[coh_k_ptr]
     call coh_rope_apply
-    mov al,'Q'
-    call bm_emit_ser
-    mov al,'R'
-    call bm_emit_ser
-    mov r12,[coh_q_ptr]
-    add r12,5120
-    xor ecx,ecx
-.ss_dQR:
-    cmp ecx,8
-    jae .ss_dQR_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dQR
-.ss_dQR_done:
     ; attention CPU
     call coh_attn_compute
-    mov al,'T'
-    call bm_emit_ser
-    mov al,'A'
-    call bm_emit_ser
-    mov r12,[coh_att_ptr]
-    xor ecx,ecx
-.ss_dTA:
-    cmp ecx,8
-    jae .ss_dTA_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dTA
-.ss_dTA_done:
     ; o GEMV: att -> bufT
     lea rsi,[k_suf_attow]
     call coh_stage_named_into
@@ -45269,23 +45123,7 @@ coh_enc_block:
     add r13,4
     dec ecx
     jnz .ss_res2_lp
-    ; dump E2
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'2'
-    call bm_emit_ser
-    mov r12,[coh_enc_ptr]
-    xor ecx,ecx
-.ss_dE2:
-    cmp ecx,8
-    jae .ss_dE2_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dE2
-.ss_dE2_done:
-    ; ================= encoder block0 chunk3: conv module =================
-    ; rmsnorm_conv: enc -> bufT
+    ; ================= encoder block chunk3: conv module =================
     mov rax,[coh_enc_ptr]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -45297,15 +45135,13 @@ coh_enc_block:
     mov [coh_brows],eax
     mov dword [coh_bcols],1280
     call coh_rmsnorm
-    ; stage pw1/pw2
-    ; dw + dwbias RAM ptrs
     lea rsi,[k_suf_dww]
     call coh_ram_named
     mov [coh_dw_ptr],rax
     lea rsi,[k_suf_dwb]
     call coh_ram_named
     mov [coh_dwb_ptr],rax
-    ; pw1 GEMV: bufT -> coh_pw [13][2560]
+    ; pw1 GEMV: bufT -> coh_pw [Tv][2560]
     lea rsi,[k_suf_epw1w]
     call coh_stage_named_into
     mov [coh_gw],rax
@@ -45330,53 +45166,9 @@ coh_enc_block:
     mov dword [coh_bstride],2560
     mov dword [coh_mask_from],0xffffffff
     call coh_bias_mask
-    mov al,'P'
-    call bm_emit_ser
-    mov al,'W'
-    call bm_emit_ser
-    mov r12,[coh_pw_ptr]
-    xor ecx,ecx
-.ss_dPW:
-    cmp ecx,8
-    jae .ss_dPW_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dPW
-.ss_dPW_done:
-    ; GLU
+    ; GLU + dw conv9 + silu
     call coh_glu
-    mov al,'G'
-    call bm_emit_ser
-    mov al,'L'
-    call bm_emit_ser
-    mov r12,[coh_glu_ptr]
-    xor ecx,ecx
-.ss_dGL:
-    cmp ecx,8
-    jae .ss_dGL_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dGL
-.ss_dGL_done:
-    ; dw conv9 + bias (CPU)
     call coh_dwconv9
-    mov al,'D'
-    call bm_emit_ser
-    mov al,'W'
-    call bm_emit_ser
-    mov r12,[coh_conv_ptr]
-    xor ecx,ecx
-.ss_dDW:
-    cmp ecx,8
-    jae .ss_dDW_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dDW
-.ss_dDW_done:
-    ; silu conv in-place (GPU)
     mov rdi,[coh_conv_ptr]
     mov esi,1280
     mov edx,1280
@@ -45419,22 +45211,7 @@ coh_enc_block:
     add r13,4
     dec ecx
     jnz .ss_res3_lp
-    ; dump E3
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'3'
-    call bm_emit_ser
-    mov r12,[coh_enc_ptr]
-    xor ecx,ecx
-.ss_dE3:
-    cmp ecx,8
-    jae .ss_dE3_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dE3
-.ss_dE3_done:
-    ; ================= encoder block0 chunk4: FF2 =================
+    ; ================= encoder block chunk4: FF2 =================
     mov rax,[coh_enc_ptr]
     mov [coh_gx],rax
     mov rax,[coh_bufT]
@@ -45544,37 +45321,6 @@ coh_enc_block:
     add r13,4
     dec ecx
     jnz .ss_res4_lp
-    ; dump E4 row0
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'4'
-    call bm_emit_ser
-    mov r12,[coh_enc_ptr]
-    xor ecx,ecx
-.ss_dE4:
-    cmp ecx,8
-    jae .ss_dE4_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dE4
-.ss_dE4_done:
-    ; dump E5 row12
-    mov al,'E'
-    call bm_emit_ser
-    mov al,'5'
-    call bm_emit_ser
-    mov r12,[coh_enc_ptr]
-    add r12,12*1280*4
-    xor ecx,ecx
-.ss_dE5:
-    cmp ecx,8
-    jae .ss_dE5_done
-    mov eax,[r12+rcx*4]
-    call eng_hex32
-    inc ecx
-    jmp .ss_dE5
-.ss_dE5_done:
     ret
 
 ; ---- coh_ram_ptr(rdi=name) -> rax = RAM data ptr of tensor ----
@@ -45992,6 +45738,7 @@ coh_dwconv:
 coh_gemv_splitk:
     push r12
     push r13
+    push r14
     mov rax,[coh_gw]
     mov [coh_gw0],rax
     mov rax,[coh_gx]
@@ -46095,18 +45842,13 @@ coh_gemv_splitk:
 .sk_f0:
     mov dword [coh_gflags],0
 .sk_call:
-    mov al,0x4b
-    call bm_emit_ser
-    mov eax,[coh_gk]
-    call eng_hex32
-    mov eax,[coh_gk_stride]
-    call eng_hex32
     call coh_gemv
     inc dword [coh_sk_s]
     jmp .sk_lp
 .sk_done:
     mov dword [coh_gflags],0
     mov dword [coh_gk_stride],0
+    pop r14
     pop r13
     pop r12
     ret
@@ -46664,9 +46406,12 @@ coh_build_name:
     xor edx,edx
     mov ecx,10
     div ecx
+    test eax,eax
+    jz .bn_low
     add al,48
     mov [rdi],al
     inc rdi
+.bn_low:
     add dl,48
     mov [rdi],dl
     inc rdi
@@ -46842,6 +46587,8 @@ coh_ram_dec:
 coh_qknorm128_1row:
     push r12
     push r13
+    push r14
+    push r15
     push rbx
     mov r12,rdi
     mov r13,rsi
@@ -46885,6 +46632,8 @@ coh_qknorm128_1row:
     jmp .qk1_h
 .qk1_done:
     pop rbx
+    pop r15
+    pop r14
     pop r13
     pop r12
     ret
@@ -46893,6 +46642,7 @@ coh_qknorm128_1row:
 coh_rope128:
     push r12
     push r13
+    push r14
     push r15
     mov r12,rdi
     mov r13d,edx
@@ -46958,51 +46708,32 @@ coh_rope128:
     jmp .rp128_h
 .rp128_done:
     pop r15
+    pop r14
     pop r13
     pop r12
     ret
 
-; ---- coh_emb_lookup(edi=token): dequant token_embd row -> coh_dec_x ----
-coh_emb_lookup:
-    push r12
-    push r13
-    push r14
-    push r15
-    mov r12,[coh_emb_ram]
-    mov eax,edi
-    imul eax,1088
-    add r12,rax
-    mov dword [coh_emb_b],0
-.el_b:
-    mov eax,[coh_emb_b]
-    cmp eax,32
-    jae .el_done
-    imul eax,34
-    lea r14,[r12+rax]
-    movzx eax,word [r14]
+; ---- coh_fp16_to_xmm0(eax=u16) -> xmm0=f32 (clobbers eax,ecx,edx) ----
+coh_fp16_to_xmm0:
     mov edx,eax
     mov ecx,eax
     shr ecx,10
     and ecx,0x1f
     test ecx,ecx
-    jnz .el_exp_ok
-    ; f16 subnormal/zero: value = sign * (m/1024) * 2^-14 = sign*m*2^-24
+    jnz .f16_norm
     mov eax,edx
     and eax,0x3ff
     test eax,eax
-    jz .el_zero
-    cvtsi2ss xmm1,eax
-    mulss xmm1,[k_coh_2m24]
-    mov eax,edx
-    shr eax,15
-    and eax,1
-    test eax,eax
-    jz .el_scale_ok
-    xorps xmm1,[k_coh_signmask]
-    jmp .el_scale_ok
-.el_exp_ok:
+    jz .f16_zero
+    cvtsi2ss xmm0,eax
+    mulss xmm0,[k_coh_2m24]
+    test edx,0x8000
+    jz .f16_ret
+    xorps xmm0,[k_coh_signmask]
+    ret
+.f16_norm:
     cmp ecx,31
-    jae .el_zero
+    jae .f16_zero
     add ecx,112
     shl ecx,23
     mov eax,edx
@@ -47010,40 +46741,168 @@ coh_emb_lookup:
     shl eax,13
     or eax,ecx
     mov ecx,edx
-    shr ecx,15
-    and ecx,1
-    shl ecx,31
+    and ecx,0x8000
+    shl ecx,16
     or eax,ecx
-    movd xmm1,eax
-    jmp .el_scale_ok
-.el_zero:
-    xorps xmm1,xmm1
-.el_scale_ok:
-    mov dword [coh_emb_k],0
+    movd xmm0,eax
+    ret
+.f16_zero:
+    xorps xmm0,xmm0
+.f16_ret:
+    ret
+
+; ---- coh_emb_lookup(edi=token): dequant token_embd row -> coh_dec_x ----
+coh_emb_lookup:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    cmp dword [coh_emb_type],12
+    je .el_q4k
+    mov r12,[coh_emb_ram]
+    mov eax,edi
+    imul rax,1088
+    add r12,rax
+    mov r13,[coh_dec_x_ptr]
+    xor ebx,ebx
+.el_b:
+    cmp ebx,32
+    jae .el_done
+    imul eax,ebx,34
+    lea r14,[r12+rax]
+    movzx eax,word [r14]
+    call coh_fp16_to_xmm0
+    movaps xmm1,xmm0
+    xor ecx,ecx
 .el_k:
-    mov ecx,[coh_emb_k]
     cmp ecx,32
     jae .el_next_b
-    mov edx,ecx
-    add edx,2
-    movsx eax,byte [r14+rdx]
+    movsx eax,byte [r14+rcx+2]
     cvtsi2ss xmm0,eax
     mulss xmm0,xmm1
-    mov eax,[coh_emb_b]
+    mov eax,ebx
     shl eax,5
     add eax,ecx
-    mov r13,[coh_dec_x_ptr]
     movss [r13+rax*4],xmm0
-    inc dword [coh_emb_k]
+    inc ecx
     jmp .el_k
 .el_next_b:
-    inc dword [coh_emb_b]
+    inc ebx
     jmp .el_b
+
+.el_q4k:
+    sub rsp,16                          ; [rsp+0..7]=sc[8], [rsp+8..15]=m[8]
+    mov r12,[coh_emb_ram]
+    mov eax,edi
+    imul rax,576                        ; 4 * 144 B per 1024-dim row
+    add r12,rax
+    mov r13,[coh_dec_x_ptr]
+    xor ebx,ebx                         ; super-block 0..3
+.el_q4_sb:
+    cmp ebx,4
+    jae .el_q4_done
+    imul eax,ebx,144
+    lea r14,[r12+rax]
+    movzx eax,word [r14]
+    call coh_fp16_to_xmm0
+    movaps xmm4,xmm0                    ; d
+    movzx eax,word [r14+2]
+    call coh_fp16_to_xmm0
+    movaps xmm5,xmm0                    ; dmin
+    xor ecx,ecx
+.el_q4_sc:
+    cmp ecx,4
+    jae .el_q4_sc_done
+    movzx eax,byte [r14+4+rcx]
+    mov edx,eax
+    and edx,63
+    mov [rsp+rcx],dl
+    shr eax,6
+    shl eax,4
+    movzx edx,byte [r14+12+rcx]
+    and edx,0x0f
+    or eax,edx
+    mov [rsp+4+rcx],al
+    movzx eax,byte [r14+8+rcx]
+    mov edx,eax
+    and edx,63
+    mov [rsp+8+rcx],dl
+    shr eax,6
+    shl eax,4
+    movzx edx,byte [r14+12+rcx]
+    shr edx,4
+    or eax,edx
+    mov [rsp+12+rcx],al
+    inc ecx
+    jmp .el_q4_sc
+.el_q4_sc_done:
+    mov eax,ebx
+    shl eax,10                          ; ebx * 256 * 4 bytes
+    lea r15,[r13+rax]
+    xor r8d,r8d                         ; group 0..3 (64 elems each)
+.el_q4_grp:
+    cmp r8d,4
+    jae .el_q4_next_sb
+    lea eax,[r8*2]
+    movzx edx,byte [rsp+rax]
+    cvtsi2ss xmm2,edx
+    mulss xmm2,xmm4                     ; d * sc[2*g]
+    movzx edx,byte [rsp+8+rax]
+    cvtsi2ss xmm3,edx
+    mulss xmm3,xmm5                     ; dmin * m[2*g]
+    mov edx,r8d
+    shl edx,5
+    lea rsi,[r14+16+rdx]                ; qs + g*32
+    mov edx,r8d
+    shl edx,8
+    lea rdi,[r15+rdx]                   ; out_sb + g*256B
+    xor ecx,ecx
+.el_q4_lo:
+    cmp ecx,32
+    jae .el_q4_hi_prep
+    movzx eax,byte [rsi+rcx]
+    and eax,0x0f
+    cvtsi2ss xmm0,eax
+    mulss xmm0,xmm2
+    subss xmm0,xmm3
+    movss [rdi+rcx*4],xmm0
+    inc ecx
+    jmp .el_q4_lo
+.el_q4_hi_prep:
+    lea eax,[r8*2+1]
+    movzx edx,byte [rsp+rax]
+    cvtsi2ss xmm2,edx
+    mulss xmm2,xmm4                     ; d * sc[2*g+1]
+    movzx edx,byte [rsp+8+rax]
+    cvtsi2ss xmm3,edx
+    mulss xmm3,xmm5                     ; dmin * m[2*g+1]
+    xor ecx,ecx
+.el_q4_hi:
+    cmp ecx,32
+    jae .el_q4_next_grp
+    movzx eax,byte [rsi+rcx]
+    shr eax,4
+    cvtsi2ss xmm0,eax
+    mulss xmm0,xmm2
+    subss xmm0,xmm3
+    movss [rdi+128+rcx*4],xmm0
+    inc ecx
+    jmp .el_q4_hi
+.el_q4_next_grp:
+    inc r8d
+    jmp .el_q4_grp
+.el_q4_next_sb:
+    inc ebx
+    jmp .el_q4_sb
+.el_q4_done:
+    add rsp,16
 .el_done:
     pop r15
     pop r14
     pop r13
     pop r12
+    pop rbx
     ret
 
 ; ---- coh_attn_apply: generic single-query attention -> coh_datt ----
@@ -47440,7 +47299,18 @@ coh_dec_layer:
 
 ; ---- coh_argmax_blocks: dx=final-normed hidden -> coh_amaxid ----
 coh_argmax_blocks:
+    push rbx
     push r12
+    push r13
+    mov ebx,[coh_gq4]                   ; save coh_gq4 across vocab GEMV
+    xor eax,eax
+    mov r13d,1088
+    cmp dword [coh_emb_type],12
+    jne .amb_type_ok
+    mov eax,1
+    mov r13d,576
+.amb_type_ok:
+    mov [coh_gq4],eax
     movss xmm0,[k_coh_neginf]
     movss [coh_amax],xmm0
     mov dword [coh_amaxid],0
@@ -47449,20 +47319,30 @@ coh_argmax_blocks:
     mov eax,[coh_amb]
     cmp eax,16384
     jae .amb_done
+    imul rax,r13
+    mov rcx,[coh_emb_vram]
+    test rcx,rcx
+    jz .amb_stage_ram
+    add rax,rcx
+    mov [coh_gw],rax
+    jmp .amb_launch
+.amb_stage_ram:
     mov r12,[coh_emb_ram]
-    imul eax,1088
     add r12,rax
+    mov rdx,r13
+    shl rdx,10                          ; 1024 * row_bytes
     mov rdi,[stage]
     mov rsi,r12
-    mov rdx,1024*1088
     call stream_to_gpu
+    mov rdx,r13
+    shl rdx,10
     mov rdi,[coh_wbig_ptr]
     mov rsi,[stage]
-    mov rdx,1024*1088
     call gpu_dma_copy
     sfence
     mov rax,[coh_wbig_ptr]
     mov [coh_gw],rax
+.amb_launch:
     mov rax,[coh_dx_ptr]
     mov [coh_gx],rax
     mov rax,[coh_dlogits_ptr]
@@ -47495,7 +47375,10 @@ coh_argmax_blocks:
     add dword [coh_amb],1024
     jmp .amb_lp
 .amb_done:
+    mov [coh_gq4],ebx
+    pop r13
     pop r12
+    pop rbx
     ret
 
 ; ---- coh_gguf_skipval(r14=value ptr, eax=type) -> r14=end (clobbers eax,ecx,edx) ----

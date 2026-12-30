@@ -102,6 +102,7 @@ main_extra_tc: resq 1
 main_gpu_up: resb 1
 shadow_tc: resq 1
 shadow_data_base: resq 1
+shadow_data_bytes: resq 1
 coh_fb_ptr: resq 1
 coh_win_ptr: resq 1
 coh_tw_ptr: resq 1
@@ -227,6 +228,7 @@ coh_amaxid: resd 1
 coh_amb: resd 1
 coh_ami: resd 1
 coh_emb_ram: resq 1
+coh_emb_vram: resq 1
 coh_att_srcK: resq 1
 coh_att_srcV: resq 1
 coh_dec_j: resd 1
@@ -300,6 +302,7 @@ coh_sk_b: resd 1
 coh_sk_c: resd 1
 coh_rn_i: resd 1
 coh_rn_j: resd 1
+coh_emb_type: resd 1
 alignb 8
 alignb 8
 ple_file_base: resq 1

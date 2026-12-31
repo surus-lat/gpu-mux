@@ -175,6 +175,22 @@ Current status (**M0–M4 hardware-verified on physical RTX 3090, 3-endpoint co-
 make -C 00-engine/baremetal gpumux-verify gpumux-efi
 ```
 
+### Upstream `llm.asm` sync and verified performance reference
+
+The Ring-0 tree vendors [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) (MIT) under `00-engine/` with upstream relative paths intact. Latest upstream sync: **`eed379c` (#654)** — SM86 read barriers (`RB120`/`WB120`) are now emitted unconditionally for memory instructions whose registers are read by decoupled pipes (SM86 also needs this; previously a no-op, an SM86 `Xid 31` hazard with concurrent kernels). The sync brought `dense/audit_sass.py`, `multi-arch/audit.py`, SM86 hazard tests and exact-match base kernels; 6 pure-annotation macros were ported into locally diverged `qwen35-moe` sources after confirming instruction identity, and 5 explicit early waits were fixed. Upstream commits that depend on wide-batch / Qwen4 kernels absent from this vendored snapshot (`8528118` PagedAttention, `7e0511d` IQ4_XS route grouping, `84063e6` Qwen4 GDN/PLE/QSA checkpointing, `a1bd9cb` MTP verify Q/K normalization) or target other architectures (`b17beaa` SM50 Maxwell, `796c74b` AMD Navi23) were reviewed and not pulled.
+
+Upstream `README.md` **`## Verified Bare-Metal Performance`** (unchanged since `1313f42`) measures single-model RTX 3090 baselines on the upstream engine (zero Linux / zero CUDA / zero `nvidia.ko`):
+
+| Model / mode (upstream) | Measured result |
+|---|---:|
+| `Qwen4-35B-A3B` `UD-IQ4_XS` + 11 GiB PLE/MTP, 64K FP16 KV | `22,398 / 24,576 MiB`; decode `145–153.5 tok/s` (`134.8` @12.2K); `pp512 3,093 tok/s`; `26,641` SM86 slots, `0` violations |
+| `Qwen3.5-35B-A3B` `Q4_K_M` (65,536 ctx, bare-metal UEFI) | decode `194–226 tok/s` |
+| `Qwen3-0.6B` `Q8_0` (4,096 ctx, bare-metal UEFI) | decode `711.3 tok/s` |
+| `Qwen3.5-35B-A3B` `Q4_K_M` (Linux static ELF) | `pp512 5,609.5 tok/s`; `tg64 224.55 tok/s` |
+| `Qwen3.5-0.8B` `Q8_0` (Linux static ELF, 8,192+ ctx) | `pp512 28,935.6 tok/s`; `tg64 696.83 tok/s` |
+
+These are upstream single-model engine benchmarks (Q8/IQ4/35B-class; Linux-static comparison rows noted); they are a performance reference and are **not directly comparable** to this repository's 3-endpoint co-resident Q4_K UEFI mux numbers. The rebuilt `eed379c`-synced `BOOTX64_QWEN35.EFI` (`sha256 f8831223…`) and its hardware re-verification are recorded in [`docs/RING0_MUX_STATUS.md`](docs/RING0_MUX_STATUS.md#upstream-sync--verification-2026-12-31).
+
 ### Architecture overview
 
 <details>

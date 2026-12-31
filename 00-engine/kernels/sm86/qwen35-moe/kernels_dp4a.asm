@@ -68,7 +68,7 @@
     S_IMAD_WIDE_U32_I   R22, R21, Q4K_BLOCK_BYTES, R22, CTRL_ALU(1)
     S_IMAD_WIDE_U32_I   R8,  R21, 256,             R8,  CTRL_ALU(1)
     S_IMAD_WIDE_U32_I   R12, R21, 64,              R12, CTRL_ALU(1)
-    S_IADD3_I           R3,  R3, -1, RZ, CTRL_ALU(4)
+    S_IADD3_I           R3,  R3, -1, RZ, CTRL_ALU(PAD120(4, 1))
     S_ISETP_U32_I       CMP_NE, P1, R3, 0, CTRL_YLD(13)
 
 .q4sw8_lp:
@@ -92,7 +92,7 @@
     S_IMAD_WIDE_U32_I   R22, R21, Q4K_BLOCK_BYTES, R22, CTRL_ALU(1)
     S_IMAD_WIDE_U32_I   R8,  R21, 256,             R8,  CTRL_ALU(1)
     S_IMAD_WIDE_U32_I   R12, R21, 64,              R12, CTRL_ALU(1)
-    S_IADD3_I           R3,  R3, -1, RZ, CTRL_ALU(4)
+    S_IADD3_I           R3,  R3, -1, RZ, CTRL_ALU(PAD120(4, 1))
     S_ISETP_U32_I       CMP_NE, P1, R3, 0, CTRL_YLD(13)
     S_BRA               .q4sw8_lp, PRED_PT, CTRL_ALU(5)
 
@@ -132,7 +132,8 @@ KERNEL k_moe_gate_up_dp4a_softmax
     ; the expert activations. Down consumes both in the next QMD.
     S_S2R R0, SR_TID_X, CTRL_WR(0, 1)
     S_S2R R1, SR_CTAID_X, CTRL_WR(1, 1)
-    S_S2R R2, SR_CTAID_Y, CTRL_WR(2, 1)
+    ; The next instruction waits on barrier 2. Give S2R time to set it.
+    S_S2R R2, SR_CTAID_Y, CTRL_WR(2, 2)
     S_LOP3_R R1, R1, R2, LOP3_OR, CTRL_WAIT(7, 6)
     S_ISETP_U32_I CMP_NE, P0, R1, 0, CTRL_YLD(13)
     S_BRA .project, PRED_P0, CTRL_ALU(5)

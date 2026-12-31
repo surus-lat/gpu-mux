@@ -129,3 +129,37 @@ make fuzz-replay     # committed libFuzzer corpus (http/json/dhcp)
 - **Multi-hour D7 audio (`http_openai.inc`, `bm_qwen35_main.asm`)**: server-side sliding window (`W = 40000` samples = `2.5 s`, stride `33600`, `0.4 s` overlap, tail snap) plus client-side multi-chunk session accumulation controlled by `X-Audio-Reset: 1` (default, new utterance) vs `X-Audio-Reset: 0` (append with <=8-word exact boundary seam deduplication into `96 KiB` `coh_sess_ptr`).
 - **Strict OpenAI `model` routing & concurrency isolation**: unknown `model` or cross-modality mismatch (`Qwen3.5-0.8B` on `/v1/audio/transcriptions` or `CohereLabs/cohere-transcribe-2.0` on `/v1/chat/completions`) returns deterministic `HTTP 404`; `http_active_slot` is saved/restored across nested admission and `seqb` 16-token segments; `free_pages_2mb = 11904` remains invariant before and after full sequential + 3-endpoint concurrent load.
 
+
+
+## Upstream sync & verification (2026-12-31)
+
+### Upstream pull / skip table
+
+| Upstream commit(s) | Subject | Disposition for this snapshot |
+|---|---|---|
+| `eed379c` | SM86 read-barrier hazard waits (#654) | **Applied**: unconditional `RB120`/`WB120` in `dense/sass_sm86.inc`; synced `audit_sass.py` / `multi-arch/audit.py` + `test_audit_sass.py`; base kernels and exact-match hunks merged; 6 pure-annotation macros ported into locally diverged `qwen35-moe` sources (`kernels_prefill.asm`, `kernels_dp4a.asm`, `kernels_decode.asm`); 5 explicit early waits fixed (rope `S_LDG_E` stall, `k_moe_gate_up_dp4a_softmax` `S_S2R` stall). |
+| `8528118` | PagedAttention (#652) | Not pulled: depends on `host_batch_body.inc` / `host_batch_wide.inc` / `host_wide_attn.inc` / `kernels_batch_wide.inc` absent from this vendored snapshot. |
+| `7e0511d` | IQ4_XS route grouping (#651) | Not pulled: Qwen4 route-group code (`k_idx_group_union`) not present. |
+| `84063e6` | Qwen4 GDN/PLE/QSA checkpointing (#665) | Not pulled: Qwen4-only kernels not vendored. |
+| `a1bd9cb` | MTP verify Q/K normalization (#644) | Not pulled: MTP verify path not vendored. |
+| `233edbf`, `b17beaa`, `796c74b` + AMD/RDNA/tiny-c SM50 commits | docs / SM50 Maxwell / AMD Navi23 | Not applicable to GA102 SM86. |
+
+### Audit & test status
+
+- `dense/audit_sass.py` on built `qwen35/build/kernels.o`: **0 early waits** (`0` guards under 13 cycles, `0` waits on a barrier set the previous cycle), **residual 33 kernels / 640 late register reads** inherited from older diverged local snapshot kernels (`DELTA_PREFILL`, `ARGMAX_TIE_UPDATE`, `RMS256`, `Q8_GEMV_1W`, `EMIT_Q4K_COMPUTE_BLK`, etc.); not claimed audit-clean.
+- `qwen35-moe/tests/verify_sass.py`: `28,509` instruction slots, `0` scheduler violations; `tools/sass-toolchain/sass.py verify`: `0` errors / `588` warnings.
+- Host suites: `dense/test_audit_sass.py` 27 passed; root planner `unittest` 5 OK; `tests/test_q4k_spec.py` ALL OK; `tests/test_audio_parse.py` ALL PASS; `make qwen35-efi gpumux-efi gpumux-verify test-net fuzz-replay` pass.
+- Rebuilt `BOOTX64_QWEN35.EFI` sha256 `f883122306254ee0cf7b00cb4a863b1ce625010d0701eeadbd9cc60fa80e20f0` (`1,064,960 B`); `BOOTX64_GPUMUX.EFI` sha256 `4283b48ec6cce77516e2755bb3cfdc34025db5e61eab06699261d13df236d7b2`.
+
+### Hardware re-verification (RTX 3090, GPU2 window, new EFI)
+
+- Cold UEFI boot -> `/health 200`: `30.39 s` (host load average ~10 on 48 logical CPUs; prior build baseline `28–30 s`).
+- `/v1/models`: `200` -> `ibm-granite/granite-docling-v2-2b`, `Qwen3.5-0.8B`, `CohereLabs/cohere-transcribe-2.0` (`98.1 ms`).
+- 404 guards: unknown chat `404`, unknown ASR `404`, `Qwen3.5-0.8B` on ASR `404`, `CohereLabs/cohere-transcribe-2.0` on chat `404`.
+- Alternating cross-arch chats: Granite `0.096 s` / `0.884 s`, Qwen3.5 `0.218 s` / `0.248 s`, all `200` with correct answers.
+- ASR `en035.wav`: `200`, exact `Examination colon hip.` (`14.80 s`); `mseb773.wav` (8 windows): `200`, exact full transcript (`197.94 s`); `X-Audio-Reset: 0` appended a second transcript pass in order (`159.19 s`); `X-Audio-Reset: 1` reset cleanly to the exact `en035` transcript (`16.19 s`).
+- Concurrent 3-endpoint: `200 / 200 / 200` (`wall 20.77 s`: Granite `0.695 s`, Qwen3.5 `0.602 s`, Cohere `20.77 s`).
+- `/admin/status`: `free_pages_2mb = 11904` before and after (invariant); VM RSS `16,834,044 kB` (`VmHWM 16,841,440 kB`).
+- Repacked `gpumux-full.iso` sha256 `160d1d11054d786b9c60f83874b8ad6e7de8639b646de41b7343ba18b413c842` (`3,061,186,560 B`), packing the rebuilt EFI and the same 3 Q4_K GGUFs.
+- VM106 stopped after the window (`qm stop` fallback after serial `shutdown` did not complete ACPI powerdown within the `qm shutdown` timeout); VM100 left running untouched.
+- Functional parity was verified (all models, guards, D7 reset/accumulate semantics, concurrent 3-endpoint isolation). Latency on this run was higher than the 2026-12-30 baseline (`en035 2.24 s`, `mseb773 19.98 s`) on the shared host; no controlled A/B against the pre-sync EFI was run, so performance parity or regression is not asserted — benchmark in an isolated window before making performance claims.

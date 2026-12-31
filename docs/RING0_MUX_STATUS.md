@@ -161,5 +161,5 @@ make fuzz-replay     # committed libFuzzer corpus (http/json/dhcp)
 - Concurrent 3-endpoint: `200 / 200 / 200` (`wall 20.77 s`: Granite `0.695 s`, Qwen3.5 `0.602 s`, Cohere `20.77 s`).
 - `/admin/status`: `free_pages_2mb = 11904` before and after (invariant); VM RSS `16,834,044 kB` (`VmHWM 16,841,440 kB`).
 - Repacked `gpumux-full.iso` sha256 `160d1d11054d786b9c60f83874b8ad6e7de8639b646de41b7343ba18b413c842` (`3,061,186,560 B`), packing the rebuilt EFI and the same 3 Q4_K GGUFs.
-- VM106 stopped after the window (`qm stop` fallback after serial `shutdown` did not complete ACPI powerdown within the `qm shutdown` timeout); VM100 left running untouched.
+- The test guest was stopped after the window (forced-stop fallback after a serial `shutdown` did not complete ACPI powerdown within timeout); the co-resident production guest was left running untouched.
 - Functional parity was verified (all models, guards, D7 reset/accumulate semantics, concurrent 3-endpoint isolation). Latency on this run was higher than the 2026-12-30 baseline (`en035 2.24 s`, `mseb773 19.98 s`) on the shared host; no controlled A/B against the pre-sync EFI was run, so performance parity or regression is not asserted — benchmark in an isolated window before making performance claims.

@@ -137,7 +137,7 @@ make fuzz-replay     # committed libFuzzer corpus (http/json/dhcp)
 
 | Upstream commit(s) | Subject | Disposition for this snapshot |
 |---|---|---|
-| `eed379c` | SM86 read-barrier hazard waits (#654) | **Applied**: unconditional `RB120`/`WB120` in `dense/sass_sm86.inc`; synced `audit_sass.py` / `multi-arch/audit.py` + `test_audit_sass.py`; base kernels and exact-match hunks merged; 6 pure-annotation macros ported into locally diverged `qwen35-moe` sources (`kernels_prefill.asm`, `kernels_dp4a.asm`, `kernels_decode.asm`); 5 explicit early waits fixed (rope `S_LDG_E` stall, `k_moe_gate_up_dp4a_softmax` `S_S2R` stall). |
+| `eed379c` | SM86 read-barrier hazard waits (#654) | **Applied**: unconditional `RB120`/`WB120` in `dense/sass_sm86.inc`; synced `audit_sass.py` / `multi-arch/audit.py` + `test_audit_sass.py`; base kernels and exact-match hunks merged; 6 pure-annotation macros ported into locally diverged `qwen35-moe` sources (`kernels_prefill.asm`, `kernels_dp4a.asm`, `kernels_decode.asm`); 2 early waits fixed (rope `S_LDG_E` stall in `kernels_decode.asm`, `k_moe_gate_up_dp4a_softmax` `S_S2R` stall in `kernels_dp4a.asm`). |
 | `8528118` | PagedAttention (#652) | Not pulled: depends on `host_batch_body.inc` / `host_batch_wide.inc` / `host_wide_attn.inc` / `kernels_batch_wide.inc` absent from this vendored snapshot. |
 | `7e0511d` | IQ4_XS route grouping (#651) | Not pulled: Qwen4 route-group code (`k_idx_group_union`) not present. |
 | `84063e6` | Qwen4 GDN/PLE/QSA checkpointing (#665) | Not pulled: Qwen4-only kernels not vendored. |
